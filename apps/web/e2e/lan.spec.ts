@@ -367,9 +367,9 @@ test.describe('lan pages', () => {
     expect(await watched.problems([url])).toEqual([]);
   });
 
-  test('the site switcher, skip link and offline banner are in the frame, with the skip link first', async ({ page }) => {
+  test('the skip link and offline banner are in the frame, with the skip link first', async ({ page }) => {
     await page.goto(pageUrl(HOST));
-    await expect(page.getByRole('navigation', { name: 'Action Jackson sites' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Action Jackson sites' })).toHaveCount(0);
     await expect(page.locator('[role="status"]')).toHaveCount(1);
     await page.keyboard.press('Tab');
     await expect(page.locator('a.skip-link')).toBeFocused();

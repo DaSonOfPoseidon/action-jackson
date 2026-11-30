@@ -9,7 +9,7 @@ export interface SiteExpectation {
   readonly title: string;
   // A sentence the home page's <main> must contain.
   readonly text: string;
-  // Whether the home page sits in the page frame (skip link, header with the switcher, footer). The main site's hub is a
+  // Whether the home page sits in the page frame (skip link, header, footer). The main site's hub is a
   // whole screen without it; its not-found page has the frame.
   readonly framed: boolean;
 }
@@ -52,14 +52,6 @@ export const SITES: readonly SiteExpectation[] = [
     framed: true,
   },
 ];
-
-// The switcher's link text per site, in the order the switcher lists them.
-export const SWITCHER_LABELS: Readonly<Record<SiteExpectation['key'], string>> = {
-  main: 'Action Jackson',
-  lan: 'Home Networking',
-  car: 'Car Audio & Remote Start',
-  dev: 'Developer Portfolio',
-};
 
 export function edgeOrigin(): string {
   const origin = process.env['EDGE_ORIGIN'];

@@ -1,6 +1,6 @@
 // The four public sites, each opened through the real edge by its own Host name.
 import AxeBuilder from '@axe-core/playwright';
-import { SITES, SWITCHER_LABELS, edgeOrigin, pageUrl } from './sites';
+import { SITES, edgeOrigin, pageUrl } from './sites';
 import { expect, test } from './fixtures';
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag2aaa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -60,18 +60,15 @@ for (const site of SITES) {
       await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute('content', /^script-src 'self'/);
     });
 
-    test('the switcher links to the other public sites by their production URL and marks this one', async ({ page }) => {
-      // The hub has no switcher; the not-found page of the same site does.
+    test('each site stands alone: its framed page has no navigation to the other sites and no link to their hosts', async ({ page }) => {
+      // Only the main hub links out (its tiles; hub.spec.ts). Its not-found page is framed, and has no such link.
       await page.goto(pageUrl(site.host, site.framed ? '/' : '/no-such-page'));
-      const nav = page.getByRole('navigation', { name: 'Action Jackson sites' });
-      const others = SITES.filter((other) => other.key !== site.key);
-      await expect(nav.getByRole('link')).toHaveCount(others.length);
-      for (const other of others) {
-        await expect(nav.getByRole('link', { name: SWITCHER_LABELS[other.key], exact: true })).toHaveAttribute('href', `https://${other.production}/`);
+      await expect(page.getByRole('navigation', { name: 'Action Jackson sites' })).toHaveCount(0);
+      const hrefs = await page.locator('a[href]').evaluateAll((anchors) => anchors.map((a) => (a as HTMLAnchorElement).href));
+      for (const other of SITES.filter((other) => other.key !== site.key)) {
+        expect(hrefs.filter((href) => new URL(href).hostname === other.production), `a link to ${other.production}`).toEqual([]);
       }
-      await expect(nav.locator('[aria-current="page"]')).toHaveText(SWITCHER_LABELS[site.key]);
-      await expect(nav.locator('a[aria-current="page"]')).toHaveCount(0);
-      await expect(nav.locator('a[href*="admin"]')).toHaveCount(0);
+      expect(hrefs.filter((href) => new URL(href).hostname.startsWith('admin.')), 'a link to admin').toEqual([]);
     });
 
     test('a missing path answers 404 and shows the not-found page', async ({ page, watched }) => {

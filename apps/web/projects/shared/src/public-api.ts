@@ -6,7 +6,6 @@ export * from './lib/forms/form-status';
 export * from './lib/layout/framed-page';
 export * from './lib/layout/offline-banner';
 export * from './lib/layout/site-frame';
-export * from './lib/layout/site-switcher';
 export * from './lib/layout/skip-link';
 export * from './lib/pages/shell-pages';
 export * from './lib/provide-site';

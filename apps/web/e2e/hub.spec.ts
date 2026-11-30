@@ -26,7 +26,7 @@ test.describe('main hub', () => {
     expect(await watched.problems()).toEqual([]);
   });
 
-  test('is a whole screen: no header, switcher, footer or skip link, and the page is only the question and the buttons', async ({ page }) => {
+  test('is a whole screen: no header, footer or skip link, and the page is only the question and the buttons', async ({ page }) => {
     await page.goto(pageUrl(HOST));
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.locator('header, footer, nav, a.skip-link')).toHaveCount(0);

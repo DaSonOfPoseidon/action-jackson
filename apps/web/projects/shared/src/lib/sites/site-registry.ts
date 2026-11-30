@@ -2,17 +2,13 @@ import sitesJson from '@contracts/sites.json';
 
 // The site registry is contracts/sites.json, imported (never copied), the same file the edge reads.
 
-export type PublicSiteKey = 'main' | 'lan' | 'car' | 'dev';
-export type SiteKey = PublicSiteKey | 'admin';
+export type SiteKey = 'main' | 'lan' | 'car' | 'dev' | 'admin';
 
 export interface Site {
   readonly key: SiteKey;
   readonly hosts: readonly string[];
   readonly spa: boolean;
 }
-
-// The public sites, in the order the switcher lists them. Admin is never one of them.
-export const SITE_ORDER: readonly PublicSiteKey[] = ['main', 'lan', 'car', 'dev'];
 
 const PRODUCTION_DOMAIN = 'actionjacksoninstalls.com';
 
@@ -28,7 +24,7 @@ export interface SiteRegistry {
 }
 
 // Throws (so the build fails) on a registry the apps cannot use: a malformed entry, a repeated key, or a site with no
-// production host (the switcher and the canonical link need one).
+// production host (the canonical link needs one).
 export function parseRegistry(json: unknown): SiteRegistry {
   const list = (json as { sites?: unknown } | null)?.sites;
   if (!Array.isArray(list)) {
@@ -73,10 +69,6 @@ export function siteByKey(key: SiteKey): Site {
 export function productionHost(site: Site): string {
   // parseRegistry guarantees one exists.
   return site.hosts.find(isProductionHost)!;
-}
-
-export function publicSites(): Site[] {
-  return SITE_ORDER.map((key) => siteByKey(key));
 }
 
 // The absolute https URL of a site's page. The path is used as given: pass one that starts with "/".

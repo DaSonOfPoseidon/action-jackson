@@ -222,9 +222,10 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   (`lan-quote.spec.ts`, which also holds the booking steps, because they need its quote), calculate and availability calls a
   handful of 30 a minute. A new `@up` test that posts must be added to that budget. CI's `web` job runs the same specs against plain `dotnet` processes: the API on a Postgres
   service container, and both edges.
+- Each site stands alone: there is no cross-site navigation, and only the main hub's tiles link to the other sites.
 - The lan app is the ported business site (`/`, `/about`, `/services/{networking,smart-home,cameras,wiring}`, and the
   consultation request form at `/get-started`, the quote builder at `/quote` and the booking page at `/book`), in the original site's look. Its frame (`lan-frame.ts`: header bar, footer) is built from the shared skip
-  link, site switcher and offline banner; its look is `projects/lan/src/styles.css`, with colours from the tokens (every pair in
+  link and offline banner; its look is `projects/lan/src/styles.css`, with colours from the tokens (every pair in
   `tokens-lan.ts` is AAA). Menus and FAQs are `<details>`, so they work without script. Page copy is typed constants under
   `projects/lan/src/app/data/` (prices are copy, never computed). Structured data (JSON-LD) is written into `<head>` by
   `useJsonLd` (`<` for every `<`). `e2e/contrast-audit.ts` reads the real pixels behind every piece of text (axe cannot

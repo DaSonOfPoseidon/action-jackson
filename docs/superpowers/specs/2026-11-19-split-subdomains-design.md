@@ -74,8 +74,9 @@ Cloudflare tunnel (cloudflared on the Pi): apex · www · lan · car · dev · a
 ### Frontend: `apps/web/` (Angular workspace)
 
 - **Applications:** `main`, `lan`, `car`, `dev`, `admin`.
-- **Library `shared`:** site registry, cross-site switcher, layout primitives, theme tokens, api client, the
+- **Library `shared`:** site registry, layout primitives, theme tokens, api client, the
   analytics/error/vitals beacon, the offline banner, and SEO helpers (canonical, sitemap, robots, OG).
+  Each site stands alone: there is no cross-site navigation, and only the main hub links out to the other sites.
 - **Rendering:** public apps are prerendered (static output) with incremental hydration, so only the forms ship
   meaningful JavaScript. The admin is client-rendered.
 - **Dependencies:** Angular and Angular CDK only, plus CSS custom-property tokens per site. No component library.
