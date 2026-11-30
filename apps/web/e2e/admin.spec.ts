@@ -23,6 +23,8 @@
 //   192.0.2.14  1 sign-in and 1 sign-out of its own account (SIGNOUT_EMAIL), a handful of session checks
 //   192.0.2.15  3 sign-ins (the three unsafe `next` values)
 //   192.0.2.16  2 sign-ins (axe, at two widths)
+//   192.0.2.17  1 sign-in of the shared account, then the consultation test: 1 public consultation (1 of the 3 per 15 minutes),
+//               about 25 admin calls (of 100): the home counts, the list and its search, the request, two saves, reloads, axe
 // Wrong passwords of the real account are 1 in the whole run: five in a row would lock it for 30 minutes, and any sign-in
 // resets the count. The 429 test uses an unknown email so it can never lock the account everyone else signs in with.
 import type { Page } from '@playwright/test';
@@ -77,6 +79,29 @@ async function openSignIn(page: Page, path = '/login'): Promise<void> {
 
 function alertRegion(page: Page) {
   return page.locator('aj-login [role="alert"]');
+}
+
+// A consultation request of the lan site, sent the way the website's form sends it: by the browser, same-origin, so it takes the
+// edge's tunnel listener like every other call of the page (the Playwright request context does not use the browser's host
+// mapping). Its name carries a token, so the admin's search finds this one among whatever else the run's database holds. The page
+// must already be open on the admin's host.
+async function createConsultation(page: Page, name: string, email: string): Promise<string> {
+  const body = {
+    customer: { name, email, phone: '(555) 123-4567' },
+    property: { squareFootage: '1,500-2,500', isp: 'Cox', currentIssues: ['Weak WiFi', 'Dead zones'] },
+    interestedServices: ['networking', 'cameras'],
+    interestedPackage: 'foundation',
+  };
+  const answer = await page.evaluate(async (data) => {
+    const response = await fetch('/api/lan/consultations', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    return { status: response.status, body: (await response.json()) as { requestNumber?: string } };
+  }, body);
+  expect(answer.status).toBe(201);
+  return answer.body.requestNumber ?? '';
 }
 
 test.describe('the admin sign-in against the real API', () => {
@@ -146,9 +171,9 @@ test.describe('the admin sign-in against the real API', () => {
     await fillAndSubmit(page, SIGNOUT_EMAIL, password('E2E_ADMIN_SIGNOUT_PASSWORD'));
 
     await expect(page).toHaveURL(url('/?from=e2e'));
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Admin');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
     await expect(page.locator('main')).toContainText(`Signed in as ${SIGNOUT_EMAIL}.`);
-    await expect(page.locator('main')).toContainText('The admin sections arrive in later units.');
+    await expect(page.getByRole('navigation', { name: 'Sections' })).toBeVisible();
     await expect(page.locator('header')).toContainText(SIGNOUT_EMAIL);
     await expect(page).toHaveTitle('Home · Action Jackson Admin');
 
@@ -204,10 +229,83 @@ test.describe('the admin sign-in against the real API', () => {
       expect(await axeViolations(page)).toEqual([]);
 
       await fillAndSubmit(page, EMAIL, password());
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Admin');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
       expect(await axeViolations(page)).toEqual([]);
     });
   }
+
+  test('a consultation request is found, opened, moved, noted and reloaded, and a refused move is not offered @up', async ({ page, watched }) => {
+    await asClient(page, '192.0.2.17');
+    // Letters only: the API takes a name of letters, spaces, apostrophes and hyphens.
+    const token = `Zq${Array.from(Date.now().toString(), (digit) => 'abcdefghij'[Number(digit)]).join('')}`;
+    const name = `${token} Smith`;
+    await openSignIn(page);
+    const number = await createConsultation(page, name, `${token.toLowerCase()}@example.test`);
+    expect(number).toMatch(/^[0-9]{8}$/);
+
+    await page.goto(url('/consultations'));
+    await expect(page).toHaveURL(url('/login?next=%2Fconsultations'));
+    await hydrated(page);
+    await fillAndSubmit(page, EMAIL, password());
+    await expect(page).toHaveURL(url('/consultations'));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Consultations');
+    await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Consultations' })).toHaveAttribute('aria-current', 'page');
+
+    // The home page counts what is waiting, and its link opens the list filtered to that site and New.
+    await page.goto(url('/'));
+    await expect(page.locator('.queues li')).toHaveCount(2);
+    await page.locator('.queues a', { hasText: 'Networking' }).click();
+    await expect(page).toHaveURL(url('/consultations?site=lan&status=New'));
+
+    // The search is in the address, so it survives a reload; the new request is in it, new, on the lan site.
+    await page.getByLabel('Name, email or number').fill(token);
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page).toHaveURL(url(`/consultations?site=lan&status=New&q=${token}`));
+    const row = page.locator('tbody tr', { hasText: name });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('Networking');
+    await expect(row).toContainText('New');
+    await page.reload();
+    await expect(page.locator('tbody tr', { hasText: name })).toHaveCount(1);
+    expect(await axeViolations(page)).toEqual([]);
+
+    await page.getByRole('link', { name: number }).click();
+    await expect(page).toHaveURL(url(`/consultations/lan/${number}`));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+    await expect(page.locator('main')).toContainText('Dead zones');
+    await expect(page.locator('main')).toContainText('1,500 - 2,500 sq ft');
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(await axeViolations(page)).toEqual([]);
+
+    // From New the form offers the moves the API allows: not going back, so nothing before New.
+    const status = page.getByLabel('Status');
+    await expect(status.locator('option')).toHaveText(['New (current)', 'Contacted', 'Consultation scheduled', 'Quoted', 'Booked', 'Completed', 'Closed']);
+    await status.selectOption('Contacted');
+    await page.getByLabel('Admin notes').fill('Left a voicemail. Prefers texts after 5.');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.locator('[role="status"] .confirm')).toHaveText('Saved: moved from New to Contacted and notes saved.');
+    await expect(page.locator('.identity')).toContainText('Contacted');
+
+    await page.reload();
+    await expect(page.getByLabel('Admin notes')).toHaveValue('Left a voicemail. Prefers texts after 5.');
+    await expect(page.locator('.identity')).toContainText('Contacted');
+    await expect(page.getByLabel('Status').locator('option').first()).toHaveText('Contacted (current)');
+
+    // Closed can only be reopened as New: no other move is offered.
+    await page.getByLabel('Status').selectOption('Closed');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.locator('[role="status"] .confirm')).toContainText('moved from Contacted to Closed');
+    await expect(page.getByLabel('Status').locator('option')).toHaveText(['Closed (current)', 'New']);
+
+    // The mobile width is as clean.
+    await page.setViewportSize({ width: 375, height: 700 });
+    expect(await axeViolations(page)).toEqual([]);
+    await page.goto(url('/consultations'));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Consultations');
+    await expect(page.locator('tbody tr').first()).toBeVisible();
+    expect(await axeViolations(page)).toEqual([]);
+    expect(await watched.problems(EXPECTED_FAILURES)).toEqual([]);
+  });
 
   test('with the API down the sign-in page says so on submit and keeps both fields, and the home page says it cannot tell @down', async ({ page, watched }) => {
     await openSignIn(page);
@@ -224,7 +322,7 @@ test.describe('the admin sign-in against the real API', () => {
     // The guard has no answer to go on: it opens the page and says so, rather than send the visitor round in a loop.
     await page.goto(url('/'));
     await expect(page).toHaveURL(url('/'));
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Admin');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
     await expect(page.locator('main')).toContainText('Your session could not be checked right now');
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     expect(await watched.problems([api('me'), api('antiforgery')])).toEqual([]);
