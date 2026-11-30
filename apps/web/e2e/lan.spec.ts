@@ -163,7 +163,7 @@ test.describe('lan pages', () => {
     });
   }
 
-  test('the header has the wordmark, the nav links and the Get Started button', async ({ page }) => {
+  test('the header has the wordmark, the nav links and the Get started button, and no strip of links above it', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(pageUrl(HOST));
     const header = page.locator('header');
@@ -171,8 +171,12 @@ test.describe('lan pages', () => {
     const nav = primaryNav(page);
     await expect(nav.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('href', '/');
     await expect(nav.getByRole('link', { name: 'About', exact: true })).toHaveAttribute('href', '/about');
-    await expect(nav.getByRole('link', { name: 'Get Started', exact: true })).toHaveAttribute('href', '/get-started');
+    await expect(nav.getByRole('link', { name: 'Get a quote', exact: true })).toHaveAttribute('href', '/quote');
+    await expect(nav.getByRole('link', { name: 'Book', exact: true })).toHaveAttribute('href', '/book');
     await expect(nav.locator('summary.services-toggle')).toHaveText('Services');
+    await expect(header.getByRole('link', { name: 'Get started', exact: true })).toHaveAttribute('href', '/get-started');
+    // The wordmark is the first thing in the page's header, at its very top: nothing sits above the bar.
+    expect((await header.locator('.site-bar').boundingBox())?.y).toBe(0);
   });
 
   test('the Services menu opens with the keyboard, lists the four services and closes with Escape', async ({ page }) => {
@@ -212,7 +216,7 @@ test.describe('lan pages', () => {
     await toggle.focus();
     await page.keyboard.press('Enter');
     await expect(menu).toHaveJSProperty('open', true);
-    for (const name of ['Home', 'Networking', 'Smart Home', 'Cameras', 'Structured Wiring', 'About', 'Get Started']) {
+    for (const name of ['Home', 'Networking', 'Smart Home', 'Cameras', 'Structured Wiring', 'About', 'Get a quote', 'Book', 'Get started']) {
       await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
     }
     await page.keyboard.press('Escape');
@@ -241,10 +245,22 @@ test.describe('lan pages', () => {
     await expect(footer).toContainText(`© ${new Date().getFullYear()} Action Jackson Installs. All rights reserved.`);
   });
 
-  test('the home page runs from the problem to the packages to the call to action, with the four packages', async ({ page }) => {
+  test('the home page runs from the hero and its network path to the problem, the packages and the call to action, with the four packages', async ({ page }) => {
     await page.goto(pageUrl(HOST));
+    // The network path ("The engineered alternative.") sits in the hero, under the buttons, so its heading comes first.
     const headings = await page.getByRole('heading', { level: 2 }).allTextContents();
-    expect(headings).toEqual(['Sound familiar?', 'The engineered alternative.', 'Service Packages', 'Why Action Jackson?', 'Ready to upgrade your network?']);
+    expect(headings).toEqual(['The engineered alternative.', 'Sound familiar?', 'Service Packages', 'Why Action Jackson?', 'Ready to upgrade your network?']);
+    await expect(page.getByRole('list', { name: 'From the internet to your devices' }).getByRole('listitem')).toHaveText([
+      /^Internet\s*ISP uplink$/,
+      /^Firewall\s*Traffic filtering$/,
+      /^PoE Switch\s*Power & data$/,
+      /^Access Points\s*Wireless coverage$/,
+      /^Cameras\s*Local recording$/,
+      /^Smart Devices\s*IoT automation$/,
+    ]);
+    await expect(page.locator('.rate.featured h3')).toHaveText('Smart Home Backbone');
+    await expect(page.locator('.rate.featured .rate-badge')).toHaveText('Most Popular');
+    await expect(page.locator('.rate')).toHaveCount(4);
     const packages = page.locator('#packages');
     await expect(packages.getByRole('heading', { level: 3 })).toHaveText([
       'Foundation Network',
