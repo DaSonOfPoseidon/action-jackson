@@ -122,16 +122,22 @@ jobs:
           done
           echo "the API did not report db ok within 90 seconds" >&2
           exit 1
-      # The one e2e admin, made in the running API: a random password for this run, piped to the command's stdin (never an
-      # argument), masked in the log, and handed to Playwright as E2E_ADMIN_PASSWORD.
-      - name: Make the e2e admin
+      # The two e2e admins, made in the running API: a random password for each, piped to the command's stdin (never an
+      # argument), masked in the log, and handed to Playwright as E2E_ADMIN_PASSWORD and E2E_ADMIN_SIGNOUT_PASSWORD. The
+      # second account is the sign-out test's alone: a sign-out ends every session of its account.
+      - name: Make the e2e admins
         working-directory: .
         run: |
           password=$(openssl rand -hex 16)
+          signout_password=$(openssl rand -hex 16)
           echo "::add-mask::$password"
+          echo "::add-mask::$signout_password"
           echo "E2E_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "E2E_ADMIN_SIGNOUT_PASSWORD=$signout_password" >> "$GITHUB_ENV"
           printf '%s\n' "$password" | ConnectionStrings__Postgres="Host=localhost;Database=aj_e2e;Username=postgres;Password=test" \
             dotnet build/e2e/api/ActionJackson.Api.dll --create-admin --email e2e-admin@example.test --password-stdin >/dev/null
+          printf '%s\n' "$signout_password" | ConnectionStrings__Postgres="Host=localhost;Database=aj_e2e;Username=postgres;Password=test" \
+            dotnet build/e2e/api/ActionJackson.Api.dll --create-admin --email e2e-admin-signout@example.test --password-stdin >/dev/null
       - run: npx playwright install --with-deps chromium
       # The global setup waits until the edge serves a real page of every site, so no sleep is needed here.
       - run: npx playwright test

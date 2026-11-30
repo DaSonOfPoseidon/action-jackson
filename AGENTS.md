@@ -247,9 +247,11 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `*.localhost` to `EDGE_API_TUNNEL_ORIGIN`, the tunnel listener (8081 in `scripts/web-e2e.sh`, 8091 in CI) of the edge with the
   API, because only that listener tells the API the request is https (Chromium treats `http://*.localhost` as a secure context and
   keeps the Secure `__Host-` cookies); the `@down` test runs in `admin-api-down` on the API-down edge. There is no test-only https
-  switch. `scripts/web-e2e.sh` and CI's `web` job make the one account (`e2e-admin@example.test`) with `--create-admin
-  --password-stdin` before Playwright starts: a per-run random password, piped to stdin, never an argument or a log line, passed
-  to Playwright as `E2E_ADMIN_PASSWORD`. The tunnel listener takes one bare `CF-Connecting-IP` as the client IP, so each test
+  switch. `scripts/web-e2e.sh` and CI's `web` job make two accounts with `--create-admin
+  --password-stdin` before Playwright starts: `e2e-admin@example.test`, which every test signs in as, and
+  `e2e-admin-signout@example.test`, which only the sign-out test uses (a sign-out updates the account's security stamp and ends all
+  its sessions, so parallel tests must not share that account). Each has a per-run random password, piped to stdin, never an
+  argument or a log line, passed to Playwright as `E2E_ADMIN_PASSWORD` and `E2E_ADMIN_SIGNOUT_PASSWORD`. The tunnel listener takes one bare `CF-Connecting-IP` as the client IP, so each test
   sets an address of its own (TEST-NET-1, `192.0.2.x`), and the failed-sign-in budget (3 per 15 minutes) and the admin rate limit
   are per test, never shared with the lan `@up` blocks; the budget of each address is written at the top of the spec. A test
   that fails a sign-in on purpose uses an email nobody has unless it is the one wrong password of the run (five on the real

@@ -7,8 +7,11 @@
 // which Chromium treats as a secure context, exactly as a visitor's browser sees the edge behind the tunnel. @down tests
 // run in `admin-api-down`, on the API-down edge's LAN listener.
 //
-// The account is made by scripts/web-e2e.sh (and the CI web job) before Playwright starts, with a per-run random password
-// in E2E_ADMIN_PASSWORD. The password is never printed and is sent only by the sign-in form.
+// Two accounts are made by scripts/web-e2e.sh (and the CI web job) before Playwright starts, each with a per-run random
+// password: the shared one (E2E_ADMIN_PASSWORD) that every test signs in as, and one for the sign-out test alone
+// (E2E_ADMIN_SIGNOUT_PASSWORD). Signing out updates the account's security stamp, which ends every session of that account,
+// so a test that signs out must not share its account with a test that is signed in at the same time (the tests run in
+// parallel). No password is ever printed; it is sent only by the sign-in form.
 //
 // The API's limits are per client IP, and the tunnel listener takes one bare CF-Connecting-IP as the client IP. Each test
 // sets an address of its own (TEST-NET-1, 192.0.2.0/24, which no other spec uses), so these tests share nothing with each
@@ -17,7 +20,7 @@
 //   192.0.2.11  guard redirect: 1 session check
 //   192.0.2.12  1 wrong password of the real account, and a submit that sends nothing
 //   192.0.2.13  3 failed sign-ins (an email nobody has), then the 4th, which is refused before the password is read
-//   192.0.2.14  1 sign-in, 1 sign-out, a handful of session checks
+//   192.0.2.14  1 sign-in and 1 sign-out of its own account (SIGNOUT_EMAIL), a handful of session checks
 //   192.0.2.15  3 sign-ins (the three unsafe `next` values)
 //   192.0.2.16  2 sign-ins (axe, at two widths)
 // Wrong passwords of the real account are 1 in the whole run: five in a row would lock it for 30 minutes, and any sign-in
@@ -29,6 +32,8 @@ import { pageUrl } from './sites';
 
 const HOST = 'admin.localhost';
 const EMAIL = 'e2e-admin@example.test';
+// The account only the sign-out test uses: ending its sessions touches nobody else.
+const SIGNOUT_EMAIL = 'e2e-admin-signout@example.test';
 const WRONG_CREDENTIALS = 'Email or password is incorrect.';
 const TOO_MANY = 'Too many failed sign-in attempts from this IP, please try again in 15 minutes.';
 
@@ -37,10 +42,10 @@ const api = (name: string) => url(`/api/admin/auth/${name}`);
 // The answers a signed-out page is meant to get: the browser logs a console error for each 401 or 429.
 const EXPECTED_FAILURES = [api('me'), api('login')];
 
-function password(): string {
-  const value = process.env['E2E_ADMIN_PASSWORD'];
+function password(variable = 'E2E_ADMIN_PASSWORD'): string {
+  const value = process.env[variable];
   if (!value) {
-    throw new Error('E2E_ADMIN_PASSWORD is not set: scripts/web-e2e.sh and the CI web job make the e2e admin and set it');
+    throw new Error(`${variable} is not set: scripts/web-e2e.sh and the CI web job make the e2e admins and set it`);
   }
   return value;
 }
@@ -138,13 +143,13 @@ test.describe('the admin sign-in against the real API', () => {
     await page.goto(url('/?from=e2e'));
     await expect(page).toHaveURL(url('/login?next=%2F%3Ffrom%3De2e'));
     await hydrated(page);
-    await fillAndSubmit(page, EMAIL, password());
+    await fillAndSubmit(page, SIGNOUT_EMAIL, password('E2E_ADMIN_SIGNOUT_PASSWORD'));
 
     await expect(page).toHaveURL(url('/?from=e2e'));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Admin');
-    await expect(page.locator('main')).toContainText(`Signed in as ${EMAIL}.`);
+    await expect(page.locator('main')).toContainText(`Signed in as ${SIGNOUT_EMAIL}.`);
     await expect(page.locator('main')).toContainText('The admin sections arrive in later units.');
-    await expect(page.locator('header')).toContainText(EMAIL);
+    await expect(page.locator('header')).toContainText(SIGNOUT_EMAIL);
     await expect(page).toHaveTitle('Home · Action Jackson Admin');
 
     // Chromium kept the Secure, __Host- session cookie of an https-through-the-tunnel answer on this http origin.
@@ -152,13 +157,13 @@ test.describe('the admin sign-in against the real API', () => {
     expect(session).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Strict', path: '/' });
 
     await page.reload();
-    await expect(page.locator('main')).toContainText(`Signed in as ${EMAIL}.`);
+    await expect(page.locator('main')).toContainText(`Signed in as ${SIGNOUT_EMAIL}.`);
     await expect(page).toHaveURL(url('/?from=e2e'));
 
     // Someone who is signed in has no use for the sign-in page.
     await page.goto(url('/login'));
     await expect(page).toHaveURL(url('/'));
-    await expect(page.locator('main')).toContainText(`Signed in as ${EMAIL}.`);
+    await expect(page.locator('main')).toContainText(`Signed in as ${SIGNOUT_EMAIL}.`);
 
     await hydrated(page);
     await page.getByRole('button', { name: 'Sign out' }).click();

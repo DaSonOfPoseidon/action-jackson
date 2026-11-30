@@ -10,8 +10,10 @@
 #      data tests use). It migrates and seeds at start; the script waits until /healthz says "db":"ok" (the port opening
 #      is not enough: docs/pitfalls.md, "A readiness probe that passes before the real service is up"). The API gets
 #      nothing but its connection string and the key: Redis, Garage and SMTP are optional and left out;
-#   5. makes the one e2e admin account in the running API (`--create-admin`, the password piped to its stdin: it is
-#      random per run, never an argument, never printed, and reaches Playwright only as E2E_ADMIN_PASSWORD);
+#   5. makes the two e2e admin accounts in the running API (`--create-admin`, the password piped to its stdin: it is
+#      random per run, never an argument, never printed, and reaches Playwright only as E2E_ADMIN_PASSWORD, and
+#      E2E_ADMIN_SIGNOUT_PASSWORD for the second account, which only the sign-out test uses: signing out ends every session
+#      of an account, so it must not be an account another parallel test is signed in as);
 #   6. runs the Playwright image (the tag is the exact @playwright/test version) on that network. Its Chromium maps
 #      *.localhost and localhost to an edge, so the specs open http://<key>.localhost like a visitor. Three addresses go
 #      in: EDGE_ORIGIN (the API-down edge, which every spec uses), EDGE_API_ORIGIN (the edge with the API behind it,
@@ -117,13 +119,18 @@ until body=$(curl -fsS -m 3 "http://$api_ip:8080/healthz" 2>/dev/null) && printf
 	sleep 1
 done
 
-# 5. The e2e admin, made in the running API (it is migrated and seeded: the health wait above saw "db":"ok"). The password
-# is generated here and piped to the command's stdin by the shell's own printf, so it is in no argument and no log line.
+# 5. The e2e admins, made in the running API (it is migrated and seeded: the health wait above saw "db":"ok"). Each password
+# is generated here and piped to the command's stdin by the shell's own printf, so it is in no argument and no log line. The
+# second account is the sign-out test's alone: a sign-out updates the account's security stamp and ends all its sessions.
 E2E_ADMIN_PASSWORD=$(openssl rand -hex 16)
-export E2E_ADMIN_PASSWORD
+E2E_ADMIN_SIGNOUT_PASSWORD=$(openssl rand -hex 16)
+export E2E_ADMIN_PASSWORD E2E_ADMIN_SIGNOUT_PASSWORD
 printf '%s\n' "$E2E_ADMIN_PASSWORD" |
 	docker exec -i "$api" dotnet /app/ActionJackson.Api.dll --create-admin --email e2e-admin@example.test --password-stdin >/dev/null ||
 	die "the e2e admin could not be made (--create-admin did not exit 0)"
+printf '%s\n' "$E2E_ADMIN_SIGNOUT_PASSWORD" |
+	docker exec -i "$api" dotnet /app/ActionJackson.Api.dll --create-admin --email e2e-admin-signout@example.test --password-stdin >/dev/null ||
+	die "the e2e sign-out admin could not be made (--create-admin did not exit 0)"
 
 # 6. Playwright. Its global setup waits until each edge serves a real page of every site, and until the API answers a
 # real request through the second edge (docs/pitfalls.md: /healthz alone passes before the files are served), so there is no
@@ -134,7 +141,7 @@ docker run --rm -i \
 	--network "$network" \
 	--user "$(id -u):$(id -g)" -e HOME=/tmp \
 	-e CI -e EDGE_ORIGIN=http://edge:8080 -e EDGE_API_ORIGIN=http://edge-api:8080 -e EDGE_API_TUNNEL_ORIGIN=http://edge-api:8081 \
-	-e E2E_ADMIN_PASSWORD \
+	-e E2E_ADMIN_PASSWORD -e E2E_ADMIN_SIGNOUT_PASSWORD \
 	-v "$PWD:/src" -w /src/apps/web \
 	"mcr.microsoft.com/playwright:v$playwright_version-noble" \
 	npx --no-install playwright test "$@"
