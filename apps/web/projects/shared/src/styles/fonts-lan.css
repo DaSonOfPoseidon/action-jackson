@@ -1,0 +1,33 @@
+/* The lan site's two typefaces, self-hosted: Unbounded for headings and Outfit for the rest. Latin subset; the weights
+   the design uses (Unbounded 600 and 800, Outfit 400 and 600). From @fontsource/unbounded 5.3.0 and @fontsource/outfit
+   5.3.0 (the npm tarballs, files/<name>-latin-<weight>-normal.woff2); licences beside the files in ../fonts/
+   (OFL-unbounded.txt, OFL-outfit.txt). Not external fonts: both come from the site's own origin, which the edge's
+   font-src 'self' allows. lan lists this file in its angular.json styles after base.css, where main lists fonts.css
+   (Syne and Figtree) instead. lan's styles.css sets font-family itself. */
+@font-face {
+  font-family: 'Unbounded';
+  src: url('../fonts/unbounded-latin-600-normal.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Unbounded';
+  src: url('../fonts/unbounded-latin-800-normal.woff2') format('woff2');
+  font-weight: 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Outfit';
+  src: url('../fonts/outfit-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Outfit';
+  src: url('../fonts/outfit-latin-600-normal.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}

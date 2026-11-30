@@ -82,11 +82,20 @@ test.describe('lan pages', () => {
         for (const url of fonts) {
           expect(new URL(url).origin).toBe(`http://${HOST}`);
         }
+        // Unbounded (headings) and Outfit (text) are lan's; Syne and Figtree are main's and are never requested here.
+        const names = fonts.map((url) => new URL(url).pathname.toLowerCase());
+        expect(names.some((name) => name.includes('unbounded')), 'Unbounded is requested').toBe(true);
+        expect(names.some((name) => name.includes('outfit')), 'Outfit is requested').toBe(true);
+        expect(names.filter((name) => name.includes('syne') || name.includes('figtree'))).toEqual([]);
         const loaded = await page.evaluate(() => ({
-          syne: document.fonts.check('700 1em Syne'),
-          figtree: document.fonts.check('1em Figtree'),
+          unbounded: document.fonts.check('800 1em Unbounded'),
+          outfit: document.fonts.check('400 1em Outfit'),
+          faces: [...document.fonts].filter((face) => face.status === 'loaded').map((face) => face.family.replace(/"/g, '')),
         }));
-        expect(loaded).toEqual({ syne: true, figtree: true });
+        expect(loaded.unbounded && loaded.outfit).toBe(true);
+        expect(loaded.faces).toEqual(expect.arrayContaining(['Unbounded', 'Outfit']));
+        expect(loaded.faces).not.toEqual(expect.arrayContaining(['Syne']));
+        expect(loaded.faces).not.toEqual(expect.arrayContaining(['Figtree']));
       });
 
       test('has no horizontal scroll at 320px wide', async ({ page }) => {
