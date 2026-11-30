@@ -62,7 +62,7 @@ import { NetworkDiagram } from '../ui/network-diagram';
                   }
                 </ul>
                 <a class="btn btn-lg" [class.btn-outline]="!pkg.featured" [class.btn-invert]="pkg.featured" routerLink="/get-started">
-                  Schedule Consultation
+                  Get started
                 </a>
               </article>
             </li>

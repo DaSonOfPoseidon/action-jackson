@@ -271,6 +271,9 @@ test.describe('lan pages', () => {
     await expect(packages).toContainText('$799–$1,499');
     await expect(packages).toContainText('$2,500–$6,000');
     await expect(page.getByRole('link', { name: 'View Packages' })).toHaveAttribute('href', /#packages$/);
+    const rateButtons = page.locator('.rate .btn');
+    await expect(rateButtons).toHaveText(['Get started', 'Get started', 'Get started', 'Get started']);
+    for (const href of await rateButtons.evaluateAll((els) => els.map((el) => el.getAttribute('href')))) expect(href).toBe('/get-started');
   });
 
   // axe cannot judge text on a gradient, a glow or a translucent layer, so this reads the pixels behind every piece of text
