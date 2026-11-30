@@ -224,8 +224,11 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   service container, and both edges.
 - Each site stands alone: there is no cross-site navigation, and only the main hub's tiles link to the other sites.
 - The lan app is the ported business site (`/`, `/about`, `/services/{networking,smart-home,cameras,wiring}`, and the
-  consultation request form at `/get-started`, the quote builder at `/quote` and the booking page at `/book`), in the original site's look. Its frame (`lan-frame.ts`: header bar, footer) is built from the shared skip
-  link and offline banner; its look is `projects/lan/src/styles.css`, with colours from the tokens (every pair in
+  consultation request form at `/get-started`, the quote builder at `/quote` and the booking page at `/book`). Its look is "Signal Path", green only: Unbounded headlines and Outfit text over deep-green glows, a
+  pill-button header with a Services dropdown (a menu button below 62rem), a slim footer, and on the home page the network-path diagram
+  under the hero; no purple, orange or cyan in the frame or the home page. The about, service and form pages have the new frame and fonts
+  but keep their older section styling until unit 12r-2 of #1 redesigns them. The frame (`lan-frame.ts`: header bar, footer) is built from the shared skip
+  link and offline banner; the look is `projects/lan/src/styles.css`, with colours from the tokens (every pair in
   `tokens-lan.ts` is AAA). Menus and FAQs are `<details>`, so they work without script. Page copy is typed constants under
   `projects/lan/src/app/data/` (prices are copy, never computed). Structured data (JSON-LD) is written into `<head>` by
   `useJsonLd` (`<` for every `<`). `e2e/contrast-audit.ts` reads the real pixels behind every piece of text (axe cannot
