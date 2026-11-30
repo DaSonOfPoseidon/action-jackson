@@ -226,8 +226,11 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
 - The lan app is the ported business site (`/`, `/about`, `/services/{networking,smart-home,cameras,wiring}`, and the
   consultation request form at `/get-started`, the quote builder at `/quote` and the booking page at `/book`). Its look is "Signal Path", green only: Unbounded headlines and Outfit text over deep-green glows, a
   pill-button header with a Services dropdown (a menu button below 62rem), a slim footer, and on the home page the network-path diagram
-  under the hero; no purple, orange or cyan in the frame or the home page. The about, service and form pages have the new frame and fonts
-  but keep their older section styling until unit 12r-2 of #1 redesigns them. The frame (`lan-frame.ts`: header bar, footer) is built from the shared skip
+  under the hero. Every page is in that one design (the about, service and form pages reuse the home page's rows, path, cards and
+  rate card, and a short hero on the forms and the not-found page), with no purple, orange or cyan, no monospace type and no
+  eyebrow labels anywhere on lan. The one colour that is not green is the error red (`error` in `tokens-lan.ts`, #fca5a5, AAA on
+  the page and both surfaces): an invalid field has a 2px red edge, and its message is bold red with a red bar and the
+  words "Error:" for a screen reader, so the red is never the only sign. The frame (`lan-frame.ts`: header bar, footer) is built from the shared skip
   link and offline banner; the look is `projects/lan/src/styles.css`, with colours from the tokens (every pair in
   `tokens-lan.ts` is AAA). Menus and FAQs are `<details>`, so they work without script. Page copy is typed constants under
   `projects/lan/src/app/data/` (prices are copy, never computed). Structured data (JSON-LD) is written into `<head>` by
