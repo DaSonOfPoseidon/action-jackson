@@ -150,6 +150,26 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
 - `Edge__Key` (`EDGE_KEY` in `deploy/pc/.env`) is a secret of at least 32 characters, shared with the edge. The API trusts
   `X-Client-IP` only on a request carrying it in `X-Edge-Key`. Unset, nothing forwarded is trusted; set but shorter than 32,
   startup fails. It has no default: generate it with `openssl rand -hex 32`, and never commit it.
+- Admin auth (`/api/admin/*`): ASP.NET Core Identity on the `core` tables, roles `admin` and `superadmin` (`AdminRoles`). The
+  session is the cookie `__Host-aj-admin` (HttpOnly, Secure, SameSite=Strict, no Expires, 8 hours sliding). It is Secure only,
+  so the admin works only over https, i.e. through the tunnel; the LAN edge on plain http cannot sign in, by design. Every
+  POST, PUT, PATCH and DELETE needs an antiforgery token: `GET /api/admin/auth/antiforgery` (204) sets `__Host-aj-af` and a
+  readable `XSRF-TOKEN`, and the page sends that back as `X-XSRF-TOKEN`, which Angular's `HttpClient` does by itself. The token
+  is bound to the user, so the sign-in and the sign-out each answer with a new `XSRF-TOKEN`. `POST /api/admin/auth/login`
+  (`{ "email", "password" }`) is 204, or 401 `Email or password is incorrect.` for every failure (unknown email, wrong password,
+  locked, no admin role), so no answer tells whether an account exists. `POST /api/admin/auth/logout` also ends the user's other
+  sessions. `GET /api/admin/auth/me` is `{ email, roles }`. Five wrong passwords lock an account for 30 minutes. Three failed
+  sign-ins from one client IP in 15 minutes make the fourth a 429 (successes do not count; `LoginThrottle`). Each sign-in, failed
+  sign-in, lockout and sign-out is a row in `core.audit_log`. Cookie keys are kept in `core.data_protection_keys`. Every admin
+  endpoint is mapped on the group `MapAdmin()` returns, which holds the `Admin` policy, the `admin` rate limit and the antiforgery
+  filter; `AdminRouteInvariantTests` fails for a route under `/api/admin` that skips any of them.
+- The first admin, and any other, is made from the command line. It prompts twice for the password (12 to 128 characters, not
+  echoed), and `--role admin` makes an admin where `superadmin` is the default:
+  `! docker compose -f deploy/pc/compose.yml exec api dotnet /app/ActionJackson.Api.dll --create-admin --email <you>`.
+  `--password-stdin` reads one line from a pipe instead (add `-T` to `exec`). The password is never an argument or an
+  environment variable. It exits 0 when it created the account, 1 for bad input (passwords that differ, a password Identity
+  refuses, a database that is unreachable, not migrated or without the roles), 2 for a usage error and 3 when the email already
+  has an account (nothing changes). It never migrates: start the API once first.
 - `scripts/dotnet.sh ef migrations add <Name> --context <X>DbContext -o Migrations/<X> --project server/src/ActionJackson.Data
   --startup-project server/src/ActionJackson.Data` — add a migration (`dotnet-ef` is a local tool, `.config/dotnet-tools.json`).
   Each context has its own migrations folder: Core, Lan, Car, Main and Dev. A change to the business model needs a
