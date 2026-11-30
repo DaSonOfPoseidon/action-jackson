@@ -362,7 +362,7 @@ interface FieldInfo {
             </dl>
           }
           <p>We'll contact you before the appointment to confirm.</p>
-          <a class="btn btn-outline btn-lg gradient-border" routerLink="/">Back to Home</a>
+          <a class="btn btn-outline btn-lg" routerLink="/">Back to Home</a>
         </div>
       }
     </aj-form-status>

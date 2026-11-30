@@ -22,6 +22,7 @@ export const TOKEN_NAMES = [
   'devAccent',
   'surfaceRaised',
   'accentDeep',
+  'error',
 ] as const;
 
 export type TokenName = (typeof TOKEN_NAMES)[number];
@@ -62,6 +63,10 @@ export const STANDARD_PAIRS: readonly TokenPair[] = [
   { text: 'textMuted', background: 'surfaceRaised' },
   { text: 'link', background: 'surfaceRaised' },
   { text: 'onAccent', background: 'accentDeep' },
+  // error is the colour of a form error's message and bar and of the edge of an invalid field, on the page and on both surfaces.
+  { text: 'error', background: 'bg' },
+  { text: 'error', background: 'surface' },
+  { text: 'error', background: 'surfaceRaised' },
 ];
 
 // "textMuted" is --aj-text-muted in CSS.

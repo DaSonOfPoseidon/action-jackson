@@ -9,11 +9,10 @@ import { QuoteForm } from '../forms/quote-form';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [QuoteForm, RouterLink],
   template: `
-    <section class="form-hero">
-      <div class="wrap w-3xl">
-        <p class="eyebrow">Quote</p>
+    <section class="hero hero-short form-hero">
+      <div class="wrap">
         <h1>Get a Quote.</h1>
-        <p class="form-lede">Build a quote for cable runs and services and see the price as you go, or ask for a whole-home install.</p>
+        <p class="hero-sub">Build a quote for cable runs and services and see the price as you go, or ask for a whole-home install.</p>
         <p class="form-aside">
           Already have a quote number? <a class="accent-link" routerLink="/book">Book an appointment</a>. Not sure what you need?
           <a class="accent-link" routerLink="/get-started">Ask for a consultation</a>.
@@ -22,8 +21,8 @@ import { QuoteForm } from '../forms/quote-form';
     </section>
 
     <section class="form-section">
-      <div class="wrap w-2xl">
-        <div class="card form-card">
+      <div class="wrap">
+        <div class="form-card wide">
           <aj-quote-form />
         </div>
       </div>

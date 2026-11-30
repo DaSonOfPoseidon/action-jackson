@@ -8,17 +8,16 @@ import { ConsultationForm } from '../forms/consultation-form';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ConsultationForm],
   template: `
-    <section class="form-hero">
-      <div class="wrap w-3xl">
-        <p class="eyebrow">Consultation</p>
+    <section class="hero hero-short form-hero">
+      <div class="wrap">
         <h1>Get Started.</h1>
-        <p class="form-lede">Tell us about your home and what you're looking for.</p>
+        <p class="hero-sub">Tell us about your home and what you're looking for.</p>
       </div>
     </section>
 
     <section class="form-section">
-      <div class="wrap w-2xl">
-        <div class="card form-card">
+      <div class="wrap">
+        <div class="form-card">
           <aj-consultation-form />
         </div>
       </div>

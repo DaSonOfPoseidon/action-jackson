@@ -779,7 +779,7 @@ interface FieldInfo {
           @if (quote.number) {
             <a class="btn btn-primary btn-lg" routerLink="/book" [queryParams]="{ quote: quote.number }" [state]="{ email: quote.email }">Book an appointment</a>
           }
-          <a class="btn btn-outline btn-lg gradient-border" routerLink="/">Back to Home</a>
+          <a class="btn btn-outline btn-lg" routerLink="/">Back to Home</a>
         </div>
       }
     </aj-form-status>

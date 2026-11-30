@@ -8,6 +8,8 @@ import { STANDARD_PAIRS, type SiteTokens } from './tokens';
 //   text 6.0:1 and 3.9:1.
 // - Normal-size text uses the vivid green #22c55e. The deeper greens (#16a34a, #14532d) are for edges and glows only, which
 //   carry no text and are plain values in the CSS.
+// - error is a light red, #fca5a5: 9.3:1 on the raised surface and higher on the page and the panel. It is the one colour that is
+//   not green, used only for form errors (the message, its bar and the edge of an invalid field).
 // - lanAccent, carAccent and devAccent are the main hub's icon colours; here they are the link green, as on every site but main.
 // - focus is the text colour, #f0f0f5: a white ring (with a dark gap, drawn by the CSS) shows on the page, on a surface and on
 //   the green card, which no coloured ring does.
@@ -30,6 +32,7 @@ export const LAN_TOKENS: SiteTokens = {
     devAccent: '#22c55e',
     surfaceRaised: '#181825',
     accentDeep: '#1eb257',
+    error: '#fca5a5',
   },
   pairs: STANDARD_PAIRS,
 };

@@ -19,6 +19,7 @@ export const ADMIN_TOKENS: SiteTokens = {
     devAccent: '#1b3a6b',
     surfaceRaised: '#f2f4f7',
     accentDeep: '#1b3a6b',
+    error: '#1b3a6b',
   },
   pairs: STANDARD_PAIRS,
 };

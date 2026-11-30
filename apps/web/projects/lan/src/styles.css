@@ -84,74 +84,11 @@ aj-icon svg {
   height: 100%;
 }
 
-/* ---- The one accent: green ---- */
-:root {
-  --ac: var(--aj-link);
-  --ac-edge: 22, 163, 74;
-  --ac-tint: 20, 83, 45;
-}
-
 /* ---- Layout ---- */
 .wrap {
   max-width: var(--w, 72rem);
   margin-inline: auto;
   padding-inline: 1.5rem;
-}
-
-.w-xl {
-  --w: 36rem;
-}
-
-.w-2xl {
-  --w: 42rem;
-}
-
-.w-3xl {
-  --w: 48rem;
-}
-
-.w-4xl {
-  --w: 56rem;
-}
-
-.section {
-  border-top: 1px solid #2a2a3a;
-  padding-block: 5rem;
-}
-
-.section.alt {
-  background: var(--aj-surface);
-}
-
-.eyebrow {
-  font-family: var(--font-body);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--aj-text-muted);
-}
-
-.eyebrow.ac {
-  color: var(--ac);
-}
-
-.section-title {
-  margin-top: 0.5rem;
-  font-size: 1.875rem;
-  line-height: 2.25rem;
-  font-weight: 700;
-  color: var(--aj-text);
-}
-
-.lede {
-  max-width: 42rem;
-  margin-top: 0.75rem;
-  color: var(--aj-text-muted);
-}
-
-.mono {
-  font-family: var(--font-body);
 }
 
 .accent-link {
@@ -232,136 +169,7 @@ aj-icon svg {
   background: var(--aj-surface-raised);
 }
 
-/* A gradient edge that fades in on hover: green, purple, orange (the original's conic border). */
-.gradient-border {
-  position: relative;
-}
-
-.gradient-border::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: conic-gradient(from 180deg, #16a34a, #9333ea, #ea580c, #16a34a);
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: 0;
-  transition: opacity 0.4s ease;
-  pointer-events: none;
-}
-
-.gradient-border:hover::before {
-  opacity: 1;
-}
-
-/* ---- Cards and glass ---- */
-.card {
-  position: relative;
-  overflow: hidden;
-  box-sizing: border-box;
-  padding: 1.5rem;
-  border: 1px solid #2a2a3a;
-  border-radius: 0.75rem;
-  background: var(--aj-surface);
-  color: var(--aj-text);
-}
-
-/* The faint top highlight. */
-.card::after {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 1px;
-  background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.1), transparent);
-  pointer-events: none;
-}
-
-.card-hover {
-  transition: all 0.3s;
-}
-
-.card-hover:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 0 20px rgba(22, 163, 74, 0.15);
-}
-
-.icon-box {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 0.5rem;
-  font-size: 0.875rem;
-  background: linear-gradient(to bottom right, rgba(154, 52, 18, 0.4), rgba(154, 52, 18, 0.2));
-  color: var(--aj-text);
-}
-
-.icon-box.lg {
-  width: 3.5rem;
-  height: 3.5rem;
-  border-radius: 0.75rem;
-  font-size: 1.25rem;
-}
-
-.icon-box.green {
-  background: linear-gradient(to bottom right, rgba(20, 83, 45, 0.4), rgba(88, 28, 135, 0.2));
-  color: var(--aj-link);
-}
-
-.icon-box.ac {
-  background: rgba(var(--ac-edge), 0.1);
-  color: var(--ac);
-}
-
-.card-title {
-  font-size: 1rem;
-  line-height: 1.5rem;
-  font-weight: 600;
-  color: var(--aj-text);
-}
-
-.card-title.lg {
-  font-size: 1.125rem;
-  line-height: 1.75rem;
-}
-
-.card-text {
-  margin-top: 0.25rem;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  color: var(--aj-text-muted);
-}
-
-.card-text.relaxed {
-  margin-top: 0.5rem;
-  line-height: 1.625;
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid rgba(var(--ac-edge), 0.2);
-  border-radius: 9999px;
-  padding: 0.25rem 0.75rem;
-  background: rgba(var(--ac-tint), 0.1);
-  color: var(--ac);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  font-weight: 500;
-}
-
-.badge.small {
-  font-size: 0.625rem;
-  padding: 0.125rem 0.5rem;
-}
-
-/* ---- Entrance (CSS only; the content is in the page whether or not it plays) ---- */
+/* ---- Keyframes (CSS only; the content is in the page whether or not it plays) ---- */
 @keyframes fade-in-up {
   0% {
     opacity: 0;
@@ -383,22 +191,6 @@ aj-icon svg {
   50% {
     opacity: 1;
   }
-}
-
-.rise {
-  animation: fade-in-up 0.6s ease-out backwards;
-}
-
-.rise.d1 {
-  animation-delay: 0.1s;
-}
-
-.rise.d2 {
-  animation-delay: 0.2s;
-}
-
-.rise.d3 {
-  animation-delay: 0.3s;
 }
 
 /* ---- Frame: sticky header, footer ---- */
@@ -1362,8 +1154,11 @@ summary::-webkit-details-marker {
 }
 
 /* ---- Service pages: the hero with its picture, then the home page's sections ---- */
+/* The glows are clipped at the hero's bottom edge; fading the last few rem hides the cut where the next section starts. */
 .hero-short {
-  padding-block: clamp(3rem, 7vw, 5.5rem);
+  padding-block: clamp(3rem, 7vw, 5.5rem) clamp(4.5rem, 8vw, 7rem);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 4rem), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 4rem), transparent);
 }
 
 .hero-short h1 {
@@ -1387,7 +1182,7 @@ summary::-webkit-details-marker {
 }
 
 .hero-service h1 {
-  max-width: 16ch;
+  max-width: 18ch;
   margin-top: 1.25rem;
   font-size: clamp(2rem, 5.2vw, 4.6rem);
 }
@@ -1836,36 +1631,43 @@ details[open] > summary .plus::after {
   }
 }
 
-/* ---- The consultation request form (/get-started) ---- */
-.form-hero {
-  position: relative;
-  padding-block: 4rem 2rem;
-  background: linear-gradient(to bottom right, rgba(88, 28, 135, 0.2), #0a0a0f, rgba(20, 83, 45, 0.1));
+/* ---- The three forms (/get-started, /quote, /book): a short hero, then the form on a surface panel ---- */
+.hero-short .hero-sub {
+  max-width: 52ch;
+  margin: 1.5rem 0 0;
 }
 
-.form-hero h1 {
-  margin-top: 0.5rem;
-  font-size: 2.25rem;
-  line-height: 1.1;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  color: var(--aj-text);
-}
-
-.form-lede {
+.form-aside {
+  max-width: 60ch;
   margin-top: 1rem;
-  max-width: 36rem;
-  font-size: 1.125rem;
-  line-height: 1.75rem;
   color: var(--aj-text-muted);
 }
 
 .form-section {
-  padding-block: 2rem 5rem;
+  padding-bottom: clamp(4rem, 8vw, 7rem);
+  font-size: 1.0625rem;
+}
+
+.form-section .wrap {
+  --w: 82.5rem;
+  box-sizing: border-box;
+  padding-inline: 2rem;
 }
 
 .form-card {
-  padding: 1.5rem;
+  box-sizing: border-box;
+  max-width: 54rem;
+  margin-inline: auto;
+  padding: clamp(1.25rem, 4vw, 3rem);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 32px;
+  background: var(--aj-surface);
+  color: var(--aj-text);
+  color-scheme: dark;
+}
+
+.form-card.wide {
+  max-width: none;
 }
 
 .cform {
@@ -1876,13 +1678,8 @@ details[open] > summary .plus::after {
 .cf-note,
 .cf-hint,
 .cf-wait {
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  color: var(--aj-text-muted);
-}
-
-.cf-wait {
   margin: 0;
+  color: var(--aj-text-muted);
 }
 
 .cf-set {
@@ -1892,39 +1689,60 @@ details[open] > summary .plus::after {
   border: 0;
 }
 
-.cf-set legend {
+.cf-set + .cf-set {
+  padding-top: 2rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+/* The legend floats across the fieldset, so it is an ordinary first line inside it: the fieldset's own edge (the rule above
+   a section) would otherwise run through it. */
+.cf-set > legend {
   display: flex;
+  float: left;
   align-items: center;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
+  box-sizing: border-box;
+  width: 100%;
+  gap: 0.875rem;
+  margin-bottom: 1.25rem;
   padding: 0;
   font-family: var(--font-display);
-  font-size: 1.125rem;
-  line-height: 1.5rem;
+  font-size: clamp(1.1rem, 2vw, 1.4rem);
+  line-height: 1.25;
   font-weight: 600;
+  letter-spacing: -0.02em;
   color: var(--aj-text);
 }
 
-/* The step number: a small badge, so the sections read as a short sequence. It is decoration (aria-hidden). */
+/* The step number: a green-ringed node, like the diagram's, with the number inside. Decoration (aria-hidden). */
 .cf-step {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border: 1px solid rgba(34, 197, 94, 0.4);
-  border-radius: 9999px;
-  background: rgba(20, 83, 45, 0.25);
-  color: var(--aj-link);
+  box-sizing: border-box;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 3px solid #22c55e;
+  border-radius: 50%;
+  background: #0a0a0f;
+  color: var(--aj-text);
   font-family: var(--font-body);
-  font-size: 0.8125rem;
-  font-weight: 500;
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.cf-set > legend + * {
+  clear: both;
+}
+
+.cf-hint {
+  margin-bottom: 1rem;
 }
 
 .cf-grid {
   display: grid;
-  gap: 1rem;
+  gap: 1rem 1.25rem;
 }
 
 @media (min-width: 40rem) {
@@ -1936,7 +1754,7 @@ details[open] > summary .plus::after {
 .cf-field {
   display: grid;
   align-content: start;
-  gap: 0.375rem;
+  gap: 0.5rem;
   min-width: 0;
 }
 
@@ -1945,8 +1763,6 @@ details[open] > summary .plus::after {
 }
 
 .cf-field label {
-  font-size: 0.875rem;
-  line-height: 1.25rem;
   font-weight: 600;
   color: var(--aj-text);
 }
@@ -1956,19 +1772,19 @@ details[open] > summary .plus::after {
   color: var(--aj-text-muted);
 }
 
+/* Fields sit on the raised colour with a 1px edge: #a3a3b8 at 60% is 3.4:1 against the panel and against the field. */
 .cf-field input,
 .cf-field select,
 .cf-field textarea {
   box-sizing: border-box;
   width: 100%;
-  min-height: 3rem;
-  padding: 0.625rem 0.875rem;
-  border: 1px solid #7a7a96;
-  border-radius: 0.5rem;
+  min-height: 3.25rem;
+  padding: 0.7rem 1rem;
+  border: 1px solid rgba(163, 163, 184, 0.6);
+  border-radius: 14px;
   background: var(--aj-surface-raised);
   color: var(--aj-text);
   font: inherit;
-  font-size: 1rem;
   line-height: 1.5rem;
 }
 
@@ -1984,21 +1800,22 @@ details[open] > summary .plus::after {
 .cf-field input:hover,
 .cf-field select:hover,
 .cf-field textarea:hover {
-  border-color: rgba(34, 197, 94, 0.6);
+  border-color: #22c55e;
 }
 
-.cf-field [aria-invalid='true'] {
-  border-color: var(--aj-text);
+/* An invalid field: a thick edge in the error red (the one colour on lan that is not green). The message under it is bold, has
+   the same red bar and starts with "Error:" for a screen reader, so the red is never the only sign. */
+.cf-field :is(input, select, textarea)[aria-invalid='true'] {
+  border-color: var(--aj-error);
   border-width: 2px;
 }
 
-/* An error: its words carry it (and a screen reader reads "Error:"); the colour and the thicker edge only support it. */
 .cf-error {
   margin: 0;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--aj-error);
   font-weight: 600;
-  color: var(--aj-text);
+  color: var(--aj-error);
 }
 
 .cf-set > .cf-error {
@@ -2007,7 +1824,7 @@ details[open] > summary .plus::after {
 
 .cf-choices {
   display: grid;
-  gap: 0.5rem;
+  gap: 0.625rem;
 }
 
 @media (min-width: 40rem) {
@@ -2017,14 +1834,14 @@ details[open] > summary .plus::after {
 }
 
 /* A checkbox or radio and its label are on one line: the input never wraps below its text, and a long label wraps
-   beside it. The whole row is the click target. */
+   beside it. The whole tile is the click target; a chosen tile has a green edge. */
 .cf-choice {
   display: flex;
   align-items: flex-start;
-  gap: 0.75rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid #2a2a3a;
-  border-radius: 0.5rem;
+  gap: 0.875rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid rgba(163, 163, 184, 0.6);
+  border-radius: 16px;
   background: var(--aj-surface-raised);
   color: var(--aj-text);
   line-height: 1.5rem;
@@ -2032,14 +1849,19 @@ details[open] > summary .plus::after {
 }
 
 .cf-choice:hover {
-  border-color: rgba(34, 197, 94, 0.5);
+  border-color: #22c55e;
+}
+
+.cf-choice:has(:checked) {
+  border-color: #22c55e;
+  box-shadow: inset 0 0 0 1px #22c55e;
 }
 
 .cf-choice input {
   flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
-  margin: 0;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: 0.125rem 0 0;
   accent-color: var(--aj-accent);
 }
 
@@ -2066,7 +1888,7 @@ details[open] > summary .plus::after {
 /* Switched off (before the app runs, or while sending): the muted text on the raised surface, a pair the theme checks, not
    a faded button whose text would no longer be AAA. */
 .cf-submit:disabled {
-  border-color: #7a7a96;
+  border-color: rgba(163, 163, 184, 0.6);
   background: var(--aj-surface-raised);
   box-shadow: none;
   color: var(--aj-text-muted);
@@ -2091,9 +1913,10 @@ details[open] > summary .plus::after {
 }
 
 .cf-sent h2 {
-  font-size: 1.5rem;
-  line-height: 2rem;
-  font-weight: 700;
+  font-size: clamp(1.5rem, 3vw, 2.2rem);
+  line-height: 1.15;
+  font-weight: 800;
+  letter-spacing: -0.03em;
   color: var(--aj-text);
 }
 
@@ -2105,17 +1928,12 @@ details[open] > summary .plus::after {
   color: var(--aj-text-muted);
 }
 
-.cf-sent strong {
+.cf-sent strong,
+.cf-ref {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
   color: var(--aj-text);
-  letter-spacing: 0.08em;
-}
-
-.form-aside {
-  margin-top: 1rem;
-  max-width: 36rem;
-  font-size: 0.9375rem;
-  line-height: 1.5rem;
-  color: var(--aj-text-muted);
 }
 
 /* ---- The quote builder (/quote) ---- */
@@ -2132,26 +1950,24 @@ details[open] > summary .plus::after {
 
 .qf-kind-desc {
   display: block;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
   color: var(--aj-text-muted);
 }
 
-/* The price: a panel of the same raised surface as the fields, with the theme's text pairs only. */
+/* The price: a rate card with a green edge. On a wide screen it sits beside the form and follows the page. */
 .qf-price {
-  padding: 1.25rem;
-  border: 1px solid #2a2a3a;
-  border-radius: 0.75rem;
+  padding: 1.75rem;
+  border: 1px solid rgba(34, 197, 94, 0.7);
+  border-radius: 24px;
   background: var(--aj-surface-raised);
   color: var(--aj-text);
 }
 
 .qf-price h3 {
-  margin: 0 0 0.75rem;
-  font-family: var(--font-display);
-  font-size: 1.125rem;
-  line-height: 1.5rem;
-  font-weight: 600;
+  margin: 0 0 1rem;
+  font-size: 1.15rem;
+  line-height: 1.3;
+  font-weight: 800;
+  letter-spacing: -0.02em;
   color: var(--aj-text);
 }
 
@@ -2168,7 +1984,6 @@ details[open] > summary .plus::after {
 
 .qf-price-lines {
   display: grid;
-  gap: 0.75rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2179,6 +1994,13 @@ details[open] > summary .plus::after {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.125rem 1rem;
+  padding-block: 0.75rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.qf-price-lines li:first-child {
+  border-top: 0;
+  padding-top: 0;
 }
 
 .qf-line-name {
@@ -2203,14 +2025,15 @@ details[open] > summary .plus::after {
 .qf-sum {
   display: grid;
   gap: 0.5rem;
-  margin: 1rem 0 0;
+  margin: 0.5rem 0 0;
   padding-top: 1rem;
-  border-top: 1px solid #2a2a3a;
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
 }
 
 .qf-sum-row {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 1rem;
 }
 
@@ -2224,14 +2047,42 @@ details[open] > summary .plus::after {
 }
 
 .qf-sum-main {
-  font-size: 1.25rem;
-  line-height: 1.75rem;
-  font-weight: 700;
+  font-weight: 600;
+}
+
+.qf-sum-main dd {
+  font-family: var(--font-display);
+  font-size: clamp(1.6rem, 2.4vw, 2.1rem);
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.04em;
 }
 
 .cf-sent .qf-number {
   font-size: 2rem;
   line-height: 2.5rem;
+}
+
+@media (min-width: 62rem) {
+  .cform:has(.qf-price) {
+    grid-template-columns: minmax(0, 1fr) 24rem;
+    column-gap: 3rem;
+    row-gap: 0;
+  }
+
+  .cform:has(.qf-price) > * {
+    grid-column: 1;
+    margin-bottom: 2rem;
+  }
+
+  .cform:has(.qf-price) > .qf-price {
+    grid-column: 2;
+    grid-row: 1 / span 8;
+    position: sticky;
+    top: 6rem;
+    align-self: start;
+    margin-bottom: 0;
+  }
 }
 
 /* ---- Booking (/book) ---- */
@@ -2263,7 +2114,7 @@ details[open] > summary .plus::after {
 
 /* Disabled (the first or the last window): the muted text on the raised surface, a pair the theme checks. */
 .bf-nav .btn:disabled {
-  border-color: #7a7a96;
+  border-color: rgba(163, 163, 184, 0.6);
   background: var(--aj-surface-raised);
   color: var(--aj-text-muted);
   cursor: not-allowed;
@@ -2284,7 +2135,7 @@ details[open] > summary .plus::after {
   font-family: inherit;
 }
 
-/* The open days: buttons that wrap. A chosen day is marked by its colours and its edge, and aria-pressed says it. */
+/* The open days are pills that wrap; the chosen one is solid green, and aria-pressed says it. */
 .bf-days {
   display: flex;
   flex-wrap: wrap;
@@ -2296,24 +2147,23 @@ details[open] > summary .plus::after {
 
 .bf-day {
   min-height: 3rem;
-  padding: 0.5rem 1rem;
-  border: 1px solid #7a7a96;
-  border-radius: 0.5rem;
+  padding: 0.5rem 1.25rem;
+  border: 1px solid rgba(163, 163, 184, 0.6);
+  border-radius: 999px;
   background: var(--aj-surface-raised);
   color: var(--aj-text);
   font: inherit;
-  font-size: 0.9375rem;
   line-height: 1.5rem;
   cursor: pointer;
 }
 
 .bf-day:hover {
-  border-color: rgba(34, 197, 94, 0.6);
+  border-color: #22c55e;
 }
 
 .bf-day[aria-pressed='true'] {
   border-color: var(--aj-accent);
-  background: linear-gradient(to right, var(--aj-accent), var(--aj-accent-deep));
+  background: var(--aj-accent);
   color: var(--aj-on-accent);
   font-weight: 600;
 }
@@ -2330,6 +2180,23 @@ details[open] > summary .plus::after {
   padding: 0;
   font-weight: 600;
   color: var(--aj-text);
+}
+
+/* The start times are chips: the radio and its time on one line, wrapping across the panel. */
+.bf-times .cf-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.bf-times .cf-choice {
+  align-items: center;
+  padding: 0.5rem 1.125rem;
+  border-radius: 999px;
+}
+
+.bf-times .cf-choice input {
+  margin: 0;
 }
 
 .cf-sent .bf-kind-booked {
@@ -2350,7 +2217,6 @@ details[open] > summary .plus::after {
 }
 
 .bf-when dt {
-  font-size: 0.875rem;
   color: var(--aj-text-muted);
 }
 
@@ -2364,18 +2230,18 @@ details[open] > summary .plus::after {
   font-size: 1.25rem;
 }
 
-@media (min-width: 48rem) {
-  .form-hero {
-    padding-block: 6rem 2.5rem;
-  }
-
-  .form-hero h1 {
-    font-size: 3.75rem;
-    line-height: 1;
+@media (max-width: 62rem) {
+  .form-section .wrap {
+    padding-inline: 1rem;
   }
 
   .form-card {
-    padding: 2.5rem;
+    border-radius: 26px;
+  }
+
+  .qf-price {
+    padding: 1.375rem;
+    border-radius: 22px;
   }
 }
 
@@ -2395,7 +2261,8 @@ details[open] > summary .plus::after {
 /* In forced-colors mode the browser draws its own colours; keep every edge visible and the focus ring. */
 @media (forced-colors: active) {
   .btn,
-  .card,
+  .form-card,
+  .qf-price,
   .menu-panel,
   .mobile-panel,
   .rate,
