@@ -27,7 +27,8 @@ The repo is moving from Next.js + Express + Mongo to Angular + ASP.NET Core + Po
    headers from inbound requests and sets its own. An upload's type comes from its magic bytes, never from the
    client's MIME header or file name.
 2. **Site isolation:** a request for one site (lan, car) never reads or writes another site's schema. Every
-   business query goes through that site's `BusinessDbContext`.
+   business query goes through that site's `BusinessDbContext`. An admin list may read several sites, each through its own
+   `BusinessDbContext`; every write names one site in its route.
 3. **Admin endpoints** require the auth cookie and antiforgery. Cloudflare Access is defense in depth, never the
    only check.
 4. **Money and numbers:** money is `decimal`, rounded once, away from zero, to cents. Never `double` or `float`.
@@ -166,6 +167,18 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   sign-in, lockout and sign-out is a row in `core.audit_log`. Cookie keys are kept in `core.data_protection_keys`. Every admin
   endpoint is mapped on the group `MapAdmin()` returns, which holds the `Admin` policy, the `admin` rate limit and the antiforgery
   filter; `AdminRouteInvariantTests` fails for a route under `/api/admin` that skips any of them.
+- Admin consultations (`Admin/ConsultationAdmin.cs`): `GET /api/admin/consultations` lists the requests of both business sites,
+  newest first, as `{ items, next }` (`site`, `status`, `q` (name, email or request number, case-insensitive, with `%`, `_` and `\`
+  escaped), `limit` 1 to 100 (default 50) and `before`, an opaque cursor of created at, site and number). Each site is read through
+  its own `BusinessDbContext` and the pages are merged in memory, never joined; a bad parameter is a 400 `ValidationProblem` keyed
+  by its name. `GET` and `PATCH /api/admin/{site}/consultations/{requestNumber}` take a site that is exactly `lan` or `car` and an
+  8-digit number, else a 404. Every detail carries `allowedStatuses`, from `ConsultationWorkflow` (Core), the only copy of the
+  rules: the line New, Contacted, ConsultationScheduled, Quoted, Booked, Completed may be jumped forward or stepped back one;
+  Completed is final; any other status may be Closed; Closed may only be reopened as New. `PATCH { expectedStatus, status?,
+  adminNotes? }` validates the status against the enum and the workflow (a refused move is a 409 with a sentence), writes with
+  `WHERE status = expectedStatus` (a request that moved meanwhile is a 409 "reload it"), sets `updated_at`, and writes a
+  `core.audit_log` row (`consultation-update`, the site, `{ from, to, notesChanged }`) in the same transaction, never the notes'
+  text. Notes are at most 4000 characters (`admin_notes`, a check constraint in both schemas); blank clears them; omitted keeps them.
 - The first admin, and any other, is made from the command line. It prompts twice for the password (12 to 128 characters, not
   echoed), and `--role admin` makes an admin where `superadmin` is the default:
   `! docker compose -f deploy/pc/compose.yml exec api dotnet /app/ActionJackson.Api.dll --create-admin --email <you>`.
@@ -226,10 +239,10 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   (`lan-quote.spec.ts`, which also holds the booking steps, because they need its quote), calculate and availability calls a
   handful of 30 a minute. A new `@up` test that posts must be added to that budget. CI's `web` job runs the same specs against plain `dotnet` processes: the API on a Postgres
   service container, and both edges.
-- The admin app (`projects/admin`, client-rendered, noindex) has two routes behind the edge's SPA fallback: `/login` (public)
-  and `/` (the home page, whose `**` wildcard is the shared not-found page). Both sit in `AdminFrame` (skip link, header with
-  the site name and, when signed in, the email and a Sign out button, an offline notice in the admin's own words, `<main>`,
-  footer). `signedInGuard` asks `GET auth/me` once, keeps `{ email, roles }` in `AdminSession` (a signal), and sends a 401 to
+- The admin app (`projects/admin`, client-rendered, noindex) has these routes behind the edge's SPA fallback: `/login` (public),
+  `/` (the home page), `/consultations` and `/consultations/:site/:requestNumber`, and a `**` wildcard that is the shared not-found
+  page. All sit in `AdminFrame` (skip link, header with the site name, the sections nav (`ADMIN_NAV`) and, when signed in, the email
+  and a Sign out button, an offline notice in the admin's own words, `<main>`, footer). `signedInGuard` asks `GET auth/me` once, keeps `{ email, roles }` in `AdminSession` (a signal), and sends a 401 to
   `/login?next=<path+query+fragment>`; an answer it cannot get (the edge's 503, no connection, a 5xx) opens the page and says
   it cannot tell, never a redirect loop. `signedOutGuard` sends a signed-in admin from `/login` to `/`. An admin call that is
   answered 401 (anything under `/api/admin/` but `auth/*`) clears the session and goes to `/login?next=<current page>`
@@ -243,6 +256,22 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   the LAN listener a correct sign-in cannot keep a session (the API fails it, or the browser drops the Secure cookie, and the
   page then says the session was not kept or that the sign-in did not work), while a wrong one still gets its 401 sentence. `<aj-form-status>` and the shared offline banner carry lan's
   copy ("booking system"), so the admin has its own status text.
+- Admin (web), the look and the consultations. The admin has its own theme, set in `lib/theme/tokens-admin.ts` and unlike any public
+  site's: neutral surfaces and one blue accent family (not green, purple or orange, which are lan, dev and car, and not slate
+  with petrol blue), every pair AAA. The one place a site's colour appears is the site badge on a row (`lanAccent` and `carAccent`),
+  always with the site's word on it. Fonts are Outfit (self-hosted, `fonts-lan.css`) only. The shared look is `projects/admin/src/styles.css`
+  (buttons, fields, notices, panels, badges, and `.aj-table`, which becomes stacked rows below 48rem: give each `<td>` a
+  `data-label`); a component's own stylesheet holds only its layout. The pieces later admin sections reuse are in
+  `projects/admin/src/app/ui/`: `AdminFrame`, `AdminStatus` (the admin's own status and error regions, with `reload` for a 409
+  and `retry`), `StatusBadge` and `SiteBadge` (the word is always on them), `StatusTrack` (the progress marks, compact in a row,
+  labelled on a detail page), `FilterBar` and `DetailPanel`. `ApiClient` has `patch`. The consultations pages (`consultations/`):
+  `/consultations` keeps `site`, `status` and `q` in the address (a select applies when changed, the search when submitted),
+  pages through the API's cursor with "Load more", and drops an answer for filters the admin has since changed;
+  `/consultations/:site/:requestNumber` shows what the customer sent, a status select that offers the current status and exactly
+  `allowedStatuses` (the page has no rules of its own), and the notes (4000 characters). A save sends `expectedStatus`; a 409 shows
+  the API's sentence with a Reload button, a 400 puts its messages on the field. The home page counts the New requests of each site
+  from the list endpoint and links to the list filtered to it. Dates are Chicago time. The route values are untrusted: a site
+  that is not `lan` or `car`, or a number that is not 8 digits, is "not found" without a call.
 - `e2e/admin.spec.ts` signs in for real: its `@up` tests run in the Playwright project `admin-api-up`, whose browser maps
   `*.localhost` to `EDGE_API_TUNNEL_ORIGIN`, the tunnel listener (8081 in `scripts/web-e2e.sh`, 8091 in CI) of the edge with the
   API, because only that listener tells the API the request is https (Chromium treats `http://*.localhost` as a secure context and
