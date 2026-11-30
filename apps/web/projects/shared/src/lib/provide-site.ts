@@ -1,4 +1,4 @@
-import { provideHttpClient, withFetch } from '@angular/common/http';
+import { type HttpFeature, type HttpFeatureKind, provideHttpClient, withFetch } from '@angular/common/http';
 import { type EnvironmentProviders, makeEnvironmentProviders, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { provideClientHydration, withEventReplay } from '@angular/platform-browser';
 import { provideSeo } from './seo/seo';
@@ -13,11 +13,13 @@ import { provideTheme } from './theme/theme';
 // A public app is prerendered, so it also gets hydration (with event replay: a click before hydration is replayed
 // afterwards; incremental hydration is on by default in Angular 22) and the per-route SEO tags. The admin app is
 // client-rendered, so it gets neither: it sets its own title and is marked noindex in its index.html.
-export function provideSite(key: SiteKey): EnvironmentProviders {
+//
+// `httpFeatures` are more features for the one HttpClient (an app's interceptors): provideHttpClient is called once, here.
+export function provideSite(key: SiteKey, ...httpFeatures: HttpFeature<HttpFeatureKind>[]): EnvironmentProviders {
   return makeEnvironmentProviders([
     { provide: SITE_KEY, useValue: key },
     provideBrowserGlobalErrorListeners(),
-    provideHttpClient(withFetch()),
+    provideHttpClient(withFetch(), ...httpFeatures),
     provideTheme(),
     ...(key === 'admin' ? [] : [provideClientHydration(withEventReplay()), provideSeo()]),
   ]);
