@@ -1,5 +1,3 @@
-import type { IconName } from '../ui/icons';
-
 // The about page's copy, ported word for word from frontend/app/(business)/about/page.tsx.
 
 export const ABOUT_META = {
@@ -8,27 +6,23 @@ export const ABOUT_META = {
     'Home network performance specialist serving Columbia, MO. Engineered WiFi, structured cabling, smart home integration, and security systems.',
 } as const;
 
-export const EXPERTISE: readonly { readonly icon: IconName; readonly title: string; readonly description: string }[] = [
+export const EXPERTISE: readonly { readonly title: string; readonly description: string }[] = [
   {
-    icon: 'network',
     title: 'Network Engineering',
     description:
       'Enterprise-grade routing, managed switching, VLAN segmentation, and wireless design tailored for residential environments. Proper throughput, proper security.',
   },
   {
-    icon: 'smart-home',
     title: 'Smart Home Integration',
     description:
       'Centralized automation with local control. Hub configuration, device onboarding, and network isolation so your smart home stays fast and private.',
   },
   {
-    icon: 'shield',
     title: 'Security Systems',
     description:
       'PoE camera installations with local NVR storage. No subscriptions, no cloud dependency. Motion zones, remote access, and UPS-backed recording.',
   },
   {
-    icon: 'ethernet',
     title: 'Structured Cabling',
     description:
       'Cat6/Cat6a home runs, flush-mount wall plates, labeled patch panels, and clean cable management. Built to spec, built to last.',

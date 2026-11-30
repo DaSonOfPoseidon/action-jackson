@@ -1,5 +1,4 @@
-import type { IconName } from '../ui/icons';
-import type { Accent, ServiceId } from './service-links';
+import type { ServiceId } from './service-links';
 
 // The content of the four service pages, one typed constant each, ported word for word from the original site's pages
 // (frontend/app/(business)/services/*/page.tsx and lib/services.ts) with the changes listed in the PR: the reply-time
@@ -9,14 +8,12 @@ import type { Accent, ServiceId } from './service-links';
 export interface PainPoint {
   readonly title: string;
   readonly description: string;
-  readonly icon: IconName;
 }
 
 export interface Feature {
   readonly title: string;
   readonly summary: string;
   readonly detail: string;
-  readonly icon: IconName;
   readonly badge?: string;
 }
 
@@ -48,21 +45,20 @@ export type Specs =
   | {
       readonly kind: 'cards';
       readonly label: string;
-      readonly cards: readonly { readonly title: string; readonly value: string; readonly detail: string; readonly icon: IconName }[];
+      readonly cards: readonly { readonly title: string; readonly value: string; readonly detail: string }[];
     }
   | {
       readonly kind: 'table';
       readonly label: string;
       readonly columns: readonly string[];
-      // The column (if any) set in mono type and the accent colour.
-      readonly monoColumn?: number;
+      // The column (if any) set in green, with tabular figures: the one number a reader compares first.
+      readonly figureColumn?: number;
       readonly rows: readonly (readonly string[])[];
     };
 
 // The content of one service page (its link, title and description are in service-links.ts).
 export interface Service {
   readonly id: ServiceId;
-  readonly accent: Accent;
   readonly heroTitle: string;
   readonly heroSubtitle: string;
   readonly badge: string;
@@ -90,7 +86,6 @@ export const PROCESS_STEPS: readonly { readonly title: string; readonly descript
 export const SERVICES: readonly Service[] =[
   {
     id: 'networking',
-    accent: 'green',
     heroTitle: 'Engineered WiFi & Network Performance.',
     heroSubtitle: 'Replace your ISP router with a properly designed, segmented network built for speed and reliability.',
     badge: 'Networking',
@@ -100,22 +95,18 @@ export const SERVICES: readonly Service[] =[
       {
         title: 'One Router, 30+ Devices',
         description: "Your ISP router was designed to handle a few laptops. Now it's managing phones, tablets, smart TVs, thermostats, cameras, and gaming consoles on a single network.",
-        icon: 'router',
       },
       {
         title: 'No Network Segmentation',
         description: 'Every device shares the same network. A compromised smart plug has direct access to your work laptop, personal files, and financial data.',
-        icon: 'shield',
       },
       {
         title: 'Interference & Dead Zones',
         description: 'Builder-grade router placement and neighboring WiFi networks create interference patterns that degrade performance throughout the house.',
-        icon: 'signal',
       },
       {
         title: 'Buffering & Latency',
         description: "Video calls drop, games lag, and streaming buffers because traffic isn't prioritized. Your ISP router treats a firmware update the same as a Zoom call.",
-        icon: 'gauge',
       },
     ],
     features: [
@@ -123,42 +114,36 @@ export const SERVICES: readonly Service[] =[
         title: 'Network Assessment',
         summary: 'Full evaluation of your current setup, coverage gaps, and bandwidth requirements.',
         detail: 'We map your floor plan, count every connected device, measure signal strength in every room, and identify bandwidth bottlenecks before designing your new network.',
-        icon: 'clipboard',
         badge: 'All Packages',
       },
       {
         title: 'Mesh Router Setup',
         summary: 'Replace your ISP router with a high-performance mesh system.',
         detail: 'Foundation includes a mesh router with optional wired backhaul for whole-home coverage. Backbone upgrades to enterprise-grade hardware (UniFi, Omada) with managed PoE switch and dedicated APs.',
-        icon: 'server',
         badge: 'Foundation+',
       },
       {
         title: 'PoE Access Point Installs',
         summary: 'Ceiling or wall-mounted APs with hardwired backhaul.',
         detail: '2-4 APs for Smart Home Backbone and above. Each AP connects via a dedicated low-voltage cable run — no wireless backhaul, no signal degradation.',
-        icon: 'wifi',
         badge: 'Backbone',
       },
       {
         title: 'VLAN Segmentation',
         summary: 'Isolated networks for Main, Guest, IoT, and Cameras.',
         detail: "Each segment has its own rules, bandwidth allocation, and security posture. IoT devices can't reach your personal network. Guests get internet only.",
-        icon: 'diagram',
         badge: 'Backbone',
       },
       {
         title: 'Latency Optimization',
         summary: 'QoS rules tuned for gaming and remote work.',
         detail: 'Traffic shaping ensures real-time applications always have priority over background downloads. Smart queue management for symmetric and asymmetric connections.',
-        icon: 'bolt',
         badge: 'All Packages',
       },
       {
         title: 'Cable Management & Mounting',
         summary: 'Clean, professional mounting with concealed cabling.',
         detail: 'No exposed wires, no cable spaghetti, no zip-tied mess behind the TV. Equipment rack or structured panel with proper ventilation and cable routing.',
-        icon: 'tools',
         badge: 'All Packages',
       },
     ],
@@ -243,7 +228,6 @@ export const SERVICES: readonly Service[] =[
   },
   {
     id: 'smart-home',
-    accent: 'purple',
     heroTitle: 'Smart Home Infrastructure That Actually Works.',
     heroSubtitle: "Stop adding smart devices to a network that can't support them. Build the backbone first.",
     badge: 'Smart Home',
@@ -253,22 +237,18 @@ export const SERVICES: readonly Service[] =[
       {
         title: 'Congested Network, Broken Automations',
         description: "Smart devices crammed onto a consumer router with 40 other devices. Automations fail because the network can't handle the traffic reliably.",
-        icon: 'alert',
       },
       {
         title: 'Cloud Dependency',
         description: 'Every device phones home to a different cloud service. Internet goes down, your lights stop working. Vendor kills the product, your investment is gone.',
-        icon: 'cloud',
       },
       {
         title: 'No Isolation or Security',
         description: 'That cheap smart plug from Amazon has direct network access to your work laptop, NAS, and personal data. No segmentation, no firewall rules.',
-        icon: 'shield',
       },
       {
         title: 'Fragmented Control',
         description: 'Five different apps to control five different brands. No unified dashboard, no cross-device automations, no central management.',
-        icon: 'puzzle',
       },
     ],
     features: [
@@ -276,42 +256,36 @@ export const SERVICES: readonly Service[] =[
         title: 'Managed PoE Switch',
         summary: 'Enterprise-grade managed switch for centralized power and data.',
         detail: 'Powers your access points, cameras, and wired devices over a single low-voltage cable. VLAN-aware with port isolation, PoE budgeting, and traffic monitoring.',
-        icon: 'server',
         badge: 'Infrastructure',
       },
       {
         title: 'Dedicated IoT VLAN',
         summary: 'Smart devices on their own isolated network segment.',
         detail: 'They can reach the internet and your automation hub, but they cannot touch your personal devices. mDNS reflection configured so casting and discovery still work.',
-        icon: 'diagram',
         badge: 'Security',
       },
       {
         title: 'Home Assistant Setup',
         summary: 'Local-first automation hub that runs without the cloud.',
         detail: 'Control Zigbee, Z-Wave, WiFi, and Matter devices from a single dashboard. Full automation support with YAML or visual editor. Runs on dedicated hardware or VM.',
-        icon: 'smart-home',
         badge: 'Automation',
       },
       {
         title: 'Structured Panel Cleanup',
         summary: 'Organize the rats nest in your structured media panel.',
         detail: 'Proper patch panel, labeled connections, and clean cable routing for easy future expansion. Low-voltage structured cabling with professional termination.',
-        icon: 'toolbox',
         badge: 'Infrastructure',
       },
       {
         title: '2-4 Access Point Installs',
         summary: 'Ceiling or wall-mounted APs with hardwired backhaul.',
         detail: 'Positioned based on your floor plan and device density, not guesswork. Each AP connects via a dedicated low-voltage cable run from the structured panel.',
-        icon: 'wifi',
         badge: 'Coverage',
       },
       {
         title: 'Remote Management',
         summary: 'Optional secure remote access for management.',
         detail: 'Monitor device health, update configurations, and troubleshoot remotely. VPN or Cloudflare Tunnel access without exposing ports to the internet.',
-        icon: 'globe',
         badge: 'Optional',
       },
     ],
@@ -371,7 +345,6 @@ export const SERVICES: readonly Service[] =[
   },
   {
     id: 'cameras',
-    accent: 'orange',
     heroTitle: 'Subscription-Free Security Cameras.',
     heroSubtitle: 'PoE cameras with local NVR storage. No monthly fees, no cloud dependency, full ownership of your footage.',
     badge: 'Cameras',
@@ -381,22 +354,18 @@ export const SERVICES: readonly Service[] =[
       {
         title: 'Monthly Subscription Fees',
         description: 'Ring, Nest, and Arlo charge $10-$30/month per camera for cloud storage. Four cameras cost more per year than a local NVR costs once.',
-        icon: 'card',
       },
       {
         title: 'Cloud-Dependent Recording',
         description: "Your cameras rely on someone else's servers. Internet outage means no recording. Company discontinues the product, your hardware becomes a paperweight.",
-        icon: 'cloud',
       },
       {
         title: 'Missed Events & Delays',
         description: 'WiFi cameras with battery power miss events during sleep cycles. Cloud processing adds latency. By the time you get the alert, the moment has passed.',
-        icon: 'clock',
       },
       {
         title: 'No Local Control',
         description: "Your footage lives on a corporate server. You can't run custom detection, can't integrate with your smart home, and can't guarantee data privacy.",
-        icon: 'lock',
       },
     ],
     features: [
@@ -404,42 +373,36 @@ export const SERVICES: readonly Service[] =[
         title: 'PoE Camera Installation',
         summary: 'Professional mounting with weatherproof housings and concealed cabling.',
         detail: 'Each camera runs on a single low-voltage cable for power and data. No batteries, no WiFi dropouts. Weatherproof housings rated for outdoor exposure at every mounting point.',
-        icon: 'camera',
         badge: 'Installation',
       },
       {
         title: 'Local NVR Setup',
         summary: 'Network video recorder with configurable retention periods.',
         detail: 'Your footage stays on your hardware, accessible only from your network. Configurable retention from 7 to 90+ days depending on drive capacity and camera count.',
-        icon: 'drive',
         badge: 'Storage',
       },
       {
         title: 'Remote Access (Add-On)',
         summary: 'Optional upgrade: view cameras from anywhere through encrypted connections.',
         detail: 'Many cameras include their own apps for basic mobile viewing. For self-hosted remote access to your full NVR interface — via VPN or Cloudflare Tunnel, with no port forwarding or cloud relay — we offer an optional remote access add-on.',
-        icon: 'globe',
         badge: 'Add-On',
       },
       {
         title: 'Motion Detection Setup',
         summary: 'Basic zone-based detection included. Advanced smart detection available as upgrade.',
         detail: 'Every install includes zone-based motion detection with separate sensitivity settings for driveways, entry points, and perimeter areas. Advanced features — person/vehicle classification, facial recognition — are available upgrades on supported models.',
-        icon: 'target',
         badge: 'Basic + Upgrades',
       },
       {
         title: 'Night Vision Optimization',
         summary: 'IR and ambient light settings calibrated per camera position.',
         detail: 'Proper angle and exposure adjustment for clear footage in all conditions. IR intensity tuned to avoid wash-out on close surfaces. Supplemental IR illuminators where needed.',
-        icon: 'moon',
         badge: 'Configuration',
       },
       {
         title: 'Network Integration',
         summary: 'Cameras on a dedicated VLAN, isolated from personal devices.',
         detail: 'Bandwidth allocated to prevent recording from affecting daily use. Cameras can reach the NVR but cannot access your personal network. Firewall rules enforced at the switch level.',
-        icon: 'diagram',
         badge: 'Security',
       },
     ],
@@ -451,25 +414,21 @@ export const SERVICES: readonly Service[] =[
           title: 'Resolution',
           value: '4K / 8MP',
           detail: 'Standard recommendation. 2K/4MP available for budget-conscious installs. Sufficient for license plate and face identification at typical distances.',
-          icon: 'expand',
         },
         {
           title: 'Recording Modes',
           value: '24/7 + Motion',
           detail: 'Continuous recording with motion-tagged event search. Basic motion detection included with every install. Smart detection (person/vehicle/facial recognition) available as upgrades on supported models. Configurable schedules per camera.',
-          icon: 'record',
         },
         {
           title: 'Storage',
           value: '2-8 TB NVR',
           detail: '7-90+ days retention depending on camera count and resolution. RAID-capable NVRs available for drive redundancy. Expandable as needs grow.',
-          icon: 'database',
         },
         {
           title: 'IR Range',
           value: '30-50m',
           detail: 'Built-in IR LEDs for clear night footage. Supplemental IR illuminators available for extended range. Color night vision on select models with ambient light.',
-          icon: 'eye',
         },
       ],
     },
@@ -519,7 +478,6 @@ export const SERVICES: readonly Service[] =[
   },
   {
     id: 'wiring',
-    accent: 'cyan',
     heroTitle: 'Structured Cabling & Low-Voltage Networking.',
     heroSubtitle: 'Cat6, Cat6a, single mode fiber, and coax. Clean installs with professional termination, testing, and documentation.',
     badge: 'Structured Cabling',
@@ -529,22 +487,18 @@ export const SERVICES: readonly Service[] =[
       {
         title: 'WiFi-Only Bottleneck',
         description: 'Your gaming PC, streaming box, and work desktop are all competing for wireless bandwidth. Hardwired connections deliver consistent, full-speed throughput with zero interference.',
-        icon: 'gauge',
       },
       {
         title: 'No Wired Backhaul for APs',
         description: 'Mesh systems using wireless backhaul lose 50% of bandwidth per hop. Hardwired access points deliver the full speed of your internet plan to every corner of the house.',
-        icon: 'wifi',
       },
       {
         title: 'Cameras & PoE Devices Need Cable',
         description: 'PoE cameras, access points, and VoIP phones all require low-voltage cabling. Without structured cable runs in place, every new device means fishing cable through finished walls.',
-        icon: 'camera',
       },
       {
         title: 'No Future-Proofing',
         description: 'Builder-grade homes ship with coax and phone lines. Cat6 supports 10 Gbps and single mode fiber handles 100 Gbps+. Proper structured cabling outlasts every wireless standard.',
-        icon: 'forward',
       },
     ],
     features: [
@@ -552,42 +506,36 @@ export const SERVICES: readonly Service[] =[
         title: 'Cat6 / Cat6a Data Drops',
         summary: 'Dedicated data cable runs from patch panel to destination.',
         detail: 'Cat6 rated for 10 Gbps at 55m, Cat6a at 100m. Solid copper conductors with proper shielding. Each drop is a home run to the structured panel — no daisy chains, no splices.',
-        icon: 'ethernet',
         badge: 'Data Cabling',
       },
       {
         title: 'Single Mode Fiber Runs',
         summary: 'Future-proof fiber optic connections for high-bandwidth links.',
         detail: 'Single mode fiber supports 100 Gbps+ over distances up to 10km. Ideal for building-to-building links, backbone connections between floors, or future-proofing critical paths.',
-        icon: 'bolt',
         badge: 'Fiber',
       },
       {
         title: 'Coax Distribution',
         summary: 'RG6 coax runs for antenna, cable TV, and MoCA.',
         detail: 'Proper RG6 runs with compression fittings for OTA antenna distribution, cable TV, or MoCA network backhaul. Splitters, amplifiers, and grounding as needed.',
-        icon: 'antenna',
         badge: 'Coax',
       },
       {
         title: 'Patch Panel Termination',
         summary: 'All cables terminate at a structured patch panel.',
         detail: 'Proper strain relief, clean organization, and labeled ports for easy expansion. Keystone or punch-down depending on panel type. Ready for future additions without retermination.',
-        icon: 'server',
         badge: 'Infrastructure',
       },
       {
         title: 'Wall Plate Installation',
         summary: 'Low-voltage wall plates with keystone jacks at each location.',
         detail: 'Flush-mount finish that looks clean and professional in any room. Support for data, coax, and fiber keystones in the same plate. Old-work or new-work boxes as needed.',
-        icon: 'plug',
         badge: 'Finish Work',
       },
       {
         title: 'Testing & Certification',
         summary: 'Every run tested end-to-end before the job is closed out.',
         detail: 'Continuity, speed rating, proper pin configuration, and signal quality verified on every cable. Test results documented and provided with the install package.',
-        icon: 'clipboard',
         badge: 'Quality',
       },
     ],
@@ -595,7 +543,7 @@ export const SERVICES: readonly Service[] =[
       kind: 'table',
       label: 'Cable Comparison',
       columns: ['Cable Type', 'Max Speed', 'Max Distance', 'Use Case', 'Price Range'],
-      monoColumn: 1,
+      figureColumn: 1,
       rows: [
         [
           'Cat6',

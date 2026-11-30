@@ -594,7 +594,7 @@ describe('BookingForm', () => {
       expect(page.has('form')).toBe(false);
       const sent = page.text('.cf-sent');
       expect(sent).toContain('Appointment booked');
-      expect(page.text('.cf-sent strong.mono')).toBe('12345678');
+      expect(page.text('.cf-sent strong.cf-ref')).toBe('12345678');
       expect(sent).toContain('Site Survey');
       expect(sent).toContain('Monday, November 30, 2026');
       expect(sent).toContain('9:00 AM');

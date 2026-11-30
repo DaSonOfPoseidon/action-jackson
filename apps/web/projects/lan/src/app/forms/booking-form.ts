@@ -346,7 +346,7 @@ interface FieldInfo {
         <div class="cf-sent">
           <h2 #sentHeading tabindex="-1">Appointment booked</h2>
           @if (appointment.reference) {
-            <p>Your reference is <strong class="mono">{{ appointment.reference }}</strong>.</p>
+            <p>Your reference is <strong class="cf-ref">{{ appointment.reference }}</strong>.</p>
           } @else {
             <p>Your appointment was booked.</p>
           }

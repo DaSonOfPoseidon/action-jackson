@@ -243,7 +243,7 @@ interface FieldInfo {
       <div class="cf-sent">
         <h2 #sentHeading tabindex="-1">Request received</h2>
         @if (requestNumber(); as number) {
-          <p>Your request number is <strong class="mono">{{ number }}</strong>. Keep it for your records.</p>
+          <p>Your request number is <strong class="cf-ref">{{ number }}</strong>. Keep it for your records.</p>
         } @else {
           <p>Your request was received.</p>
         }

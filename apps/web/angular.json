@@ -85,7 +85,6 @@
             "styles": [
               "projects/shared/src/styles/base.css",
               "projects/shared/src/styles/fonts-lan.css",
-              "projects/shared/src/styles/fonts-mono.css",
               "projects/lan/src/styles.css"
             ],
             "security": {

@@ -758,7 +758,7 @@ interface FieldInfo {
         <div class="cf-sent">
           <h2 #sentHeading tabindex="-1">Quote created</h2>
           @if (quote.number) {
-            <p>Your quote number is <strong class="mono qf-number">{{ quote.number }}</strong>.</p>
+            <p>Your quote number is <strong class="cf-ref qf-number">{{ quote.number }}</strong>.</p>
             <p>Keep it: you need it to book an appointment. No copy of this quote is emailed to you.</p>
           } @else {
             <p>Your quote was created.</p>

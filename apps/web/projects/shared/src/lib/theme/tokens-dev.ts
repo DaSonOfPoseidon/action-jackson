@@ -19,9 +19,6 @@ export const DEV_TOKENS: SiteTokens = {
     devAccent: '#4a2f8f',
     surfaceRaised: '#f2f4f7',
     accentDeep: '#4a2f8f',
-    accentPurple: '#4a2f8f',
-    accentOrange: '#4a2f8f',
-    accentCyan: '#4a2f8f',
   },
   pairs: STANDARD_PAIRS,
 };

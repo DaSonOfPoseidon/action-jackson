@@ -199,8 +199,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   a pinned Node 24 container, in `apps/web`, e.g. `scripts/node.sh npm ci --ignore-scripts`, `scripts/node.sh npm test`.
 - Every version is pinned exactly (`.npmrc` has `save-exact=true`); install with `npm ci --ignore-scripts`, then
   `npm audit signatures`. Runtime dependencies are Angular (`@angular/forms` included: the lan form uses Signal Forms, a stable API in 22.3, so its own `@standard-schema/spec` and `zod` come with it), rxjs and tslib only. No zone.js, no external fonts, icon kits or CDNs (a site may self-host its own fonts: Syne and Figtree are main's, Unbounded
-  and Outfit are lan's, and IBM Plex Mono is lan only; they live in `apps/web/projects/shared/src/fonts/` as woff2 with their
-  OFL licences, wired in by `shared/src/styles/fonts.css`, `fonts-lan.css` and `fonts-mono.css`, and served from the site's own origin).
+  and Outfit are lan's; they live in `apps/web/projects/shared/src/fonts/` as woff2 with their OFL licences, wired in by
+  `shared/src/styles/fonts.css` and `fonts-lan.css`, and served from the site's own origin; lan sets no monospace type at all).
 - npm scripts: `npm test` (Vitest for `shared` and for `lan`, then `node --test` for the build scripts), `npm run build` (every app, then
   `scripts/csp.mjs`, then `scripts/seo.mjs`), `npm run test:dist` (checks the build output). The output is
   `apps/web/dist/<key>/browser`, which `scripts/stage-sites.sh` stages for the edge (the Pi deploy and the e2e run use it).

@@ -5,7 +5,6 @@ import { SERVICE_LINKS } from '../data/service-links';
 import { PROCESS_STEPS, SERVICES, type Service } from '../data/services';
 import { breadcrumbList, faqPage } from '../data/structured-data';
 import { CtaBand } from '../ui/cta-band';
-import { Icon } from '../ui/icon';
 import { ServiceVisual } from '../ui/service-visual';
 
 // One template for the four service pages (networking, smart home, cameras, wiring), driven by a typed constant each
@@ -15,8 +14,7 @@ import { ServiceVisual } from '../ui/service-visual';
 @Component({
   selector: 'aj-service-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CtaBand, Icon, RouterLink, ServiceVisual],
-  host: { '[class]': "'acc-' + service.accent" },
+  imports: [CtaBand, RouterLink, ServiceVisual],
   template: `
     <section class="service-hero">
       <div class="service-hero-inner">
@@ -51,9 +49,7 @@ import { ServiceVisual } from '../ui/service-visual';
         <ol class="problem-list" role="list">
           @for (item of service.painPoints; track item.title) {
             <li class="problem-row">
-              <div class="problem-num">
-                <span class="icon-box lg ac"><aj-icon [name]="item.icon" /></span>
-              </div>
+              <div class="problem-num"></div>
               <div class="problem-body">
                 <h3>{{ item.title }}</h3>
                 <p>{{ item.description }}</p>
@@ -88,7 +84,6 @@ import { ServiceVisual } from '../ui/service-visual';
             <li>
               <details class="feature">
                 <summary>
-                  <span class="icon-box ac"><aj-icon [name]="feature.icon" /></span>
                   <span class="feature-main">
                     <span class="feature-head">
                       <h3>{{ feature.title }}</h3>
@@ -98,7 +93,7 @@ import { ServiceVisual } from '../ui/service-visual';
                     </span>
                     <span class="feature-sum">{{ feature.summary }}</span>
                   </span>
-                  <span class="plus" aria-hidden="true"><aj-icon name="plus" /></span>
+                  <span class="plus" aria-hidden="true">+</span>
                 </summary>
                 <p class="feature-detail">{{ feature.detail }}</p>
               </details>
@@ -137,7 +132,6 @@ import { ServiceVisual } from '../ui/service-visual';
                 @for (card of cards; track card.title) {
                   <li class="spec-card">
                     <div class="spec-head">
-                      <span class="icon-box ac"><aj-icon [name]="card.icon" /></span>
                       <div>
                         <h3>{{ card.title }}</h3>
                         <p class="spec-value">{{ card.value }}</p>
@@ -163,7 +157,7 @@ import { ServiceVisual } from '../ui/service-visual';
                       <tr>
                         <th scope="row">{{ row[0] }}</th>
                         @for (cell of row.slice(1); track $index) {
-                          <td [class.mono-col]="$index + 1 === monoColumn">{{ cell }}</td>
+                          <td [class.figure-col]="$index + 1 === figureColumn">{{ cell }}</td>
                         }
                       </tr>
                     }
@@ -185,7 +179,7 @@ import { ServiceVisual } from '../ui/service-visual';
             <details class="faq-item" name="faq">
               <summary>
                 <span class="q">{{ faq.question }}</span>
-                <span class="plus" aria-hidden="true"><aj-icon name="plus" /></span>
+                <span class="plus" aria-hidden="true">+</span>
               </summary>
               <p>{{ faq.answer }}</p>
             </details>
@@ -207,7 +201,7 @@ import { ServiceVisual } from '../ui/service-visual';
           <p class="pricing-desc">{{ service.pricing.description }}</p>
           <ul class="inclusions" role="list">
             @for (item of service.pricing.inclusions; track item) {
-              <li><aj-icon name="check" /><span>{{ item }}</span></li>
+              <li><span>{{ item }}</span></li>
             }
           </ul>
           @if (service.pricing.note) {
@@ -233,7 +227,7 @@ export class ServicePage {
   protected readonly cards = this.service.specs.kind === 'cards' ? this.service.specs.cards : [];
   protected readonly columns = this.service.specs.kind === 'table' ? this.service.specs.columns : [];
   protected readonly rows = this.service.specs.kind === 'table' ? this.service.specs.rows : [];
-  protected readonly monoColumn = this.service.specs.kind === 'table' ? (this.service.specs.monoColumn ?? -1) : -1;
+  protected readonly figureColumn = this.service.specs.kind === 'table' ? (this.service.specs.figureColumn ?? -1) : -1;
 
   constructor() {
     const link = SERVICE_LINKS.find((l) => l.id === this.service.id)!;

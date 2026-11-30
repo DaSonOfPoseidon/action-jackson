@@ -2,14 +2,13 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { DIFFERENTIATORS, EXPERTISE } from '../data/about';
 import { CtaBand } from '../ui/cta-band';
 import { Hero } from '../ui/hero';
-import { Icon } from '../ui/icon';
 
 // The about page, ported from frontend/app/(business)/about/page.tsx: hero, the four areas of expertise, what sets the
 // work apart (a numbered list), where the business is, and the call to action.
 @Component({
   selector: 'aj-about',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CtaBand, Hero, Icon],
+  imports: [CtaBand, Hero],
   template: `
     <aj-hero
       title="Home Network Performance Specialist."
@@ -26,7 +25,6 @@ import { Icon } from '../ui/icon';
           @for (item of expertise; track item.title) {
             <li class="card card-hover gradient-border expertise">
               <div class="card-bar" aria-hidden="true"></div>
-              <span class="icon-box lg green"><aj-icon [name]="item.icon" /></span>
               <div>
                 <h3 class="card-title lg">{{ item.title }}</h3>
                 <p class="card-text relaxed">{{ item.description }}</p>
@@ -56,7 +54,6 @@ import { Icon } from '../ui/icon';
           }
         </ol>
         <p class="place">
-          <aj-icon name="pin" />
           <span>Based in <strong>Columbia, MO</strong> &middot; Serving mid-Missouri</span>
         </p>
       </div>
