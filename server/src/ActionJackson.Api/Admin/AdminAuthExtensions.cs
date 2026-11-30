@@ -56,6 +56,7 @@ public static class AdminAuthExtensions
 
         services.AddSingleton<LoginThrottle>();
         services.AddSingleton<AccountGate>();
+        services.AddScoped<AdminAudit>();
         services.AddScoped<AdminSignIn>();
 
         // The framework reads the key ring when the host starts, which would tie startup to the database: a

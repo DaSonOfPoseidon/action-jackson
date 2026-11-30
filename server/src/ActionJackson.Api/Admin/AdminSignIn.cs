@@ -16,7 +16,8 @@ internal sealed class AdminSignIn(
     SignInManager<AppUser> signIn,
     IAntiforgery antiforgery,
     LoginThrottle throttle,
-    AccountGate accounts)
+    AccountGate accounts,
+    AdminAudit audit)
 {
     internal const int MaxEmailLength = 256;
     internal const string WrongCredentials = "Email or password is incorrect.";
@@ -78,9 +79,10 @@ internal sealed class AdminSignIn(
         if (user is null)
         {
             Burn(password);
-            return Wrong(attempt);
+            return await FailedAsync(http, attempt, email, null, LoginFailure.UnknownUser, cancellationToken);
         }
 
+        var wasLocked = await users.IsLockedOutAsync(user);
         var result = await signIn.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
         if (!result.Succeeded)
         {
@@ -90,17 +92,31 @@ internal sealed class AdminSignIn(
                 Burn(password);
             }
 
-            return Wrong(attempt);
+            var reason = result.IsNotAllowed ? LoginFailure.NotAllowed
+                : wasLocked ? LoginFailure.Locked
+                : LoginFailure.BadPassword;
+            var answer = await FailedAsync(http, attempt, email, user, reason, cancellationToken);
+
+            // The wrong guess that used up the last try: the lockout starts now.
+            if (result.IsLockedOut && !wasLocked)
+            {
+                await audit.WriteAsync(
+                    AuditActions.Lockout, user.Email ?? email, user.Id.ToString(), ClientAddress(http), cancellationToken: cancellationToken);
+            }
+
+            return answer;
         }
 
         // The right password for an account with no admin role is no sign-in.
         var roles = await users.GetRolesAsync(user);
         if (!roles.Any(role => AdminRoles.All.Contains(role)))
         {
-            return Wrong(attempt);
+            return await FailedAsync(http, attempt, email, user, LoginFailure.NoRole, cancellationToken);
         }
 
         await signIn.SignInAsync(user, isPersistent: false);
+        await audit.WriteAsync(
+            AuditActions.Login, user.Email ?? email, user.Id.ToString(), ClientAddress(http), cancellationToken: cancellationToken);
 
         // The antiforgery token is bound to the signed-in user: make the next one for the user who just signed in.
         http.User = await signIn.CreateUserPrincipalAsync(user);
@@ -122,6 +138,12 @@ internal sealed class AdminSignIn(
         }
 
         await signIn.SignOutAsync();
+        await audit.WriteAsync(
+            AuditActions.Logout,
+            user?.Email ?? AuditActions.Anonymous,
+            user?.Id.ToString() ?? "",
+            ClientAddress(http),
+            cancellationToken: cancellationToken);
 
         http.User = new ClaimsPrincipal(new ClaimsIdentity());
         IssueToken(http);
@@ -177,12 +199,28 @@ internal sealed class AdminSignIn(
     private void Burn(string password) =>
         users.PasswordHasher.VerifyHashedPassword(Decoy.Value.User, Decoy.Value.Hash, password);
 
-    // The one answer to every failure, and one more against the address's count.
-    private static IResult Wrong(LoginThrottle.Attempt attempt)
+    // The one answer to every failure, one more against the address's count, and a row saying why.
+    private async Task<IResult> FailedAsync(
+        HttpContext http,
+        LoginThrottle.Attempt attempt,
+        string email,
+        AppUser? user,
+        string reason,
+        CancellationToken cancellationToken)
     {
         attempt.Fail();
+        await audit.WriteAsync(
+            AuditActions.LoginFailed,
+            user?.Email ?? email,
+            user?.Id.ToString() ?? "",
+            ClientAddress(http),
+            reason,
+            cancellationToken);
         return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Unauthorized", detail: WrongCredentials);
     }
+
+    // The address as it is, for the audit row; the throttle's bucket (an IPv6 /64) is for counting.
+    private static string ClientAddress(HttpContext http) => http.GetClientIp().ToString();
 
     private sealed class TooManyFailuresResult(TimeSpan retryAfter) : IResult
     {
