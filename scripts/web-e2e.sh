@@ -10,11 +10,15 @@
 #      data tests use). It migrates and seeds at start; the script waits until /healthz says "db":"ok" (the port opening
 #      is not enough: docs/pitfalls.md, "A readiness probe that passes before the real service is up"). The API gets
 #      nothing but its connection string and the key: Redis, Garage and SMTP are optional and left out;
-#   5. runs the Playwright image (the tag is the exact @playwright/test version) on that network. Its Chromium maps
-#      *.localhost and localhost to an edge, so the specs open http://<key>.localhost like a visitor. Two addresses go
-#      in: EDGE_ORIGIN (the API-down edge, which every spec uses) and EDGE_API_ORIGIN (the edge with the API behind it,
-#      which e2e/lan-forms.spec.ts, lan-quote.spec.ts and lan-book.spec.ts use for real submissions);
-#   6. removes the containers, the network and the database on any exit (trap), so a failed run leaves nothing behind
+#   5. makes the one e2e admin account in the running API (`--create-admin`, the password piped to its stdin: it is
+#      random per run, never an argument, never printed, and reaches Playwright only as E2E_ADMIN_PASSWORD);
+#   6. runs the Playwright image (the tag is the exact @playwright/test version) on that network. Its Chromium maps
+#      *.localhost and localhost to an edge, so the specs open http://<key>.localhost like a visitor. Three addresses go
+#      in: EDGE_ORIGIN (the API-down edge, which every spec uses), EDGE_API_ORIGIN (the edge with the API behind it,
+#      which e2e/lan-forms.spec.ts, lan-quote.spec.ts and lan-book.spec.ts use for real submissions) and
+#      EDGE_API_TUNNEL_ORIGIN (the same edge's tunnel listener, port 8081, which e2e/admin.spec.ts uses: only that
+#      listener tells the API the request came over https, so only there can the admin's Secure cookies be issued);
+#   7. removes the containers, the network and the database on any exit (trap), so a failed run leaves nothing behind
 #      (the shared Postgres container stays up, as scripts/check.sh leaves it). The names carry the process id, so no
 #      fixed name is ever in use and two runs back to back (or at once) don't clash. Nothing here touches the deployed
 #      stack (deploy/pc, project action-jackson) or its volumes.
@@ -113,7 +117,15 @@ until body=$(curl -fsS -m 3 "http://$api_ip:8080/healthz" 2>/dev/null) && printf
 	sleep 1
 done
 
-# 5. Playwright. Its global setup waits until each edge serves a real page of every site, and until the API answers a
+# 5. The e2e admin, made in the running API (it is migrated and seeded: the health wait above saw "db":"ok"). The password
+# is generated here and piped to the command's stdin by the shell's own printf, so it is in no argument and no log line.
+E2E_ADMIN_PASSWORD=$(openssl rand -hex 16)
+export E2E_ADMIN_PASSWORD
+printf '%s\n' "$E2E_ADMIN_PASSWORD" |
+	docker exec -i "$api" dotnet /app/ActionJackson.Api.dll --create-admin --email e2e-admin@example.test --password-stdin >/dev/null ||
+	die "the e2e admin could not be made (--create-admin did not exit 0)"
+
+# 6. Playwright. Its global setup waits until each edge serves a real page of every site, and until the API answers a
 # real request through the second edge (docs/pitfalls.md: /healthz alone passes before the files are served), so there is no
 # sleep here.
 docker run --rm -i \
@@ -121,7 +133,8 @@ docker run --rm -i \
 	--memory 2g --memory-swap 2g --shm-size 1g \
 	--network "$network" \
 	--user "$(id -u):$(id -g)" -e HOME=/tmp \
-	-e CI -e EDGE_ORIGIN=http://edge:8080 -e EDGE_API_ORIGIN=http://edge-api:8080 \
+	-e CI -e EDGE_ORIGIN=http://edge:8080 -e EDGE_API_ORIGIN=http://edge-api:8080 -e EDGE_API_TUNNEL_ORIGIN=http://edge-api:8081 \
+	-e E2E_ADMIN_PASSWORD \
 	-v "$PWD:/src" -w /src/apps/web \
 	"mcr.microsoft.com/playwright:v$playwright_version-noble" \
 	npx --no-install playwright test "$@"
