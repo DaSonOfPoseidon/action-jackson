@@ -86,6 +86,7 @@ public class ClientIpTests
     {
         Assert.Equal(ApiEdgeOptions.KeyHeader, EdgeHeaders.Key);
         Assert.Equal(ApiEdgeOptions.ClientIpHeader, EdgeHeaders.ClientIp);
+        Assert.Equal(ApiEdgeOptions.ProtoHeader, EdgeHeaders.ClientProto);
         Assert.Equal(ApiEdgeOptions.MinKeyLength, EdgeHeaders.MinKeyLength);
     }
 

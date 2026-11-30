@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ActionJackson.Api.Platform;
 using ActionJackson.Api.Tests.Business;
 using ActionJackson.Core;
 using ActionJackson.Data;
@@ -13,7 +14,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace ActionJackson.Api.Tests.Admin;
 
-// The real Program on a test database, reached over an https base address (the cookies are Secure). It keeps
+// The real Program on a test database, reached over plain http like the real edge-to-API hop (the browser's https is
+// told by X-Client-Proto, which every AdminSession request carries; the cookies are Secure). It keeps
 // no cookies itself: each AdminSession has a jar of its own, which a test can read and edit (a tampered or
 // replayed cookie), the way a browser's would be.
 internal sealed class AdminHost : IDisposable
@@ -26,7 +28,7 @@ internal sealed class AdminHost : IDisposable
         Forms = new FormsHost(
             database,
             configure,
-            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://admin.localhost"), HandleCookies = false });
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("http://admin.localhost"), HandleCookies = false });
     }
 
     public TestDatabase Database { get; }
@@ -118,6 +120,9 @@ internal sealed class AdminSession(AdminHost host, string client)
         Action<HttpRequestMessage>? configure = null)
     {
         var request = host.Forms.Request(method, path, client ?? Client);
+
+        // What the edge adds on the tunnel listener: the browser spoke https, the hop to the API does not.
+        request.Headers.TryAddWithoutValidation(EdgeOptions.ProtoHeader, "https");
         if (body is not null)
         {
             request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");

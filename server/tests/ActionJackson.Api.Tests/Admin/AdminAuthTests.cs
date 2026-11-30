@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
+using ActionJackson.Api.Platform;
 using ActionJackson.Api.Tests.Business;
 using ActionJackson.Core;
 using ActionJackson.Data.Entities;
@@ -68,6 +69,25 @@ public class AdminAuthTests : IClassFixture<TestDatabase>, IDisposable
         AssertAttributes(readable, httpOnly: false);
         Assert.NotNull(session.Token);
         Assert.True(session.Token!.Length > 20);
+    }
+
+    // The hop from the edge to the API is plain http (the tunnel and the edge end the browser's TLS). The antiforgery
+    // service refuses a Secure cookie on an http request, so the edge's X-Client-Proto is what lets sign-in work.
+    // Without it no cookie is issued: Secure is never turned off to make it work.
+    [DbFact]
+    public async Task Over_plain_http_without_the_edges_proto_header_no_antiforgery_cookie_is_issued()
+    {
+        var session = host.NewSession();
+
+        using var response = await session.Send(
+            HttpMethod.Get,
+            Antiforgery,
+            body: null,
+            withToken: false,
+            configure: request => request.Headers.Remove(EdgeOptions.ProtoHeader));
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Empty(session.SetCookies);
     }
 
     [DbFact]

@@ -10,6 +10,7 @@ internal static class EdgeHeaders
 {
     public const string Key = "X-Edge-Key";
     public const string ClientIp = "X-Client-IP";
+    public const string ClientProto = "X-Client-Proto";
     public const string CfConnectingIp = "CF-Connecting-IP";
     public const int MinKeyLength = 32;
 }
@@ -77,6 +78,11 @@ internal static class ClientIpSource
 
         return remote ?? IPAddress.None;
     }
+
+    // The X-Client-Proto value, told by the listener and never by a header: the tunnel port is cloudflared's, whose
+    // public hostnames Cloudflare serves over https (TLS ends there), so the browser spoke https. The LAN port is
+    // plain http, and says so.
+    public static string Proto(int localPort, int tunnelPort) => localPort == tunnelPort ? "https" : "http";
 
     // The X-Client-IP value: one bare address. An IPv4-mapped address goes out as IPv4, and a scope id
     // ("fe80::1%3") is dropped, because the API's parser rejects both a scope id and anything but one address.

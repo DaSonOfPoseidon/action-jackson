@@ -148,9 +148,11 @@ public class AdminLoginThrottleTests(TestDatabase database) : IClassFixture<Test
         var session = host.NewSession();
 
         // No X-Edge-Key: the forwarded address is ignored, and every request is the same connection (the test
-        // server has one address for all). A new forged address each time buys nothing.
+        // server has one address for all). A new forged address each time buys nothing. Without the key the edge's
+        // X-Client-Proto is ignored too, so the request is made over https itself (a direct TLS connection).
         void Untrusted(HttpRequestMessage request, string forged)
         {
+            request.RequestUri = new Uri("https://admin.localhost" + request.RequestUri!.OriginalString);
             request.Headers.Remove("X-Edge-Key");
             request.Headers.Remove("X-Client-IP");
             request.Headers.TryAddWithoutValidation("X-Client-IP", forged);

@@ -76,11 +76,13 @@ internal sealed class ApiProxy : IDisposable
 internal sealed class EdgeTransformer(EdgeSettings settings) : HttpTransformer
 {
     // Never forwarded from the client: the edge's own two headers, Cloudflare's client address, and every
-    // forwarding header (X-Forwarded-*, Forwarded). The edge adds none of its own forwarding headers.
+    // forwarding header (X-Forwarded-*, Forwarded). The edge adds none of the standard ones; its own X-Client-Proto (the
+    // browser's scheme, told by the listener) replaces any the client sent.
     private static readonly string[] Dropped =
     [
         EdgeHeaders.Key,
         EdgeHeaders.ClientIp,
+        EdgeHeaders.ClientProto,
         EdgeHeaders.CfConnectingIp,
         "Forwarded",
     ];
@@ -114,5 +116,8 @@ internal sealed class EdgeTransformer(EdgeSettings settings) : HttpTransformer
             httpContext.Request.Headers[EdgeHeaders.CfConnectingIp]);
         proxyRequest.Headers.TryAddWithoutValidation(EdgeHeaders.Key, settings.Key);
         proxyRequest.Headers.TryAddWithoutValidation(EdgeHeaders.ClientIp, ClientIpSource.Format(client));
+        proxyRequest.Headers.TryAddWithoutValidation(
+            EdgeHeaders.ClientProto,
+            ClientIpSource.Proto(connection.LocalPort, settings.TunnelPort));
     }
 }

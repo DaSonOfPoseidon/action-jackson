@@ -150,6 +150,9 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
 - `Edge__Key` (`EDGE_KEY` in `deploy/pc/.env`) is a secret of at least 32 characters, shared with the edge. The API trusts
   `X-Client-IP` only on a request carrying it in `X-Edge-Key`. Unset, nothing forwarded is trusted; set but shorter than 32,
   startup fails. It has no default: generate it with `openssl rand -hex 32`, and never commit it.
+  The edge also sends `X-Client-Proto` (`https` on the tunnel listener, `http` on the LAN one, never copied from the client),
+  because the hop to the API is plain http and the framework refuses to issue a Secure antiforgery cookie on an http request.
+  The API sets the request's scheme to https only on a request with a valid key and exactly the value `https`.
 - Admin auth (`/api/admin/*`): ASP.NET Core Identity on the `core` tables, roles `admin` and `superadmin` (`AdminRoles`). The
   session is the cookie `__Host-aj-admin` (HttpOnly, Secure, SameSite=Strict, no Expires, 8 hours sliding). It is Secure only,
   so the admin works only over https, i.e. through the tunnel; the LAN edge on plain http cannot sign in, by design. Every
@@ -277,7 +280,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
 ### Deploy (edge, Pi)
 - The edge (`server/src/ActionJackson.Edge`) is the web tier: it picks the site from the `Host` header (`contracts/sites.json`),
   serves that site's prerendered files from `Edge:WebRoot`, answers the `www` and legacy-path redirects with a 301 that keeps
-  the path and query, and proxies `/api/*` to the API with its own `X-Edge-Key` and `X-Client-IP`. `/healthz` is the edge's own
+  the path and query, and proxies `/api/*` to the API with its own `X-Edge-Key`, `X-Client-IP` and `X-Client-Proto`. `/healthz` is the edge's own
   answer and never calls the API. With the API unreachable `/api/*` answers `503` (problem+json, `Retry-After: 30`).
   It needs `Edge__Key` (at least 32 characters, no default) and `Edge__ApiUrl` (no default); either missing stops startup.
 - `scripts/deploy.sh pi` runs on the PC (.195) and is idempotent. It reads `EDGE_KEY` from `deploy/pc/.env`, so the Pi and

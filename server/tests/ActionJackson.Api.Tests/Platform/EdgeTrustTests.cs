@@ -19,6 +19,9 @@ public class EdgeTrustTests
             edgeKeyHeader = context.Request.Headers.ContainsKey("X-Edge-Key"),
             clientIpHeader = context.Request.Headers.ContainsKey("X-Client-IP"),
             fromEdge = context.Features.Get<IClientIpFeature>()?.FromEdge,
+            scheme = context.Request.Scheme,
+            isHttps = context.Request.IsHttps,
+            clientProtoHeader = context.Request.Headers.ContainsKey("X-Client-Proto"),
             remote = context.Connection.RemoteIpAddress?.ToString(),
         }));
 
@@ -32,7 +35,87 @@ public class EdgeTrustTests
         // In every case both headers are gone downstream.
         Assert.False(body.GetProperty("edgeKeyHeader").GetBoolean());
         Assert.False(body.GetProperty("clientIpHeader").GetBoolean());
+        Assert.False(body.GetProperty("clientProtoHeader").GetBoolean());
         return body;
+    }
+
+    // One request over plain http (TestServer's default), as the edge sends it, with the given edge key and
+    // X-Client-Proto values (none when the array is empty).
+    private static async Task<JsonElement> SchemeAsync(PlatformHost host, string? edgeKey, params string[] protos)
+    {
+        using var request = host.Request(HttpMethod.Get, "/echo", edgeKey: edgeKey, clientIps: "198.51.100.7");
+        if (protos.Length > 0)
+        {
+            request.Headers.TryAddWithoutValidation("X-Client-Proto", protos);
+        }
+
+        using var response = await host.Client.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(body.GetProperty("clientProtoHeader").GetBoolean());
+        return body;
+    }
+
+    [Fact]
+    public async Task A_valid_key_with_client_proto_https_makes_the_request_https()
+    {
+        await using var host = await PlatformHost.StartAsync(Key, MapEcho);
+
+        var body = await SchemeAsync(host, Key, "https");
+
+        Assert.Equal("https", body.GetProperty("scheme").GetString());
+        Assert.True(body.GetProperty("isHttps").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("http")]
+    [InlineData("")]
+    [InlineData("HTTPS")]
+    [InlineData("https, http")]
+    [InlineData("https;")]
+    [InlineData("ftp")]
+    public async Task A_valid_key_with_anything_but_exactly_https_leaves_the_scheme_alone(string proto)
+    {
+        await using var host = await PlatformHost.StartAsync(Key, MapEcho);
+
+        var body = await SchemeAsync(host, Key, proto);
+
+        Assert.Equal("http", body.GetProperty("scheme").GetString());
+        Assert.False(body.GetProperty("isHttps").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Two_client_proto_values_leave_the_scheme_alone()
+    {
+        await using var host = await PlatformHost.StartAsync(Key, MapEcho);
+
+        var body = await SchemeAsync(host, Key, "https", "https");
+
+        Assert.False(body.GetProperty("isHttps").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("wrong-key")]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task Client_proto_https_without_a_valid_key_is_ignored(string? presented)
+    {
+        await using var host = await PlatformHost.StartAsync(Key, MapEcho);
+
+        var body = await SchemeAsync(host, presented, "https");
+
+        Assert.Equal("http", body.GetProperty("scheme").GetString());
+        Assert.False(body.GetProperty("isHttps").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Client_proto_https_is_ignored_when_no_key_is_configured()
+    {
+        await using var host = await PlatformHost.StartAsync(null, MapEcho);
+
+        var body = await SchemeAsync(host, Key, "https");
+
+        Assert.False(body.GetProperty("isHttps").GetBoolean());
     }
 
     [Theory]
