@@ -214,7 +214,7 @@ internal sealed class AdminSignIn(
             user?.Email ?? email,
             user?.Id.ToString() ?? "",
             ClientAddress(http),
-            reason,
+            new { reason },
             cancellationToken);
         return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Unauthorized", detail: WrongCredentials);
     }

@@ -13,6 +13,13 @@ if (args.Contains("--healthcheck"))
     return await HealthCheckCommand.RunAsync(port);
 }
 
+// `--create-admin --email <email> ...` makes an admin account and exits: no web host is built, no port is bound,
+// and the email sender and metrics writer never start. Its exit code is the command's.
+if (args.Contains(CreateAdminCommand.Flag))
+{
+    return await CreateAdminCommand.RunAsync(args, new SystemAdminConsole());
+}
+
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://+:" + port);
 

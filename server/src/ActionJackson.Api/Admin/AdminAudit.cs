@@ -18,6 +18,9 @@ public static class AuditActions
 
     // Who a row is about when nobody is signed in and the email is not known.
     public const string Anonymous = "anonymous";
+
+    // The address of a row written by the command line, which has no client.
+    public const string CommandLine = "cli";
 }
 
 // Why a sign-in failed, as the audit row says it. The client is never told: its answer is the same for all of them.
@@ -31,7 +34,7 @@ public static class LoginFailure
 }
 
 // Writes a core.audit_log row for an event of the admin's accounts. The data is a small JSON object and never
-// holds a password, a token or a cookie: callers pass the reason and nothing the client sent.
+// holds a password, a token or a cookie: callers pass a reason or a role, and nothing the client sent.
 public sealed class AdminAudit(CoreDbContext core, TimeProvider clock)
 {
     public async Task WriteAsync(
@@ -39,7 +42,7 @@ public sealed class AdminAudit(CoreDbContext core, TimeProvider clock)
         string actor,
         string entityId,
         string ip,
-        string? reason = null,
+        object? data = null,
         CancellationToken cancellationToken = default)
     {
         core.AuditLog.Add(new AuditLogEntry
@@ -50,7 +53,7 @@ public sealed class AdminAudit(CoreDbContext core, TimeProvider clock)
             Action = action,
             EntityType = AuditActions.UserEntity,
             EntityId = entityId,
-            Data = reason is null ? "{}" : JsonSerializer.Serialize(new { reason }),
+            Data = data is null ? "{}" : JsonSerializer.Serialize(data),
             Ip = ip,
         });
         await core.SaveChangesAsync(cancellationToken);
