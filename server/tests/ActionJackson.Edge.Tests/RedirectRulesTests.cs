@@ -9,10 +9,10 @@ public class RedirectRulesTests
     private static readonly HostResolver Resolver = new(Registry);
     private static readonly RedirectRules Rules = new(Registry, "https");
 
-    private static string? Redirect(string? host, string path, string query = "", string scheme = "https")
+    private static string? Redirect(string? host, string path, string query = "", string scheme = "https", string? rawPath = null)
     {
         var rules = scheme == "https" ? Rules : new RedirectRules(Registry, scheme);
-        return rules.Resolve(Resolver.Resolve(host), path, query);
+        return rules.Resolve(Resolver.Resolve(host), path, query, rawPath);
     }
 
     [Theory]
@@ -23,11 +23,23 @@ public class RedirectRulesTests
     [InlineData("actionjacksoninstalls.com", "/services", "", "https://lan.actionjacksoninstalls.com/services")]
     [InlineData("actionjacksoninstalls.com", "/services/", "", "https://lan.actionjacksoninstalls.com/services/")]
     [InlineData("actionjacksoninstalls.com", "/get-started/x", "?y=1", "https://lan.actionjacksoninstalls.com/get-started/x?y=1")]
-    [InlineData("actionjacksoninstalls.com", "/admin/quotes", "", "https://admin.actionjacksoninstalls.com/admin/quotes")]
+    // The /admin prefix is stripped: the admin app lives at the root of its own host.
+    [InlineData("actionjacksoninstalls.com", "/admin/quotes", "", "https://admin.actionjacksoninstalls.com/quotes")]
+    [InlineData("actionjacksoninstalls.com", "/admin/quotes", "?y=1&z=%20", "https://admin.actionjacksoninstalls.com/quotes?y=1&z=%20")]
+    [InlineData("actionjacksoninstalls.com", "/admin", "", "https://admin.actionjacksoninstalls.com/")]
+    [InlineData("actionjacksoninstalls.com", "/admin", "?next=%2Fx", "https://admin.actionjacksoninstalls.com/?next=%2Fx")]
+    [InlineData("actionjacksoninstalls.com", "/admin/", "", "https://admin.actionjacksoninstalls.com/")]
+    [InlineData("www.actionjacksoninstalls.com", "/admin/x", "?y", "https://admin.actionjacksoninstalls.com/x?y")]
+    [InlineData("actionjacksoninstalls.com", "/admin/admin", "", "https://admin.actionjacksoninstalls.com/admin")]
+    // On the admin host itself the prefix is stripped too, with no change of host.
+    [InlineData("admin.actionjacksoninstalls.com", "/admin", "", "https://admin.actionjacksoninstalls.com/")]
+    [InlineData("admin.actionjacksoninstalls.com", "/admin/", "?a=1", "https://admin.actionjacksoninstalls.com/?a=1")]
+    [InlineData("admin.actionjacksoninstalls.com", "/admin/quotes/7", "?y=1", "https://admin.actionjacksoninstalls.com/quotes/7?y=1")]
+    [InlineData("admin.localhost:4200", "/admin/x", "", "https://admin.localhost:4200/x")]
     [InlineData("ACTIONJACKSONINSTALLS.COM.", "/services", "", "https://lan.actionjacksoninstalls.com/services")]
     // The localhost family keeps its own family and the explicit port.
     [InlineData("www.localhost:4200", "/get-started", "", "https://lan.localhost:4200/get-started")]
-    [InlineData("localhost:4200", "/admin", "", "https://admin.localhost:4200/admin")]
+    [InlineData("localhost:4200", "/admin", "", "https://admin.localhost:4200/")]
     [InlineData("www.localhost", "/", "", "https://localhost/")]
     // A port is kept as given by the request's Host, and only then.
     [InlineData("www.actionjacksoninstalls.com:8443", "/", "", "https://actionjacksoninstalls.com:8443/")]
@@ -50,7 +62,14 @@ public class RedirectRulesTests
     [InlineData("lan.actionjacksoninstalls.com", "/services")]
     [InlineData("lan.actionjacksoninstalls.com", "/admin")]
     [InlineData("dev.actionjacksoninstalls.com", "/services")]
-    [InlineData("admin.actionjacksoninstalls.com", "/admin")]
+    [InlineData("actionjacksoninstalls.com", "/adminx")]
+    [InlineData("actionjacksoninstalls.com", "/administrator")]
+    [InlineData("actionjacksoninstalls.com", "/Admin")]
+    [InlineData("actionjacksoninstalls.com", "/x/admin")]
+    [InlineData("admin.actionjacksoninstalls.com", "/adminx")]
+    [InlineData("admin.actionjacksoninstalls.com", "/administrator/x")]
+    [InlineData("admin.actionjacksoninstalls.com", "/login")]
+    [InlineData("admin.actionjacksoninstalls.com", "/")]
     public void These_are_not_redirected(string host, string path)
     {
         Assert.Null(Redirect(host, path));
@@ -119,5 +138,20 @@ public class RedirectRulesTests
     public void An_empty_query_adds_no_question_mark()
     {
         Assert.Equal("https://lan.actionjacksoninstalls.com/services", Redirect("actionjacksoninstalls.com", "/services", ""));
+    }
+
+    [Theory]
+    // The Location carries the remainder of the raw path byte for byte, even when the prefix itself was escaped.
+    [InlineData("actionjacksoninstalls.com", "/admin/x y", "/admin/x%20y", "https://admin.actionjacksoninstalls.com/x%20y")]
+    [InlineData("actionjacksoninstalls.com", "/admin/x y", "/%61dmin/x%20y", "https://admin.actionjacksoninstalls.com/x%20y")]
+    [InlineData("actionjacksoninstalls.com", "/admin/x", "/%61%64%6din/x", "https://admin.actionjacksoninstalls.com/x")]
+    [InlineData("actionjacksoninstalls.com", "/admin", "/%61dmin", "https://admin.actionjacksoninstalls.com/")]
+    [InlineData("admin.actionjacksoninstalls.com", "/admin/a%2Fb", "/admin/a%2Fb", "https://admin.actionjacksoninstalls.com/a%2Fb")]
+    // A remainder that starts like a protocol-relative URL stays a path on the same host.
+    [InlineData("admin.actionjacksoninstalls.com", "/admin//evil.example", "/admin//evil.example", "https://admin.actionjacksoninstalls.com//evil.example")]
+    [InlineData("actionjacksoninstalls.com", "/admin//evil.example", "/admin//evil.example", "https://admin.actionjacksoninstalls.com//evil.example")]
+    public void A_stripped_redirect_keeps_the_raw_remainder(string host, string path, string rawPath, string location)
+    {
+        Assert.Equal(location, Redirect(host, path, rawPath: rawPath));
     }
 }

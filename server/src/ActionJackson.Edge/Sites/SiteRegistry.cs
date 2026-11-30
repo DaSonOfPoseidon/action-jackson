@@ -8,7 +8,9 @@ internal sealed record SiteDefinition(string Key, IReadOnlyList<string> Hosts, b
 
 internal sealed record HostRedirect(string From, string To);
 
-internal sealed record PathRedirect(string Site, IReadOnlyList<string> Prefixes, string To);
+// Strip: the matched prefix is removed from the path in the Location ("/admin/x" becomes "/x"). A stripping rule may
+// name its own site as the target: the prefix is then stripped on the same host.
+internal sealed record PathRedirect(string Site, IReadOnlyList<string> Prefixes, string To, bool Strip);
 
 // Thrown when contracts/sites.json is unusable. The edge refuses to start on it.
 internal sealed class SiteRegistryException(string message) : InvalidOperationException(message);
@@ -215,7 +217,7 @@ internal sealed partial class SiteRegistry
                 }
             }
 
-            if (site == to && source is not null)
+            if (site == to && source is not null && raw.Strip != true)
             {
                 problems.Add($"path redirect of site \"{site}\" redirects to itself");
             }
@@ -234,7 +236,7 @@ internal sealed partial class SiteRegistry
                 }
             }
 
-            result.Add(new PathRedirect(site, [.. prefixes.OfType<string>()], to));
+            result.Add(new PathRedirect(site, [.. prefixes.OfType<string>()], to, raw.Strip ?? false));
         }
 
         return result;
@@ -336,5 +338,7 @@ internal sealed partial class SiteRegistry
         public List<string?>? Prefixes { get; set; }
 
         public string? To { get; set; }
+
+        public bool? Strip { get; set; }
     }
 }

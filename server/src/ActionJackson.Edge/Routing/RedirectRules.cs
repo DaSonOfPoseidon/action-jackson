@@ -1,3 +1,4 @@
+using System.Globalization;
 using ActionJackson.Edge.Sites;
 
 namespace ActionJackson.Edge.Routing;
@@ -39,9 +40,19 @@ internal sealed class RedirectRules(SiteRegistry registry, string scheme)
         }
 
         var pathRedirect = registry.PathRedirects.FirstOrDefault(r => r.Site == targetSite.Key && r.Prefixes.Any(p => Matches(path, p)));
+        var target = rawPath ?? path;
         if (pathRedirect is not null)
         {
-            targetHost = HostInFamilyOf(registry.Get(pathRedirect.To), targetHost);
+            // A rule that stays on its own site keeps the request's host as it is.
+            if (pathRedirect.To != targetSite.Key)
+            {
+                targetHost = HostInFamilyOf(registry.Get(pathRedirect.To), targetHost);
+            }
+
+            if (pathRedirect.Strip)
+            {
+                target = Strip(path, target, pathRedirect.Prefixes.First(p => Matches(path, p)));
+            }
         }
         else if (hostRedirect is null)
         {
@@ -49,7 +60,37 @@ internal sealed class RedirectRules(SiteRegistry registry, string scheme)
         }
 
         var port = request.Port is { } explicitPort ? ":" + explicitPort : "";
-        return $"{scheme}://{targetHost}{port}{rawPath ?? path}{query}";
+        return $"{scheme}://{targetHost}{port}{target}{query}";
+    }
+
+    // The raw path without the prefix: "/" when nothing is left, otherwise the remainder, which starts with "/"
+    // (a prefix matches a whole segment). The raw path may spell a prefix character as %XX, so it is walked
+    // character by character; if it cannot be walked, the decoded remainder is escaped again.
+    private static string Strip(string path, string rawPath, string prefix)
+    {
+        var index = 0;
+        foreach (var expected in prefix)
+        {
+            if (index < rawPath.Length && rawPath[index] == expected)
+            {
+                index++;
+            }
+            else if (index + 2 < rawPath.Length
+                && rawPath[index] == '%'
+                && int.TryParse(rawPath.AsSpan(index + 1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var code)
+                && code == expected)
+            {
+                index += 3;
+            }
+            else
+            {
+                var rest = new PathString(path[prefix.Length..]).ToUriComponent();
+                return rest.Length == 0 ? "/" : rest;
+            }
+        }
+
+        var remainder = rawPath[index..];
+        return remainder.Length == 0 ? "/" : remainder;
     }
 
     // A prefix matches a whole segment, case-sensitively: "/services" matches "/services" and "/services/x" only.

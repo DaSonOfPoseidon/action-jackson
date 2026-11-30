@@ -13,6 +13,7 @@
   ],
   "pathRedirects": [
     { "site": "main", "prefixes": ["/services", "/get-started"], "to": "lan" },
-    { "site": "main", "prefixes": ["/admin"], "to": "admin" }
+    { "site": "main", "prefixes": ["/admin"], "to": "admin", "strip": true },
+    { "site": "admin", "prefixes": ["/admin"], "to": "admin", "strip": true }
   ]
 }
