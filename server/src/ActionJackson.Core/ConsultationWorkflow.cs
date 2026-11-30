@@ -20,6 +20,22 @@ public static class ConsultationWorkflow
         ConsultationStatus.Completed,
     ];
 
+    // Exactly one of the enum's names: the same spelling the database and the API use. Not a number, and no other case.
+    public static bool TryParse(string? text, out ConsultationStatus status)
+    {
+        foreach (var candidate in Enum.GetValues<ConsultationStatus>())
+        {
+            if (string.Equals(candidate.ToString(), text, StringComparison.Ordinal))
+            {
+                status = candidate;
+                return true;
+            }
+        }
+
+        status = default;
+        return false;
+    }
+
     // The statuses a request in `from` may move to, in enum order.
     public static IReadOnlyList<ConsultationStatus> AllowedFrom(ConsultationStatus from) =>
         Enum.GetValues<ConsultationStatus>().Where(to => IsAllowed(from, to)).ToArray();

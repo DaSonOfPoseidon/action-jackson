@@ -30,6 +30,21 @@ public static class AdminEndpoints
 
         auth.MapGet("/me", (AdminSignIn signIn, HttpContext http) => signIn.Me(http));
 
+        // Consultation requests of both business sites. The list reads each site through its own context; the
+        // detail and the update name one site in the route, and the handler checks it is lan or car.
+        admin.MapGet("/consultations", (ConsultationAdmin consultations, HttpContext http, CancellationToken cancellationToken) =>
+            consultations.ListAsync(http, cancellationToken));
+
+        admin.MapGet(
+            "/{site}/consultations/{requestNumber}",
+            (ConsultationAdmin consultations, string site, string requestNumber, HttpContext http, CancellationToken cancellationToken) =>
+                consultations.GetAsync(site, requestNumber, http, cancellationToken));
+
+        admin.MapPatch(
+            "/{site}/consultations/{requestNumber}",
+            (ConsultationAdmin consultations, string site, string requestNumber, HttpContext http, CancellationToken cancellationToken) =>
+                consultations.PatchAsync(site, requestNumber, http, cancellationToken));
+
         return admin;
     }
 }
