@@ -268,7 +268,9 @@
             "tsConfig": "projects/admin/tsconfig.app.json",
             "index": "projects/admin/src/index.html",
             "styles": [
-              "projects/shared/src/styles/base.css"
+              "projects/shared/src/styles/base.css",
+              "projects/shared/src/styles/fonts-lan.css",
+              "projects/admin/src/styles.css"
             ],
             "security": {
               "autoCsp": false

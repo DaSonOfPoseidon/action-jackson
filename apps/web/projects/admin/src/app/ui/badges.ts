@@ -1,0 +1,45 @@
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { isStatus, siteLabel, statusLabel } from '../consultations/consultation-models';
+
+// The status of a request as a pill. The word is always there: the fill, the outline and the check carry the rest, so no
+// colour is ever the only sign. New is the one solid pill, so the rows that want an answer stand out in a long list.
+@Component({
+  selector: 'aj-status-badge',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<span class="badge" [class]="tone()">@if (done()) {<span aria-hidden="true">&#10003;</span>}{{ label() }}</span>`,
+})
+export class StatusBadge {
+  readonly status = input.required<string>();
+
+  protected readonly label = computed(() => statusLabel(this.status()));
+  protected readonly done = computed(() => this.status() === 'Completed');
+  protected readonly tone = computed(() => {
+    const status = this.status();
+    if (!isStatus(status)) {
+      return '';
+    }
+    switch (status) {
+      case 'New':
+        return 'badge-new';
+      case 'Completed':
+        return 'badge-done';
+      case 'Closed':
+        return 'badge-closed';
+      default:
+        return 'badge-active';
+    }
+  });
+}
+
+// Which of the business's sites a row belongs to, by name.
+@Component({
+  selector: 'aj-site-badge',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<span class="badge badge-site" [class]="tone()">{{ label() }}</span>`,
+})
+export class SiteBadge {
+  readonly site = input.required<string>();
+
+  protected readonly label = computed(() => siteLabel(this.site()));
+  protected readonly tone = computed(() => (this.site() === 'lan' ? 'badge-lan' : this.site() === 'car' ? 'badge-car' : ''));
+}

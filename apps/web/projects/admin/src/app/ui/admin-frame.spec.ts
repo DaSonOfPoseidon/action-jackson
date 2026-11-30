@@ -45,6 +45,18 @@ describe('AdminFrame', () => {
     expect(root.querySelector('footer')).not.toBeNull();
   });
 
+  it('shows the sections, with the current one marked, to a signed-in admin only', async () => {
+    const out = await setup(false);
+    expect(out.root.querySelector('nav')).toBeNull();
+    TestBed.resetTestingModule();
+
+    const { root } = await setup(true);
+    const links = [...root.querySelectorAll('nav[aria-label="Sections"] a')];
+
+    expect(links.map((a) => a.textContent!.trim())).toEqual(['Home', 'Consultations']);
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/', '/consultations']);
+  });
+
   it('shows no email and no Sign out button to someone who is signed out', async () => {
     const { root } = await setup(false);
 

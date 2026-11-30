@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { contrastRatio, meetsAaa } from './contrast';
 import { ALL_SITE_TOKENS } from './site-tokens';
+import { ADMIN_TOKENS, ADMIN_VARIANTS } from './tokens-admin';
 import { TOKEN_NAMES, type SiteTokens, type TokenName, type TokenPair, cssVariable, resolvePairs, tokensToCss } from './tokens';
 
 describe('theme tokens', () => {
@@ -64,6 +65,49 @@ describe('theme tokens', () => {
     for (const banned of ['#d8b4fe', '#fb923c', '#22d3ee']) {
       expect(Object.values(lan.colors), banned).not.toContain(banned);
     }
+  });
+
+  describe('the admin theme', () => {
+    // The admin has its own colours. The one place a site's colour appears is the site badge: lanAccent and carAccent.
+    const SITE_BADGE_TOKENS: readonly TokenName[] = ['lanAccent', 'carAccent'];
+
+    for (const [name, tokens] of Object.entries(ADMIN_VARIANTS)) {
+      describe(name, () => {
+        it('defines every colour and meets AAA for every declared pair', () => {
+          for (const token of TOKEN_NAMES) {
+            expect(tokens.colors[token], token).toMatch(/^#[0-9a-f]{6}$/i);
+          }
+          for (const pair of resolvePairs(tokens)) {
+            expect(meetsAaa(pair), `${pair.label} is ${contrastRatio(pair.text, pair.background).toFixed(2)}:1`).toBe(true);
+          }
+        });
+
+        it("uses none of the sites' colours except the site badges'", () => {
+          const sites = ALL_SITE_TOKENS.filter((t) => t.key !== 'admin').flatMap((t) => Object.values(t.colors).map((c) => c.toLowerCase()));
+          for (const token of TOKEN_NAMES.filter((t) => !SITE_BADGE_TOKENS.includes(t))) {
+            expect(sites, `${name} ${token} ${tokens.colors[token]}`).not.toContain(tokens.colors[token].toLowerCase());
+          }
+        });
+
+        it('has a different site colour for lan and for car, AAA on the surface a badge sits on', () => {
+          expect(tokens.colors.lanAccent).not.toBe(tokens.colors.carAccent);
+          for (const token of SITE_BADGE_TOKENS) {
+            expect(contrastRatio(tokens.colors[token], tokens.colors.surface), token).toBeGreaterThanOrEqual(7);
+          }
+        });
+
+        it('keeps the focus ring and the error red AAA (7:1) on the page and on both surfaces', () => {
+          for (const background of ['bg', 'surface', 'surfaceRaised'] as const) {
+            expect(contrastRatio(tokens.colors.error, tokens.colors[background]), `error on ${background}`).toBeGreaterThanOrEqual(7);
+            expect(contrastRatio(tokens.colors.focus, tokens.colors[background]), `focus on ${background}`).toBeGreaterThanOrEqual(7);
+          }
+        });
+      });
+    }
+
+    it('is one of the variants', () => {
+      expect(Object.values(ADMIN_VARIANTS)).toContain(ADMIN_TOKENS);
+    });
   });
 
   it('catches a bad pair: the check is not vacuous', () => {

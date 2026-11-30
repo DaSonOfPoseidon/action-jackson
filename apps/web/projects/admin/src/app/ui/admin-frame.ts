@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { ApiClient, SITE_KEY, SITE_META, SkipLink } from '@aj/shared';
 import { AdminSession } from '../session/admin-session';
 
@@ -7,24 +7,41 @@ export const ADMIN_OFFLINE_COPY = "The admin can't reach its server right now. T
 export const SIGN_OUT_OFFLINE_COPY = "You are still signed in: the admin can't reach its server, so signing out did not happen. Try again in a moment.";
 export const SIGN_OUT_FAILED_COPY = 'You are still signed in: signing out did not work. Try again.';
 
-// The admin's page frame: the skip link, a header with the site's name and, for a signed-in admin, their email and a
+// The sections of the admin, in the nav. Later units add theirs here; a section appears for a signed-in admin only.
+export const ADMIN_NAV: readonly { readonly label: string; readonly path: string; readonly exact: boolean }[] = [
+  { label: 'Home', path: '/', exact: true },
+  { label: 'Consultations', path: '/consultations', exact: false },
+];
+
+// The admin's page frame: the skip link, a header with the wordmark, the nav and, for a signed-in admin, their email and a
 // Sign out button, a notice while the server cannot be reached, <main id="main"> where the router's page goes, and a
 // footer. The shared SiteFrame is not used because its offline notice talks about the booking system, which the admin
 // does not have; the live regions are always in the page and only their text comes and goes, so a screen reader
-// announces them.
+// announces them. The nav marks the current section with aria-current="page" and an underline.
 @Component({
   selector: 'aj-admin-frame',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, SkipLink],
+  imports: [RouterLink, RouterLinkActive, SkipLink],
   styleUrl: './admin-frame.css',
   template: `
     <aj-skip-link />
     <header>
       <a class="wordmark" routerLink="/">{{ name }}</a>
       @if (session.user(); as user) {
+        <nav class="sections" aria-label="Sections">
+          @for (item of nav; track item.path) {
+            <a
+              [routerLink]="item.path"
+              routerLinkActive="current"
+              ariaCurrentWhenActive="page"
+              [routerLinkActiveOptions]="{ exact: item.exact }"
+              >{{ item.label }}</a
+            >
+          }
+        </nav>
         <div class="who">
           <span class="email">Signed in as <strong>{{ user.email }}</strong></span>
-          <button type="button" class="sign-out" [disabled]="signingOut()" (click)="signOut()">Sign out</button>
+          <button type="button" class="sign-out btn btn-quiet" [disabled]="signingOut()" (click)="signOut()">Sign out</button>
         </div>
       }
     </header>
@@ -56,6 +73,7 @@ export class AdminFrame {
   protected readonly name = SITE_META[inject(SITE_KEY)].name;
   protected readonly year = new Date().getFullYear();
   protected readonly offline = ADMIN_OFFLINE_COPY;
+  protected readonly nav = ADMIN_NAV;
   protected readonly signingOut = signal(false);
   protected readonly signOutProblem = signal('');
 

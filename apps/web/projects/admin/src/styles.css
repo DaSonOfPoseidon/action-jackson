@@ -1,0 +1,402 @@
+/* The admin's look (unit 15a): a ledger, not a dashboard. The admin's own theme (neutral surfaces and one blue accent family, see
+   lib/theme/tokens-admin.ts), Outfit for everything, calm and dense: rows you can scan, no cards-with-stats, no icon kits.
+   The colours are the admin tokens as --aj-* variables; every text/background pair used below is one tokens.spec.ts checks.
+   --rule is the hairline between rows and around panels: the muted text colour, thinned out, so it follows whichever theme
+   is in use. It is an edge only and never sits behind or in text.
+   This file holds the shared pieces the admin's components and pages use (buttons, fields, notices, panels, the table that
+   becomes stacked rows on a phone, the badges); a component's own stylesheet holds only its layout. */
+
+:root {
+  --rule: color-mix(in srgb, var(--aj-text-muted) 40%, transparent);
+}
+
+html {
+  font-family: 'Outfit', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+body {
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.25;
+}
+
+/* ---- page title and sections ---- */
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.page-title {
+  font-family: 'Outfit', system-ui, sans-serif;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.page-sub {
+  margin: 0.25rem 0 0;
+  color: var(--aj-text-muted);
+}
+
+.section-title {
+  margin-bottom: 0.75rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.panel {
+  padding: 1.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+  background: var(--aj-surface);
+  color: var(--aj-text);
+}
+
+.muted {
+  color: var(--aj-text-muted);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- buttons ---- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.125rem;
+  border: 2px solid var(--aj-link);
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--aj-link);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--aj-surface-raised);
+}
+
+.btn-primary {
+  border-color: var(--aj-accent);
+  background: var(--aj-accent);
+  color: var(--aj-on-accent);
+}
+
+.btn-primary:hover:not(:disabled) {
+  border-color: var(--aj-accent-deep);
+  background: var(--aj-accent-deep);
+}
+
+.btn-quiet {
+  border-color: var(--aj-text-muted);
+  color: var(--aj-text);
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.btn[aria-busy='true'] {
+  cursor: progress;
+}
+
+/* ---- fields ---- */
+
+.field {
+  margin-bottom: 1.25rem;
+}
+
+.field > label,
+.field-label {
+  display: block;
+  margin-bottom: 0.375rem;
+  font-weight: 600;
+}
+
+.input,
+.select,
+.textarea {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  box-sizing: border-box;
+  border: 2px solid var(--aj-text-muted);
+  border-radius: 0.375rem;
+  background: var(--aj-bg);
+  color: var(--aj-text);
+  font: inherit;
+}
+
+.textarea {
+  min-height: 9rem;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.input:hover,
+.select:hover,
+.textarea:hover {
+  border-color: var(--aj-link);
+}
+
+.input[aria-invalid='true'],
+.textarea[aria-invalid='true'],
+.select[aria-invalid='true'] {
+  border-color: var(--aj-error);
+  border-width: 3px;
+}
+
+.hint {
+  margin: 0.375rem 0 0;
+  color: var(--aj-text-muted);
+  font-size: 0.875rem;
+}
+
+.field-error {
+  margin: 0.5rem 0 0;
+  padding-left: 0.625rem;
+  border-left: 4px solid var(--aj-error);
+  color: var(--aj-error);
+  font-weight: 600;
+}
+
+/* ---- notices ---- */
+
+.notice {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--aj-banner-text);
+  border-radius: 0.5rem;
+  background: var(--aj-banner-bg);
+  color: var(--aj-banner-text);
+  font-weight: 600;
+}
+
+.confirm {
+  margin: 0 0 1rem;
+  padding: 0.625rem 1rem;
+  border-left: 4px solid var(--aj-accent);
+  background: var(--aj-surface-raised);
+  color: var(--aj-text);
+  font-weight: 600;
+}
+
+/* ---- badges: the word is always there; the shape and weight say the rest ---- */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.0625rem 0.625rem;
+  border: 1.5px solid var(--aj-text-muted);
+  border-radius: 62.4375rem;
+  color: var(--aj-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* New: the only filled one, so the rows that want an answer stand out. */
+.badge-new {
+  border-color: var(--aj-accent);
+  background: var(--aj-accent);
+  color: var(--aj-on-accent);
+}
+
+.badge-active {
+  border-color: var(--aj-link);
+  color: var(--aj-link);
+}
+
+.badge-done {
+  border-color: var(--aj-link);
+  color: var(--aj-text);
+}
+
+.badge-closed {
+  border-style: dashed;
+  color: var(--aj-text-muted);
+}
+
+/* A site's badge wears that site's own colour (lan green, car orange), the one place those colours appear in the admin, and the
+   site's word is always on it. It sits on the surface colour whatever row it is in, so its text is AAA there. */
+.badge-site {
+  border-radius: 0.25rem;
+  background: var(--aj-surface);
+  color: var(--aj-text);
+}
+
+.badge-lan {
+  border-color: var(--aj-lan-accent);
+  background: var(--aj-surface);
+  color: var(--aj-lan-accent);
+}
+
+.badge-car {
+  border-color: var(--aj-car-accent);
+  background: var(--aj-surface);
+  color: var(--aj-car-accent);
+}
+
+/* ---- the table: rows on a wide screen, stacked rows on a phone ---- */
+
+.table-wrap {
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+  background: var(--aj-surface);
+}
+
+.aj-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.aj-table th {
+  padding: 0.625rem 0.875rem;
+  border-bottom: 2px solid var(--aj-text-muted);
+  color: var(--aj-text-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.aj-table td {
+  padding: 0.75rem 0.875rem;
+  border-bottom: 1px solid var(--aj-surface-raised);
+  vertical-align: top;
+}
+
+.aj-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.aj-table tbody tr:hover {
+  background: var(--aj-surface-raised);
+}
+
+.row-link {
+  font-weight: 600;
+  text-underline-offset: 0.2em;
+}
+
+@media (max-width: 47.99rem) {
+  .aj-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+
+  .aj-table,
+  .aj-table tbody,
+  .aj-table tr,
+  .aj-table td {
+    display: block;
+  }
+
+  .aj-table tr {
+    padding: 0.75rem 0.875rem;
+    border-bottom: 2px solid var(--rule);
+  }
+
+  .aj-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .aj-table td {
+    display: flex;
+    gap: 1rem;
+    justify-content: space-between;
+    padding: 0.25rem 0;
+    border-bottom: 0;
+  }
+
+  .aj-table td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--aj-text-muted);
+  }
+
+  .aj-table td > * {
+    text-align: right;
+  }
+}
+
+/* ---- facts: a term and its value, side by side on a wide screen ---- */
+
+.facts {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.125rem 1.5rem;
+  margin: 0;
+}
+
+.facts dt {
+  margin-top: 0.75rem;
+  color: var(--aj-text-muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 40rem) {
+  .facts {
+    grid-template-columns: 12rem 1fr;
+  }
+
+  .facts dt,
+  .facts dd {
+    margin-top: 0;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--aj-surface-raised);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn,
+  .input,
+  .select,
+  .textarea {
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease;
+  }
+}
