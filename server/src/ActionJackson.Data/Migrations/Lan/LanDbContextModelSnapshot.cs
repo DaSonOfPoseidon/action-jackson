@@ -417,6 +417,10 @@ namespace ActionJackson.Data.Migrations.Lan
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AdminNotes")
+                        .HasColumnType("text")
+                        .HasColumnName("admin_notes");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -479,6 +483,8 @@ namespace ActionJackson.Data.Migrations.Lan
 
                     b.ToTable("consultation_requests", "lan", t =>
                         {
+                            t.HasCheckConstraint("ck_consultation_requests_admin_notes", "char_length(admin_notes) <= 4000");
+
                             t.HasCheckConstraint("ck_consultation_requests_details", "jsonb_typeof(\"details\") = 'object'");
 
                             t.HasCheckConstraint("ck_consultation_requests_request_number", "request_number ~ '^[0-9]{8}$'");

@@ -130,6 +130,10 @@ public class ConsultationRequest : IHasDetails, IHasUpdatedAt
     public string? Phone { get; set; }
     public ConsultationStatus Status { get; set; }
     public string? Message { get; set; }
+
+    // What the admin wrote about this request. At most 4000 characters (a check constraint). Only the admin API
+    // reads or writes it: never an email, a log line or an audit row.
+    public string? AdminNotes { get; set; }
     public string Details { get; set; } = "{}";
     public required string SourceIp { get; set; }
     public required string UserAgent { get; set; }
