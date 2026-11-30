@@ -4,10 +4,12 @@ import { STANDARD_PAIRS, type SiteTokens } from './tokens';
 // page, slightly lighter surface, green as the brand colour, and purple, orange and cyan as the service accents.
 // - textMuted is #a3a3b8, not the original #8888a0 (5.7:1 on the page colour).
 // - surfaceRaised is #181825, a hair darker than the original #1c1c2a, which gave muted text only 6.8:1.
-// - A green button gets dark text, and its gradient is #22c55e to #1eb257: the original #16a34a to #15803d gives dark
+// - A green button is solid #22c55e (#1eb257 on hover) with dark text: the original's #16a34a to #15803d gradient gives dark
 //   text 6.0:1 and 3.9:1.
 // - Normal-size text uses the vivid colours (#22c55e, #d8b4fe, #fb923c, #22d3ee). The original's #16a34a, #9333ea and
 //   #ea580c are for edges and glows only, which carry no text and are plain values in the CSS.
+// - focus is the text colour, #f0f0f5: a white ring (with a dark gap, drawn by the CSS) shows on the page, on a surface and on
+//   the green card, which no coloured ring does.
 // Every pair is checked by tokens.spec.ts.
 export const LAN_TOKENS: SiteTokens = {
   key: 'lan',
@@ -19,7 +21,7 @@ export const LAN_TOKENS: SiteTokens = {
     link: '#22c55e',
     accent: '#22c55e',
     onAccent: '#0a0a0f',
-    focus: '#d8b4fe',
+    focus: '#f0f0f5',
     bannerBg: '#fff3bf',
     bannerText: '#3b2f00',
     lanAccent: '#22c55e',

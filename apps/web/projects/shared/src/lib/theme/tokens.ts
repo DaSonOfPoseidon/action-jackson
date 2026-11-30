@@ -59,8 +59,8 @@ export const STANDARD_PAIRS: readonly TokenPair[] = [
   { text: 'devAccent', background: 'surface' },
   { text: 'focus', background: 'bg', large: true },
   { text: 'focus', background: 'surface', large: true },
-  // surfaceRaised is the lighter card surface (the lan site's raised cards and menus). accentDeep is the far end of an
-  // accent-filled button's gradient, so the label must pass on both ends. accentPurple, accentOrange and accentCyan are
+  // surfaceRaised is the lighter card surface (the lan site's raised cards and menus). accentDeep is the hover colour of an
+  // accent-filled button, so the label must pass on it as well as on the accent. accentPurple, accentOrange and accentCyan are
   // the lan site's service accents, as text on its three surfaces; the other sites set them to their link colour.
   { text: 'text', background: 'surfaceRaised' },
   { text: 'textMuted', background: 'surfaceRaised' },

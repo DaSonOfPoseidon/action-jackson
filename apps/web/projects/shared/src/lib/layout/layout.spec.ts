@@ -4,9 +4,9 @@ import { TestBed } from '@angular/core/testing';
 import { Router, RouterOutlet, provideRouter } from '@angular/router';
 import { FramedPage } from './framed-page';
 import { SITE_KEY } from '../sites/site-key';
+import { SITE_META } from '../sites/site-meta';
 import type { SiteKey } from '../sites/site-registry';
 import { SiteFrame } from './site-frame';
-import { SiteSwitcher } from './site-switcher';
 
 @Component({ imports: [SiteFrame], template: '<aj-site-frame><p id="content">Hello</p></aj-site-frame>' })
 class Host {}
@@ -23,58 +23,26 @@ async function render<T>(component: new () => T, site: SiteKey) {
   return fixture.nativeElement as HTMLElement;
 }
 
-const links = (root: HTMLElement) =>
-  [...root.querySelectorAll('a')].map((a) => [a.textContent!.trim(), a.getAttribute('href')]);
-
-describe('SiteSwitcher', () => {
-  it('on lan lists main, car and dev as absolute production links, and lan as the current page, not a link', async () => {
-    const root = await render(SiteSwitcher, 'lan');
-    expect(links(root)).toEqual([
-      ['Action Jackson', 'https://actionjacksoninstalls.com/'],
-      ['Car Audio & Remote Start', 'https://car.actionjacksoninstalls.com/'],
-      ['Developer Portfolio', 'https://dev.actionjacksoninstalls.com/'],
-    ]);
-    const current = root.querySelector('[aria-current="page"]')!;
-    expect(current.tagName).not.toBe('A');
-    expect(current.textContent!.trim()).toBe('Home Networking');
-    expect(root.querySelectorAll('[aria-current]').length).toBe(1);
-  });
-
-  it('on main marks main current and links the other three', async () => {
-    const root = await render(SiteSwitcher, 'main');
-    expect(links(root).map(([, href]) => href)).toEqual([
-      'https://lan.actionjacksoninstalls.com/',
-      'https://car.actionjacksoninstalls.com/',
-      'https://dev.actionjacksoninstalls.com/',
-    ]);
-    expect(root.querySelector('[aria-current="page"]')!.textContent!.trim()).toBe('Action Jackson');
-  });
-
-  it('never lists admin, and on admin marks nothing current', async () => {
+describe('SiteFrame header', () => {
+  it('has the site name as a link home and no navigation to the sister sites: each site stands alone', async () => {
     for (const site of ['main', 'lan', 'car', 'dev', 'admin'] as const) {
-      const root = await render(SiteSwitcher, site);
-      expect(root.textContent).not.toContain('Admin');
-      expect(root.innerHTML).not.toContain('admin.');
+      const root = await render(Host, site);
+      expect(root.querySelector('header nav'), site).toBeNull();
+      expect(root.querySelector('[aria-label="Action Jackson sites"]'), site).toBeNull();
+      const links = [...root.querySelectorAll('header a')].map((a) => [a.textContent!.trim(), a.getAttribute('href')]);
+      expect(links, site).toEqual([[SITE_META[site].name, '/']]);
       TestBed.resetTestingModule();
     }
-    const root = await render(SiteSwitcher, 'admin');
-    expect(root.querySelector('[aria-current]')).toBeNull();
-    expect(links(root).length).toBe(4);
-  });
-
-  it('is a labelled navigation landmark', async () => {
-    const root = await render(SiteSwitcher, 'car');
-    expect(root.querySelector('nav')!.getAttribute('aria-label')).toBe('Action Jackson sites');
   });
 });
 
 describe('SiteFrame', () => {
-  it('has a skip link, a header with the switcher, main#main, and a footer with the year and the site name', async () => {
+  it('has a skip link, a header, main#main, and a footer with the year and the site name', async () => {
     const root = await render(Host, 'car');
     const skip = root.querySelector('a.skip-link')!;
     expect(skip.textContent!.trim()).toBe('Skip to main content');
     expect(skip.getAttribute('href')).toBe('#main');
-    expect(root.querySelector('header nav')).not.toBeNull();
+    expect(root.querySelector('header')).not.toBeNull();
     const main = root.querySelector('main#main')!;
     expect(main.querySelector('#content')!.textContent).toBe('Hello');
     expect(root.querySelectorAll('main').length).toBe(1);

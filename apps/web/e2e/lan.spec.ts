@@ -82,11 +82,20 @@ test.describe('lan pages', () => {
         for (const url of fonts) {
           expect(new URL(url).origin).toBe(`http://${HOST}`);
         }
+        // Unbounded (headings) and Outfit (text) are lan's; Syne and Figtree are main's and are never requested here.
+        const names = fonts.map((url) => new URL(url).pathname.toLowerCase());
+        expect(names.some((name) => name.includes('unbounded')), 'Unbounded is requested').toBe(true);
+        expect(names.some((name) => name.includes('outfit')), 'Outfit is requested').toBe(true);
+        expect(names.filter((name) => name.includes('syne') || name.includes('figtree'))).toEqual([]);
         const loaded = await page.evaluate(() => ({
-          syne: document.fonts.check('700 1em Syne'),
-          figtree: document.fonts.check('1em Figtree'),
+          unbounded: document.fonts.check('800 1em Unbounded'),
+          outfit: document.fonts.check('400 1em Outfit'),
+          faces: [...document.fonts].filter((face) => face.status === 'loaded').map((face) => face.family.replace(/"/g, '')),
         }));
-        expect(loaded).toEqual({ syne: true, figtree: true });
+        expect(loaded.unbounded && loaded.outfit).toBe(true);
+        expect(loaded.faces).toEqual(expect.arrayContaining(['Unbounded', 'Outfit']));
+        expect(loaded.faces).not.toEqual(expect.arrayContaining(['Syne']));
+        expect(loaded.faces).not.toEqual(expect.arrayContaining(['Figtree']));
       });
 
       test('has no horizontal scroll at 320px wide', async ({ page }) => {
@@ -154,7 +163,7 @@ test.describe('lan pages', () => {
     });
   }
 
-  test('the header has the wordmark, the nav links and the Get Started button', async ({ page }) => {
+  test('the header has the wordmark, the nav links and the Get started button, and no strip of links above it', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(pageUrl(HOST));
     const header = page.locator('header');
@@ -162,8 +171,12 @@ test.describe('lan pages', () => {
     const nav = primaryNav(page);
     await expect(nav.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('href', '/');
     await expect(nav.getByRole('link', { name: 'About', exact: true })).toHaveAttribute('href', '/about');
-    await expect(nav.getByRole('link', { name: 'Get Started', exact: true })).toHaveAttribute('href', '/get-started');
+    await expect(nav.getByRole('link', { name: 'Get a quote', exact: true })).toHaveAttribute('href', '/quote');
+    await expect(nav.getByRole('link', { name: 'Book', exact: true })).toHaveAttribute('href', '/book');
     await expect(nav.locator('summary.services-toggle')).toHaveText('Services');
+    await expect(header.getByRole('link', { name: 'Get started', exact: true })).toHaveAttribute('href', '/get-started');
+    // The wordmark is the first thing in the page's header, at its very top: nothing sits above the bar.
+    expect((await header.locator('.site-bar').boundingBox())?.y).toBe(0);
   });
 
   test('the Services menu opens with the keyboard, lists the four services and closes with Escape', async ({ page }) => {
@@ -203,7 +216,7 @@ test.describe('lan pages', () => {
     await toggle.focus();
     await page.keyboard.press('Enter');
     await expect(menu).toHaveJSProperty('open', true);
-    for (const name of ['Home', 'Networking', 'Smart Home', 'Cameras', 'Structured Wiring', 'About', 'Get Started']) {
+    for (const name of ['Home', 'Networking', 'Smart Home', 'Cameras', 'Structured Wiring', 'About', 'Get a quote', 'Book', 'Get started']) {
       await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
     }
     await page.keyboard.press('Escape');
@@ -232,10 +245,22 @@ test.describe('lan pages', () => {
     await expect(footer).toContainText(`© ${new Date().getFullYear()} Action Jackson Installs. All rights reserved.`);
   });
 
-  test('the home page runs from the problem to the packages to the call to action, with the four packages', async ({ page }) => {
+  test('the home page runs from the hero and its network path to the problem, the packages and the call to action, with the four packages', async ({ page }) => {
     await page.goto(pageUrl(HOST));
+    // The network path ("The engineered alternative.") sits in the hero, under the buttons, so its heading comes first.
     const headings = await page.getByRole('heading', { level: 2 }).allTextContents();
-    expect(headings).toEqual(['Sound familiar?', 'The engineered alternative.', 'Service Packages', 'Why Action Jackson?', 'Ready to upgrade your network?']);
+    expect(headings).toEqual(['The engineered alternative.', 'Sound familiar?', 'Service Packages', 'Why Action Jackson?', 'Ready to upgrade your network?']);
+    await expect(page.getByRole('list', { name: 'From the internet to your devices' }).getByRole('listitem')).toHaveText([
+      /^Internet\s*ISP uplink$/,
+      /^Firewall\s*Traffic filtering$/,
+      /^PoE Switch\s*Power & data$/,
+      /^Access Points\s*Wireless coverage$/,
+      /^Cameras\s*Local recording$/,
+      /^Smart Devices\s*IoT automation$/,
+    ]);
+    await expect(page.locator('.rate.featured h3')).toHaveText('Smart Home Backbone');
+    await expect(page.locator('.rate.featured .rate-badge')).toHaveText('Most Popular');
+    await expect(page.locator('.rate')).toHaveCount(4);
     const packages = page.locator('#packages');
     await expect(packages.getByRole('heading', { level: 3 })).toHaveText([
       'Foundation Network',
@@ -246,6 +271,9 @@ test.describe('lan pages', () => {
     await expect(packages).toContainText('$799–$1,499');
     await expect(packages).toContainText('$2,500–$6,000');
     await expect(page.getByRole('link', { name: 'View Packages' })).toHaveAttribute('href', /#packages$/);
+    const rateButtons = page.locator('.rate .btn');
+    await expect(rateButtons).toHaveText(['Get started', 'Get started', 'Get started', 'Get started']);
+    for (const href of await rateButtons.evaluateAll((els) => els.map((el) => el.getAttribute('href')))) expect(href).toBe('/get-started');
   });
 
   // axe cannot judge text on a gradient, a glow or a translucent layer, so this reads the pixels behind every piece of text
@@ -367,9 +395,9 @@ test.describe('lan pages', () => {
     expect(await watched.problems([url])).toEqual([]);
   });
 
-  test('the site switcher, skip link and offline banner are in the frame, with the skip link first', async ({ page }) => {
+  test('the skip link and offline banner are in the frame, with the skip link first', async ({ page }) => {
     await page.goto(pageUrl(HOST));
-    await expect(page.getByRole('navigation', { name: 'Action Jackson sites' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Action Jackson sites' })).toHaveCount(0);
     await expect(page.locator('[role="status"]')).toHaveCount(1);
     await page.keyboard.press('Tab');
     await expect(page.locator('a.skip-link')).toBeFocused();

@@ -198,9 +198,9 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   Node commands never run on the host (its Node is older than Angular's engines): `scripts/node.sh <command>` runs them in
   a pinned Node 24 container, in `apps/web`, e.g. `scripts/node.sh npm ci --ignore-scripts`, `scripts/node.sh npm test`.
 - Every version is pinned exactly (`.npmrc` has `save-exact=true`); install with `npm ci --ignore-scripts`, then
-  `npm audit signatures`. Runtime dependencies are Angular (`@angular/forms` included: the lan form uses Signal Forms, a stable API in 22.3, so its own `@standard-schema/spec` and `zod` come with it), rxjs and tslib only. No zone.js, no external fonts, icon kits or CDNs (a site may self-host its own fonts: Syne and Figtree, shared by main
-  and lan, and IBM Plex Mono, lan only, live in `apps/web/projects/shared/src/fonts/` as woff2 with their OFL licences,
-  wired in by `shared/src/styles/fonts.css` and `fonts-mono.css`, and served from the site's own origin).
+  `npm audit signatures`. Runtime dependencies are Angular (`@angular/forms` included: the lan form uses Signal Forms, a stable API in 22.3, so its own `@standard-schema/spec` and `zod` come with it), rxjs and tslib only. No zone.js, no external fonts, icon kits or CDNs (a site may self-host its own fonts: Syne and Figtree are main's, Unbounded
+  and Outfit are lan's, and IBM Plex Mono is lan only; they live in `apps/web/projects/shared/src/fonts/` as woff2 with their
+  OFL licences, wired in by `shared/src/styles/fonts.css`, `fonts-lan.css` and `fonts-mono.css`, and served from the site's own origin).
 - npm scripts: `npm test` (Vitest for `shared` and for `lan`, then `node --test` for the build scripts), `npm run build` (every app, then
   `scripts/csp.mjs`, then `scripts/seo.mjs`), `npm run test:dist` (checks the build output). The output is
   `apps/web/dist/<key>/browser`, which `scripts/stage-sites.sh` stages for the edge (the Pi deploy and the e2e run use it).
@@ -222,9 +222,13 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   (`lan-quote.spec.ts`, which also holds the booking steps, because they need its quote), calculate and availability calls a
   handful of 30 a minute. A new `@up` test that posts must be added to that budget. CI's `web` job runs the same specs against plain `dotnet` processes: the API on a Postgres
   service container, and both edges.
+- Each site stands alone: there is no cross-site navigation, and only the main hub's tiles link to the other sites.
 - The lan app is the ported business site (`/`, `/about`, `/services/{networking,smart-home,cameras,wiring}`, and the
-  consultation request form at `/get-started`, the quote builder at `/quote` and the booking page at `/book`), in the original site's look. Its frame (`lan-frame.ts`: header bar, footer) is built from the shared skip
-  link, site switcher and offline banner; its look is `projects/lan/src/styles.css`, with colours from the tokens (every pair in
+  consultation request form at `/get-started`, the quote builder at `/quote` and the booking page at `/book`). Its look is "Signal Path", green only: Unbounded headlines and Outfit text over deep-green glows, a
+  pill-button header with a Services dropdown (a menu button below 62rem), a slim footer, and on the home page the network-path diagram
+  under the hero; no purple, orange or cyan in the frame or the home page. The about, service and form pages have the new frame and fonts
+  but keep their older section styling until unit 12r-2 of #1 redesigns them. The frame (`lan-frame.ts`: header bar, footer) is built from the shared skip
+  link and offline banner; the look is `projects/lan/src/styles.css`, with colours from the tokens (every pair in
   `tokens-lan.ts` is AAA). Menus and FAQs are `<details>`, so they work without script. Page copy is typed constants under
   `projects/lan/src/app/data/` (prices are copy, never computed). Structured data (JSON-LD) is written into `<head>` by
   `useJsonLd` (`<` for every `<`). `e2e/contrast-audit.ts` reads the real pixels behind every piece of text (axe cannot

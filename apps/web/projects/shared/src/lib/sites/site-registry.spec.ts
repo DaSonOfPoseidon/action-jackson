@@ -1,4 +1,4 @@
-import { SITE_ORDER, parseRegistry, productionHost, publicSites, siteByKey, siteUrl } from './site-registry';
+import { parseRegistry, productionHost, siteByKey, siteUrl } from './site-registry';
 
 const fixture = {
   sites: [
@@ -52,12 +52,6 @@ describe('site registry', () => {
         ],
       }),
     ).toThrow(/twice/);
-  });
-
-  it('lists the public sites without admin, in a fixed order', () => {
-    expect(publicSites().map((site) => site.key)).toEqual(['main', 'lan', 'car', 'dev']);
-    expect(publicSites().some((site) => site.key === 'admin')).toBe(false);
-    expect(SITE_ORDER).toEqual(['main', 'lan', 'car', 'dev']);
   });
 
   it('gives every real site a production host and an absolute https url', () => {

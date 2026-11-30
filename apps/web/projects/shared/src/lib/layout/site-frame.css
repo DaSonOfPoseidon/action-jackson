@@ -12,6 +12,14 @@ header {
   color: var(--aj-text);
 }
 
+header .wordmark {
+  display: inline-block;
+  padding: 0.5rem 0;
+  color: var(--aj-text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
 main {
   flex: 1;
   width: 100%;

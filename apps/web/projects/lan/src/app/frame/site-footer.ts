@@ -2,8 +2,8 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { SERVICE_LINKS } from '../data/service-links';
 
-// The footer of every page, ported from components/layout/Footer.tsx: the wordmark and tagline, the services, the
-// quick links and the copyright. The two link groups are labelled navigation landmarks.
+// The footer of every page, one slim band: the wordmark, tagline and place on the left, the services and the quick links
+// as two short labelled rows on the right, and the copyright under them. The two link groups are navigation landmarks.
 @Component({
   selector: 'aj-site-footer',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -11,13 +11,13 @@ import { SERVICE_LINKS } from '../data/service-links';
   template: `
     <footer class="site-footer">
       <div class="footer-inner">
-        <div class="footer-grid">
-          <div>
-            <p class="footer-brand">Action Jackson<span class="tint"> Installs</span></p>
-            <p class="footer-tagline">Engineered home networking &amp; smart infrastructure.</p>
-            <p class="footer-place">Columbia, MO &middot; Precision infrastructure</p>
-          </div>
+        <div class="footer-brand-block">
+          <p class="footer-brand">Action Jackson Installs</p>
+          <p class="footer-tagline">Engineered home networking &amp; smart infrastructure.</p>
+          <p class="footer-place">Columbia, MO &middot; Precision infrastructure</p>
+        </div>
 
+        <div class="footer-links-block">
           <nav aria-labelledby="footer-services">
             <p id="footer-services" class="footer-title">Services</p>
             <ul class="footer-links">

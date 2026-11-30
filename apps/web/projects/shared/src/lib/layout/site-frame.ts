@@ -2,21 +2,21 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { SITE_KEY } from '../sites/site-key';
 import { SITE_META } from '../sites/site-meta';
 import { OfflineBanner } from './offline-banner';
-import { SiteSwitcher } from './site-switcher';
 import { SkipLink } from './skip-link';
 
-// The minimal page frame the sites without their own use: a skip link, a header with the cross-site switcher, the
-// offline banner, <main id="main"> and a footer. Nothing more: a site that wants its own header and footer (lan) builds
-// its frame from the same pieces (SkipLink, SiteSwitcher, OfflineBanner).
+// The minimal page frame the sites without their own use: a skip link, a header with the site's name as a link home,
+// the offline banner, <main id="main"> and a footer. Nothing more: each site stands alone, so there is no navigation to
+// the others (only the main site's hub links out). A site that wants its own header and footer (lan) builds its frame
+// from the same pieces (SkipLink, OfflineBanner).
 @Component({
   selector: 'aj-site-frame',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OfflineBanner, SiteSwitcher, SkipLink],
+  imports: [OfflineBanner, SkipLink],
   styleUrl: './site-frame.css',
   template: `
     <aj-skip-link />
     <header>
-      <aj-site-switcher />
+      <a class="wordmark" href="/">{{ name }}</a>
     </header>
     <aj-offline-banner />
     <main id="main" tabindex="-1">

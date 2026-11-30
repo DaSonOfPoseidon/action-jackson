@@ -1,6 +1,3 @@
-import type { IconName } from '../ui/icons';
-import type { Accent } from './service-links';
-
 // The home page's copy, ported word for word from frontend/app/(business)/page.tsx. The prices are the original's copy
 // (issue #38 is about the catalog disagreeing with some of them); nothing here is computed from them.
 
@@ -9,38 +6,34 @@ export const HOME_META = {
     'Upgrade your builder-grade home network with engineered WiFi, VLAN segmentation, PoE cameras, and structured wiring. Serving Columbia, MO.',
 } as const;
 
-export const PROBLEMS: readonly { readonly icon: IconName; readonly title: string; readonly description: string; readonly long?: string }[] = [
+export const PROBLEMS: readonly { readonly title: string; readonly description: string; readonly long?: string }[] = [
   {
-    icon: 'door',
     title: 'ISP Router in a Closet',
     description: "Your internet service provider gave you one router and called it a day. It's buried behind coats.",
     long: 'A single consumer router hidden in a closet, expected to handle 30+ modern devices across multiple floors. No central placement, no wired backhaul, no traffic management.',
   },
   {
-    icon: 'tower',
     title: 'Smart Devices Competing',
     description: 'Every smart plug, thermostat, and speaker fights for bandwidth on the same congested network.',
   },
   {
-    icon: 'wifi',
     title: 'Weak WiFi Coverage',
     description: 'Dead zones in the bedroom, buffering in the office, dropped video calls in the kitchen.',
   },
   {
-    icon: 'dollar',
     title: 'Subscription Camera Overload',
     description: 'Monthly fees for cloud storage that still misses events. No local control, no real security.',
   },
 ];
 
 // The solution diagram: the path from the internet to the devices.
-export const DIAGRAM_STEPS: readonly { readonly icon: IconName; readonly label: string; readonly description: string }[] = [
-  { icon: 'globe', label: 'Internet', description: 'ISP uplink' },
-  { icon: 'shield', label: 'Firewall', description: 'Traffic filtering' },
-  { icon: 'network', label: 'PoE Switch', description: 'Power & data' },
-  { icon: 'wifi', label: 'Access Points', description: 'Wireless coverage' },
-  { icon: 'camera', label: 'Cameras', description: 'Local recording' },
-  { icon: 'home', label: 'Smart Devices', description: 'IoT automation' },
+export const DIAGRAM_STEPS: readonly { readonly label: string; readonly description: string }[] = [
+  { label: 'Internet', description: 'ISP uplink' },
+  { label: 'Firewall', description: 'Traffic filtering' },
+  { label: 'PoE Switch', description: 'Power & data' },
+  { label: 'Access Points', description: 'Wireless coverage' },
+  { label: 'Cameras', description: 'Local recording' },
+  { label: 'Smart Devices', description: 'IoT automation' },
 ];
 
 export interface HomePackage {
@@ -48,7 +41,6 @@ export interface HomePackage {
   readonly priceRange: string;
   readonly idealFor: string;
   readonly includes: readonly string[];
-  readonly accent: Accent;
   readonly featured?: boolean;
 }
 
@@ -63,7 +55,6 @@ export const PACKAGES: readonly HomePackage[] = [
       'Latency optimization',
       'Cable management & clean mounting',
     ],
-    accent: 'green',
   },
   {
     name: 'Smart Home Backbone',
@@ -78,7 +69,6 @@ export const PACKAGES: readonly HomePackage[] = [
       'Smart home hub setup',
       'Optional remote management',
     ],
-    accent: 'purple',
     featured: true,
   },
   {
@@ -93,7 +83,6 @@ export const PACKAGES: readonly HomePackage[] = [
       'Remote access (add-on available)',
       'Camera VLAN isolation',
     ],
-    accent: 'orange',
   },
   {
     name: 'Performance + Protection',
@@ -106,7 +95,6 @@ export const PACKAGES: readonly HomePackage[] = [
       'Full labeling & documentation',
       'Network diagram provided',
     ],
-    accent: 'cyan',
   },
 ];
 
