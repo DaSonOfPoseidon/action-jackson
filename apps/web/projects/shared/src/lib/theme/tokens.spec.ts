@@ -42,6 +42,15 @@ describe('theme tokens', () => {
     });
   }
 
+  it("gives lan a white focus ring that is AAA (7:1) on its page and on its surfaces, with no purple, orange or cyan in it", () => {
+    const lan = ALL_SITE_TOKENS.find((t) => t.key === 'lan')!;
+    expect(lan.colors.focus).toBe('#f0f0f5');
+    for (const background of ['bg', 'surface', 'surfaceRaised'] as const) {
+      expect(contrastRatio(lan.colors.focus, lan.colors[background]), background).toBeGreaterThanOrEqual(7);
+    }
+    expect([lan.colors.accentPurple, lan.colors.accentOrange, lan.colors.accentCyan]).not.toContain(lan.colors.focus);
+  });
+
   it('catches a bad pair: the check is not vacuous', () => {
     const [good] = ALL_SITE_TOKENS;
     const bad: SiteTokens = { ...good, colors: { ...good.colors, text: '#777777' } };

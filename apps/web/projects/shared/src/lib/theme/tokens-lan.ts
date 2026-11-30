@@ -8,6 +8,8 @@ import { STANDARD_PAIRS, type SiteTokens } from './tokens';
 //   text 6.0:1 and 3.9:1.
 // - Normal-size text uses the vivid colours (#22c55e, #d8b4fe, #fb923c, #22d3ee). The original's #16a34a, #9333ea and
 //   #ea580c are for edges and glows only, which carry no text and are plain values in the CSS.
+// - focus is the text colour, #f0f0f5: a white ring (with a dark gap, drawn by the CSS) shows on the page, on a surface and on
+//   the green card, which no coloured ring does.
 // Every pair is checked by tokens.spec.ts.
 export const LAN_TOKENS: SiteTokens = {
   key: 'lan',
@@ -19,7 +21,7 @@ export const LAN_TOKENS: SiteTokens = {
     link: '#22c55e',
     accent: '#22c55e',
     onAccent: '#0a0a0f',
-    focus: '#d8b4fe',
+    focus: '#f0f0f5',
     bannerBg: '#fff3bf',
     bannerText: '#3b2f00',
     lanAccent: '#22c55e',
