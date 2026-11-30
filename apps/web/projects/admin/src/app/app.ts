@@ -1,17 +1,17 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { SiteFrame } from '@aj/shared';
+import { RouterOutlet } from '@angular/router';
+import { AdminFrame } from './frame/admin-frame';
 
-// The admin app is client-rendered: no prerender, no hydration, and noindex in index.html. It is one placeholder
-// page. Sign-in is a later unit, and so is routing under /admin.
+// The admin app is client-rendered: no prerender, no hydration, and noindex in index.html. Every page sits in the
+// admin's frame; the router decides which one (see app.routes.ts).
 @Component({
   selector: 'aj-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SiteFrame],
+  imports: [AdminFrame, RouterOutlet],
   template: `
-    <aj-site-frame>
-      <h1>Admin</h1>
-      <p>Sign-in arrives in a later unit.</p>
-    </aj-site-frame>
+    <aj-admin-frame>
+      <router-outlet />
+    </aj-admin-frame>
   `,
 })
 export class App {}

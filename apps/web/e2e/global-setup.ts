@@ -6,7 +6,7 @@
 // request goes through it to the API: the price list, which the API reads from its database. A 200 means the proxy, the API
 // and the migrated, seeded database all answer, which neither edge's /healthz says.
 import { request } from 'node:http';
-import { SITES, apiEdgeOrigin, edgeOrigin } from './sites';
+import { SITES, apiEdgeOrigin, apiEdgeTunnelOrigin, edgeOrigin } from './sites';
 
 const DEADLINE_MS = 60_000;
 
@@ -62,5 +62,15 @@ export default async function globalSetup(): Promise<void> {
   if (api) {
     // The price list is JSON with the list of items: any body will do, the status is the proof.
     await waitFor(api, [...probes, ['/api/lan/quotes/pricing', 'lan.localhost', /./]]);
+  }
+
+  // The same edge's tunnel listener, which the admin specs use: it serves the admin app, and passes the API through.
+  const tunnel = apiEdgeTunnelOrigin();
+  if (tunnel) {
+    await waitFor(tunnel, [
+      ['/healthz', 'localhost', /"status":"ok"/],
+      ['/', 'admin.localhost', /<aj-root>/],
+      ['/api/lan/quotes/pricing', 'lan.localhost', /./],
+    ]);
   }
 }

@@ -18,7 +18,8 @@ public class SiteRegistryTests
             { "from": "www.actionjacksoninstalls.com", "to": "actionjacksoninstalls.com" }
           ],
           "pathRedirects": [
-            { "site": "main", "prefixes": ["/services", "/get-started"], "to": "lan" }
+            { "site": "main", "prefixes": ["/services", "/get-started"], "to": "lan" },
+            { "site": "admin", "prefixes": ["/admin"], "to": "admin", "strip": true }
           ]
         }
         """;
@@ -41,6 +42,8 @@ public class SiteRegistryTests
         Assert.Equal("lan", registry.FindByHost("lan.localhost")!.Key);
         Assert.Null(registry.FindByHost("www.actionjacksoninstalls.com"));
         Assert.Equal("/get-started", registry.PathRedirects[0].Prefixes[1]);
+        Assert.False(registry.PathRedirects[0].Strip);
+        Assert.True(registry.PathRedirects[1].Strip);
     }
 
     [Fact]
@@ -99,6 +102,10 @@ public class SiteRegistryTests
         { With("\"to\": \"lan\"", "\"to\": \"nowhere\""), "to \"nowhere\" names no site" },
         { With("\"site\": \"main\"", "\"site\": \"nowhere\""), "site \"nowhere\" names no site" },
         { With("\"to\": \"lan\"", "\"to\": \"main\""), "redirects to itself" },
+        // Only a stripping rule may stay on its own site: a plain one would loop.
+        { With("\"to\": \"admin\", \"strip\": true", "\"to\": \"admin\""), "redirects to itself" },
+        { With("\"strip\": true", "\"strip\": \"yes\""), "not valid JSON" },
+        { With("\"prefixes\": [\"/admin\"]", "\"prefixes\": [\"/admin\", \"/admin\"]"), "listed twice" },
         { With("\"/services\"", "\"services\""), "must start with /" },
         { With("\"/services\"", "\"/services/\""), "must not end with /" },
         { With("\"/services\"", "\"/\""), "must not end with /" },

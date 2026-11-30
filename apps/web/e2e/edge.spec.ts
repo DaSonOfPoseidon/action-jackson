@@ -39,10 +39,35 @@ test('the admin app: / is 200 and noindex, any other path falls back to it, and 
   expect(deep.status()).toBe(200);
   expect(await deep.text()).toContain('<aj-root>');
 
+  // The API is down here: the session check gets the edge's 503 (a console error for the browser, and expected), so the
+  // guard has no answer and opens the page rather than send the visitor to sign in. The sign-in page itself opens too.
+  const checks = [pageUrl('admin.localhost', '/api/admin/auth/me')];
+  await page.goto(pageUrl('admin.localhost', '/login'));
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in');
+  await expect(page.getByLabel('Email')).toBeVisible();
+  await expect(page.getByLabel('Password')).toBeVisible();
+  expect(await watched.problems(checks)).toEqual([]);
+
   await page.goto(pageUrl('admin.localhost', '/anything'));
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Admin');
-  await expect(page.getByText('Sign-in arrives in a later unit.')).toBeVisible();
-  expect(await watched.problems()).toEqual([]);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
+  expect(await watched.problems(checks)).toEqual([]);
+});
+
+test('/admin on the apex and on the admin host loses its prefix, in one 301 that keeps the path and the query', async ({ request }) => {
+  for (const [host, path, location] of [
+    ['localhost', '/admin', 'https://admin.localhost/'],
+    ['localhost', '/admin/quotes?x=1', 'https://admin.localhost/quotes?x=1'],
+    ['www.localhost', '/admin/', 'https://admin.localhost/'],
+    ['admin.localhost', '/admin', 'https://admin.localhost/'],
+    ['admin.localhost', '/admin/quotes/7?x=1&y=%20', 'https://admin.localhost/quotes/7?x=1&y=%20'],
+  ]) {
+    const response = await get(request, host, path);
+    expect(response.status(), `${host}${path}`).toBe(301);
+    expect(response.headers()['location'], `${host}${path}`).toBe(location);
+  }
+  // Only the whole segment: /administrator is the main site's own (not found) path.
+  expect((await get(request, 'localhost', '/administrator')).status()).not.toBe(301);
+  expect((await get(request, 'admin.localhost', '/administrator')).status()).toBe(200);
 });
 
 test('the admin app has a Disallow robots.txt and no sitemap', async ({ request }) => {

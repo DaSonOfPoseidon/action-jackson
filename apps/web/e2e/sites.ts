@@ -66,5 +66,11 @@ export function apiEdgeOrigin(): string | undefined {
   return process.env['EDGE_API_ORIGIN']?.replace(/\/+$/, '') || undefined;
 }
 
+// The tunnel listener of that second edge, which the admin specs use (only it passes the API the https that the admin's
+// Secure cookies need), when the run has it.
+export function apiEdgeTunnelOrigin(): string | undefined {
+  return process.env['EDGE_API_TUNNEL_ORIGIN']?.replace(/\/+$/, '') || undefined;
+}
+
 // The URL a browser opens for a site: its Host name, port 80, which Chromium maps to the edge.
 export const pageUrl = (host: string, path = '/'): string => `http://${host}${path}`;

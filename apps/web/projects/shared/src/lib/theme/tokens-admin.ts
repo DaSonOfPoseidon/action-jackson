@@ -19,7 +19,8 @@ export const ADMIN_TOKENS: SiteTokens = {
     devAccent: '#1b3a6b',
     surfaceRaised: '#f2f4f7',
     accentDeep: '#1b3a6b',
-    error: '#1b3a6b',
+    // A dark red: the sign-in's error messages and invalid-field edges (8.7:1 on the page, 7.9:1 on the surface).
+    error: '#912018',
   },
   pairs: STANDARD_PAIRS,
 };

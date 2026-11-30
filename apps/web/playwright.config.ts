@@ -9,11 +9,16 @@ import { defineConfig, devices } from '@playwright/test';
 // EDGE_API_ORIGIN is a second edge of the same build with the real API and a fresh database behind it. A browser maps the
 // host names to one edge for its whole life, so the specs that need it (e2e/lan-forms.spec.ts, lan-quote.spec.ts, lan-book.spec.ts) run as a project of their own
 // with that edge in its mapping. Their tests are tagged: @down on the API-down edge, @up on the other.
+//
+// EDGE_API_TUNNEL_ORIGIN is the TUNNEL listener of that same edge (port 8081 in scripts/web-e2e.sh, 8091 in CI), for
+// e2e/admin.spec.ts: only that listener tells the API the request came over https, which the admin's Secure cookies need
+// (project admin-api-up; its @down tests run on the API-down edge's LAN listener, project admin-api-down).
 const edgeOrigin = process.env['EDGE_ORIGIN'];
 if (!edgeOrigin) {
   throw new Error('EDGE_ORIGIN is not set: scripts/web-e2e.sh sets it, and the CI web job does too');
 }
 const apiEdgeOrigin = process.env['EDGE_API_ORIGIN'];
+const apiTunnelOrigin = process.env['EDGE_API_TUNNEL_ORIGIN'];
 
 const resolverArgs = (origin: string): string[] => {
   const hostPort = new URL(origin).host;
@@ -21,6 +26,7 @@ const resolverArgs = (origin: string): string[] => {
 };
 
 const forms = /lan-(forms|quote|book)\.spec\.ts$/;
+const admin = /admin\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './e2e',
@@ -32,13 +38,19 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: { ...devices['Desktop Chrome'] },
   projects: [
-    // Every spec but the forms', against the API-down edge.
-    { name: 'chromium', testIgnore: forms, use: { launchOptions: { args: resolverArgs(edgeOrigin) } } },
+    // Every spec but the forms' and the admin's, against the API-down edge.
+    { name: 'chromium', testIgnore: [forms, admin], use: { launchOptions: { args: resolverArgs(edgeOrigin) } } },
+    // The admin's specs that need the API to be down (the offline notices).
+    { name: 'admin-api-down', testMatch: admin, grep: /@down/, use: { launchOptions: { args: resolverArgs(edgeOrigin) } } },
     // The forms' specs that need the API to be down (the offline notice, and the checks that send nothing).
     { name: 'forms-api-down', testMatch: forms, grep: /@down/, use: { launchOptions: { args: resolverArgs(edgeOrigin) } } },
     // The forms' specs that submit to the real API. Only when there is a second edge to open them through.
     ...(apiEdgeOrigin
       ? [{ name: 'forms-api-up', testMatch: forms, grep: /@up/, use: { launchOptions: { args: resolverArgs(apiEdgeOrigin) } } }]
+      : []),
+    // The admin's specs that sign in against the real API, through the tunnel listener of the edge in front of it.
+    ...(apiTunnelOrigin
+      ? [{ name: 'admin-api-up', testMatch: admin, grep: /@up/, use: { launchOptions: { args: resolverArgs(apiTunnelOrigin) } } }]
       : []),
   ],
 });
