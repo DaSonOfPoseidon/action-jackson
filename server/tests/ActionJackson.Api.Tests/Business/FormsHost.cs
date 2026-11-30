@@ -26,7 +26,10 @@ internal sealed class FormsHost : IDisposable
     private readonly WebApplicationFactory<Program> factory;
     private readonly string edgeKey = PlatformHost.NewKey();
 
-    public FormsHost(TestDatabase database, Action<IServiceCollection>? configure = null)
+    public FormsHost(
+        TestDatabase database,
+        Action<IServiceCollection>? configure = null,
+        WebApplicationFactoryClientOptions? clientOptions = null)
     {
         factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -44,7 +47,7 @@ internal sealed class FormsHost : IDisposable
                 configure?.Invoke(services);
             });
         });
-        Client = factory.CreateClient();
+        Client = factory.CreateClient(clientOptions ?? new WebApplicationFactoryClientOptions());
     }
 
     public HttpClient Client { get; }
@@ -114,6 +117,9 @@ internal sealed class FormsHost : IDisposable
         Client.Dispose();
         factory.Dispose();
     }
+
+    // A request as the edge sends it: the edge key and a client address (a new one unless given).
+    public HttpRequestMessage Request(HttpMethod method, string path, string? client = null) => Build(method, path, client);
 
     private HttpRequestMessage Build(HttpMethod method, string path, string? client)
     {

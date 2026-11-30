@@ -1,3 +1,4 @@
+using ActionJackson.Api.Admin;
 using ActionJackson.Api.Business;
 using ActionJackson.Api.Platform;
 using ActionJackson.Core;
@@ -12,6 +13,13 @@ if (args.Contains("--healthcheck"))
     return await HealthCheckCommand.RunAsync(port);
 }
 
+// `--create-admin --email <email> ...` makes an admin account and exits: no web host is built, no port is bound,
+// and the email sender and metrics writer never start. Its exit code is the command's.
+if (args.Contains(CreateAdminCommand.Flag))
+{
+    return await CreateAdminCommand.RunAsync(args, new SystemAdminConsole());
+}
+
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://+:" + port);
 
@@ -22,6 +30,7 @@ builder.Services.AddActionJacksonData(services =>
 
 builder.AddApiPlatform();
 builder.Services.AddPublicForms();
+builder.Services.AddAdminAuth();
 
 var app = builder.Build();
 
@@ -33,6 +42,9 @@ if (string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString("Postgres"))
 
 // Edge trust, routing and the rest of the platform; an Edge:Key that is set but too short stops startup.
 app.UseApiPlatform();
+
+// Who the caller is, and whether the endpoint lets them in: after routing and the rate limiter, before the endpoints.
+app.UseAdminAuth();
 
 if (app.Configuration.GetValue("Database:MigrateOnStartup", true))
 {
@@ -70,6 +82,9 @@ app.MapGet("/healthz", async (IConfiguration configuration, ILoggerFactory logge
 // The public forms of the lan site: /api/lan/consultations and /api/lan/quotes/*. /api/car/* stays a 404
 // until the car site arrives.
 app.MapPublicForms(Site.Lan);
+
+// The admin API, /api/admin: sign-in, sign-out and the guard every later admin endpoint is mapped under.
+app.MapAdmin();
 
 app.Run();
 return 0;

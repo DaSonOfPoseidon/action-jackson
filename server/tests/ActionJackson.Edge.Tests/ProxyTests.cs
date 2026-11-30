@@ -92,6 +92,26 @@ public class ProxyTests
         Assert.Equal("203.0.113.9", api.Last.Header("X-Client-IP"));
     }
 
+    // The browser's TLS ends at Cloudflare, so the hop to the API is http. The API needs to know the browser spoke
+    // https (a Secure antiforgery cookie is refused on an http request). The tunnel listener (cloudflared's, published
+    // to localhost only) says so; the LAN listener is plain http and says so; a client's own header never counts.
+    [Theory]
+    [InlineData(EdgeHost.TunnelPort, "https")]
+    [InlineData(EdgeHost.LanPort, "http")]
+    public async Task The_listener_decides_the_client_proto_sent_to_the_api(int localPort, string expected)
+    {
+        var (host, api) = await StartAsync();
+        await using var _ = host;
+        await using var __ = api;
+        var request = host.Request(HttpMethod.Get, "/api/lan/x", Lan, remote: "172.18.0.1", localPort: localPort);
+        request.Headers.TryAddWithoutValidation("X-Client-Proto", ["https", "https"]);
+
+        await host.Client.SendAsync(request);
+
+        Assert.Equal(expected, api.Last.Header("X-Client-Proto"));
+        Assert.Single(api.Last.Headers["X-Client-Proto"]);
+    }
+
     [Fact]
     public async Task On_the_tunnel_port_one_valid_cf_connecting_ip_is_the_client()
     {

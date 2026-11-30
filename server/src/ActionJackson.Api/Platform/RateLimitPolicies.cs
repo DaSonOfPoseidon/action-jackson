@@ -6,8 +6,8 @@ namespace ActionJackson.Api.Platform;
 
 // The named rate-limit policies, at the numbers the Express API used (fixed windows, one bucket per client
 // IP). Each endpoint attaches its policy with RequireRateLimiting(name). There is no global limiter and
-// nothing on /healthz. The limiters live in memory: there is one API instance. The login and
-// refresh limits belong with identity and are added there.
+// nothing on /healthz. The limiters live in memory: there is one API instance. The failed-login limit is not
+// one of these: it counts failures only, which a fixed-window limiter cannot, so it is Admin/LoginThrottle.
 public static class RateLimitPolicies
 {
     public const string ConsultationCreate = "consultation-create";
@@ -68,15 +68,22 @@ public static class RateLimitPolicies
         });
 
     // 429 as a problem document with the legacy sentence, and Retry-After in whole seconds, rounded up.
-    private static async ValueTask RejectAsync(OnRejectedContext rejected, CancellationToken cancellationToken)
+    private static ValueTask RejectAsync(OnRejectedContext rejected, CancellationToken cancellationToken)
     {
         var http = rejected.HttpContext;
         var name = http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
         var detail = All.FirstOrDefault(policy => policy.Name == name)?.Detail ?? UnknownPolicyDetail;
+        TimeSpan? wait = rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter) ? retryAfter : null;
+        return WriteTooManyRequestsAsync(http, detail, wait);
+    }
 
-        if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+    // The one way a request is refused as too frequent, for the limiters above and for the failed-login throttle:
+    // a 429 problem document with this detail, and Retry-After when the wait is known.
+    internal static async ValueTask WriteTooManyRequestsAsync(HttpContext http, string detail, TimeSpan? retryAfter)
+    {
+        if (retryAfter is { } wait)
         {
-            var seconds = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+            var seconds = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds));
             http.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 

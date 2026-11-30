@@ -13,6 +13,10 @@ public sealed class EdgeOptions
     public const string KeyHeader = "X-Edge-Key";
     public const string ClientIpHeader = "X-Client-IP";
 
+    // The scheme the browser used. The edge sends it because the hop to the API is plain http (the tunnel and the
+    // edge end TLS); only the value "https" on a request with a valid key counts (see EdgeTrustMiddleware).
+    public const string ProtoHeader = "X-Client-Proto";
+
     // Edge:Key (env Edge__Key). Blank trusts no forwarded header. There is deliberately no default.
     public string? Key { get; set; }
 
@@ -28,9 +32,9 @@ public sealed class EdgeOptions
     }
 }
 
-// Decides the client IP. X-Client-IP counts only on a request with exactly one valid X-Edge-Key. Both
-// headers are removed from every request afterwards, so no later code can read the raw values. This
-// replaces UseForwardedHeaders on purpose, which would trust X-Forwarded-For from anyone.
+// Decides the client IP and scheme. X-Client-IP and X-Client-Proto count only on a request with exactly one valid
+// X-Edge-Key. All three headers are removed from every request afterwards, so no later code can read the raw values.
+// This replaces UseForwardedHeaders on purpose, which would trust X-Forwarded-For from anyone.
 public sealed class EdgeTrustMiddleware(
     RequestDelegate next,
     IOptions<EdgeOptions> options,
@@ -46,8 +50,10 @@ public sealed class EdgeTrustMiddleware(
         var headers = context.Request.Headers;
         var key = headers[EdgeOptions.KeyHeader];
         var forwarded = headers[EdgeOptions.ClientIpHeader];
+        var proto = headers[EdgeOptions.ProtoHeader];
         headers.Remove(EdgeOptions.KeyHeader);
         headers.Remove(EdgeOptions.ClientIpHeader);
+        headers.Remove(EdgeOptions.ProtoHeader);
 
         var trusted = IsValidKey(key);
         if (!trusted && keyHash is not null && key.Count > 0)
@@ -66,6 +72,14 @@ public sealed class EdgeTrustMiddleware(
             else
             {
                 logger.LogWarning("A request with a valid edge key had a missing or invalid {Header}; using the connection address.", EdgeOptions.ClientIpHeader);
+            }
+
+            // The browser's https, told by the edge: the hop to here is plain http, and the framework refuses to
+            // issue a Secure antiforgery cookie on an http request. Only exactly one "https" counts, and only with
+            // a valid key; anything else leaves the real scheme. Secure is never turned off to get around this.
+            if (proto.Count == 1 && string.Equals(proto[0], Uri.UriSchemeHttps, StringComparison.Ordinal))
+            {
+                context.Request.Scheme = Uri.UriSchemeHttps;
             }
         }
 

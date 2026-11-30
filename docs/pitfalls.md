@@ -61,3 +61,7 @@ Two requests with one idempotency key but different emails take different email 
 ## A cache validator or key folded from several parts into one number
 
 An ETag, cache key or lookup key is built by combining fields with xor or addition (`mtime ^ length`). Different inputs then give the same value: a 1000-byte file at 1700000000 and a 980-byte file at 1700000060 both give the same tag, so a changed file answers a conditional request with a 304 and the browser keeps the old copy. Check that every validator or key keeps its parts separate (`<mtime ticks>-<length>`, a tuple, a delimited string) and that a test feeds it a pair that collides under the naive combination. Bit: `server/src/ActionJackson.Edge/Sites/SiteFiles.cs` (PR #25, found by Codex).
+
+## A test host that is on https when the deployed hop is plain http
+
+TLS ends at Cloudflare and at the edge, so the API sees plain http, and a framework check on `Request.IsHttps` (the antiforgery service refuses to issue a Secure cookie on an http request) fails there although it passes in a test host whose base address is `https://`. Check that an integration test of anything that depends on the scheme (Secure cookies, antiforgery, redirects, absolute URLs) reaches the real host the way the deployed hop does, over http with the edge's headers, and that a scheme told by a header is trusted only on a request with a valid `X-Edge-Key`, with exactly the one value the edge sends. Bit: `server/src/ActionJackson.Api/Admin/AdminAuthExtensions.cs` (PR #45, found by Codex).

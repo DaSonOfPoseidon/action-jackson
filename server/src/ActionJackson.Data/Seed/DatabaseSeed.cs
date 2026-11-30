@@ -1,12 +1,13 @@
 using System.Text.Json;
 using ActionJackson.Core;
 using ActionJackson.Data.Entities;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace ActionJackson.Data.Seed;
 
-// Fills a fresh database with what the business needs to start: the lan catalog, the lan opening hours and
-// the labor rate.
+// Fills a fresh database with what the business needs to start: the lan catalog, the lan opening hours, the
+// labor rate and the two admin roles.
 // It only ever inserts. A row that exists is left alone, so an admin's edits survive every restart.
 public static class DatabaseSeed
 {
@@ -25,6 +26,7 @@ public static class DatabaseSeed
         await SeedCatalogAsync(lan, catalog, cancellationToken);
         await SeedAvailabilityAsync(lan, cancellationToken);
         await SeedSettingsAsync(core, catalog, cancellationToken);
+        await SeedRolesAsync(core, cancellationToken);
     }
 
     // The lan opening hours, only into an empty table: every day from 08:00 to 18:00, a start every hour,
@@ -124,6 +126,28 @@ public static class DatabaseSeed
         foreach (var site in BusinessSites.All.Where(site => !have.Contains(site)))
         {
             core.Settings.Add(new Setting { Site = site, Data = data });
+        }
+
+        await core.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    // The admin roles, each inserted only if no role has its normalized name. Identity normalizes with
+    // ToUpperInvariant, so a role made here and one made by RoleManager are the same row.
+    private static async Task SeedRolesAsync(CoreDbContext core, CancellationToken cancellationToken)
+    {
+        await using var transaction = await core.Database.BeginTransactionAsync(cancellationToken);
+        await core.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({AdvisoryLockKey})", cancellationToken);
+
+        var have = await core.Roles.Select(role => role.NormalizedName).ToListAsync(cancellationToken);
+        foreach (var name in AdminRoles.All.Where(name => !have.Contains(name.ToUpperInvariant())))
+        {
+            core.Roles.Add(new IdentityRole<Guid>
+            {
+                Id = Guid.CreateVersion7(),
+                Name = name,
+                NormalizedName = name.ToUpperInvariant(),
+            });
         }
 
         await core.SaveChangesAsync(cancellationToken);
