@@ -20,6 +20,16 @@ export const routes: Routes = [
     canActivate: [signedInGuard],
     children: [
       { path: '', component: Home, title: `Home · ${SUFFIX}` },
+      {
+        path: 'consultations',
+        loadComponent: () => import('./consultations/consultation-list').then((m) => m.ConsultationList),
+        title: `Consultations · ${SUFFIX}`,
+      },
+      {
+        path: 'consultations/:site/:requestNumber',
+        loadComponent: () => import('./consultations/consultation-detail').then((m) => m.ConsultationDetailPage),
+        title: `Consultation request · ${SUFFIX}`,
+      },
       { path: '**', component: NotFound, title: `Page not found · ${SUFFIX}` },
     ],
   },

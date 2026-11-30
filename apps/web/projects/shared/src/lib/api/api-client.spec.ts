@@ -57,6 +57,17 @@ describe('ApiClient', () => {
     expect(await result).toEqual({ id: 7 });
   });
 
+  it('sends a patch body as json', async () => {
+    const { api, http } = setup();
+    const result = firstValueFrom(api.patch<{ status: string }>('consultations/12345678', { status: 'Contacted' }));
+    const req = http.expectOne('/api/lan/consultations/12345678');
+    expect(req.request.method).toBe('PATCH');
+    expect(req.request.body).toEqual({ status: 'Contacted' });
+    expect(req.request.headers.get('Content-Type')).toBe('application/json');
+    req.flush({ status: 'Contacted' });
+    expect(await result).toEqual({ status: 'Contacted' });
+  });
+
   it('always sends Content-Type: application/json with a body', async () => {
     const { api, http } = setup();
     const result = firstValueFrom(api.post('consultations', { name: 'A' }));
