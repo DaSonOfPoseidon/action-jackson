@@ -9,77 +9,66 @@ import { ServiceVisual } from '../ui/service-visual';
 
 // One template for the four service pages (networking, smart home, cameras, wiring), driven by a typed constant each
 // (data/services.ts), in the original's order: hero, the problem, the process, what is included, the specifications,
-// the FAQ, the price and the call to action. The accent colour comes from the service. Which service it shows comes
+// the FAQ, the price and the call to action, in the green-only Signal Path look of the home page. Which service it shows comes
 // from the route's data (serviceId), so every page is its own prerendered route.
 @Component({
   selector: 'aj-service-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CtaBand, RouterLink, ServiceVisual],
   template: `
-    <section class="service-hero">
-      <div class="service-hero-inner">
-        <div>
-          <span class="badge rise">{{ service.badge }}</span>
-          <h1 class="rise d1">
-            @for (part of titleParts; track $index) {
-              @if (part === '.') {
-                <span class="dot">.</span>
-              } @else {
-                <span>{{ part }}</span>
-              }
-            }
-          </h1>
-          <p class="lead rise d2">{{ service.heroSubtitle }}</p>
-          <div class="actions rise d3">
+    <section class="hero hero-service">
+      <div class="wrap hero-split">
+        <div class="hero-copy">
+          <span class="badge">{{ service.badge }}</span>
+          <h1>{{ service.heroTitle }}</h1>
+          <p class="hero-sub">{{ service.heroSubtitle }}</p>
+          <div class="hero-cta">
             <a class="btn btn-primary btn-lg" routerLink="/get-started">Get Started</a>
-            <a class="btn btn-outline btn-lg gradient-border" routerLink="/" fragment="packages">View Packages</a>
+            <a class="btn btn-outline btn-lg" routerLink="/" fragment="packages">View Packages</a>
           </div>
         </div>
-        <div class="visual rise d2">
+        <div class="hero-visual">
           <aj-service-visual [service]="service.id" />
         </div>
       </div>
     </section>
 
-    <section class="section">
+    <section class="band">
       <div class="wrap">
-        <p class="eyebrow ac">The Problem</p>
-        <h2 class="section-title">{{ service.painHeading }}</h2>
-        <p class="lede">{{ service.painSubheading }}</p>
-        <ol class="problem-list" role="list">
+        <h2 class="band-title sm">{{ service.painHeading }}</h2>
+        <p class="band-lede">{{ service.painSubheading }}</p>
+        <ul class="problems" role="list">
           @for (item of service.painPoints; track item.title) {
-            <li class="problem-row">
-              <div class="problem-num"></div>
-              <div class="problem-body">
-                <h3>{{ item.title }}</h3>
-                <p>{{ item.description }}</p>
-              </div>
-            </li>
-          }
-        </ol>
-      </div>
-    </section>
-
-    <section class="section alt">
-      <div class="wrap">
-        <p class="eyebrow ac">Our Process</p>
-        <h2 class="section-title">From consultation to handoff.</h2>
-        <ol class="process-steps" role="list">
-          @for (step of steps; track step.title) {
             <li>
-              <h3>{{ step.title }}</h3>
-              <p>{{ step.description }}</p>
+              <h3>{{ item.title }}</h3>
+              <p>{{ item.description }}</p>
             </li>
           }
-        </ol>
+        </ul>
       </div>
     </section>
 
-    <section class="section">
+    <section class="band alt">
       <div class="wrap">
-        <p class="eyebrow ac">Included</p>
-        <h2 class="section-title">What's included.</h2>
-        <ul class="feature-grid" role="list">
+        <h2 class="band-title sm">From consultation to handoff.</h2>
+        <div class="path steps-path">
+          <span class="pulse" aria-hidden="true"></span>
+          <ol class="path-steps process-steps">
+            @for (step of steps; track step.title) {
+              <li class="node">
+                <h3>{{ step.title }}</h3>
+                <p>{{ step.description }}</p>
+              </li>
+            }
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="wrap">
+        <h2 class="band-title sm">What's included.</h2>
+        <ul class="included" role="list">
           @for (feature of service.features; track feature.title) {
             <li>
               <details class="feature">
@@ -88,12 +77,12 @@ import { ServiceVisual } from '../ui/service-visual';
                     <span class="feature-head">
                       <h3>{{ feature.title }}</h3>
                       @if (feature.badge) {
-                        <span class="badge small">{{ feature.badge }}</span>
+                        <span class="tag">{{ feature.badge }}</span>
                       }
                     </span>
                     <span class="feature-sum">{{ feature.summary }}</span>
                   </span>
-                  <span class="plus" aria-hidden="true">+</span>
+                  <span class="plus" aria-hidden="true"></span>
                 </summary>
                 <p class="feature-detail">{{ feature.detail }}</p>
               </details>
@@ -103,83 +92,76 @@ import { ServiceVisual } from '../ui/service-visual';
       </div>
     </section>
 
-    <section class="section alt">
+    <section class="band alt">
       <div class="wrap">
-        <p class="eyebrow ac">{{ service.specs.label }}</p>
-        <h2 class="section-title">Technical specifications.</h2>
-        <div class="spec-wrap">
-          @switch (service.specs.kind) {
-            @case ('tiers') {
-              <div class="spec-grid tiers">
-                @for (tier of tiers; track tier.tier) {
-                  <article class="spec-card tier">
-                    <h3>{{ tier.tier }}</h3>
-                    <p class="tagline">{{ tier.tagline }}</p>
-                    <dl class="spec-rows">
-                      @for (row of tier.specs; track row.label) {
-                        <div>
-                          <dt>{{ row.label }}</dt>
-                          <dd>{{ row.value }}</dd>
-                        </div>
-                      }
-                    </dl>
-                  </article>
-                }
-              </div>
-            }
-            @case ('cards') {
-              <ul class="spec-grid cards" role="list">
-                @for (card of cards; track card.title) {
-                  <li class="spec-card">
-                    <div class="spec-head">
+        <h2 class="band-title sm">Technical specifications.</h2>
+        <p class="band-lede">{{ service.specs.label }}</p>
+        @switch (service.specs.kind) {
+          @case ('tiers') {
+            <div class="spec-tiers">
+              @for (tier of tiers; track tier.tier) {
+                <article class="spec-tier">
+                  <h3>{{ tier.tier }}</h3>
+                  <p class="tagline">{{ tier.tagline }}</p>
+                  <dl class="spec-rows">
+                    @for (row of tier.specs; track row.label) {
                       <div>
-                        <h3>{{ card.title }}</h3>
-                        <p class="spec-value">{{ card.value }}</p>
+                        <dt>{{ row.label }}</dt>
+                        <dd>{{ row.value }}</dd>
                       </div>
-                    </div>
-                    <p class="spec-detail">{{ card.detail }}</p>
-                  </li>
-                }
-              </ul>
-            }
-            @case ('table') {
-              <div class="table-scroll" role="region" [attr.aria-label]="service.specs.label" tabindex="0">
-                <table>
-                  <thead>
+                    }
+                  </dl>
+                </article>
+              }
+            </div>
+          }
+          @case ('cards') {
+            <ul class="spec-cards" role="list">
+              @for (card of cards; track card.title) {
+                <li>
+                  <h3>{{ card.title }}</h3>
+                  <p class="spec-value">{{ card.value }}</p>
+                  <p class="spec-detail">{{ card.detail }}</p>
+                </li>
+              }
+            </ul>
+          }
+          @case ('table') {
+            <div class="table-scroll" role="region" [attr.aria-label]="service.specs.label" tabindex="0">
+              <table>
+                <thead>
+                  <tr>
+                    @for (column of columns; track column) {
+                      <th scope="col">{{ column }}</th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of rows; track row[0]) {
                     <tr>
-                      @for (column of columns; track column) {
-                        <th scope="col">{{ column }}</th>
+                      <th scope="row">{{ row[0] }}</th>
+                      @for (cell of row.slice(1); track $index) {
+                        <td [class.figure-col]="$index + 1 === figureColumn">{{ cell }}</td>
                       }
                     </tr>
-                  </thead>
-                  <tbody>
-                    @for (row of rows; track row[0]) {
-                      <tr>
-                        <th scope="row">{{ row[0] }}</th>
-                        @for (cell of row.slice(1); track $index) {
-                          <td [class.figure-col]="$index + 1 === figureColumn">{{ cell }}</td>
-                        }
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            }
+                  }
+                </tbody>
+              </table>
+            </div>
           }
-        </div>
+        }
       </div>
     </section>
 
-    <section class="section">
-      <div class="wrap w-3xl">
-        <p class="eyebrow ac">FAQ</p>
-        <h2 class="section-title">Common questions.</h2>
+    <section class="band">
+      <div class="wrap">
+        <h2 class="band-title sm">Common questions.</h2>
         <div class="faq-list">
           @for (faq of service.faqs; track faq.question) {
             <details class="faq-item" name="faq">
               <summary>
                 <span class="q">{{ faq.question }}</span>
-                <span class="plus" aria-hidden="true">+</span>
+                <span class="plus" aria-hidden="true"></span>
               </summary>
               <p>{{ faq.answer }}</p>
             </details>
@@ -188,27 +170,29 @@ import { ServiceVisual } from '../ui/service-visual';
       </div>
     </section>
 
-    <section class="section">
-      <div class="wrap w-xl">
-        <div class="pricing">
-          <p class="pricing-label">{{ service.pricing.label }}</p>
-          <p class="pricing-price">
-            <span class="amount">{{ service.pricing.price }}</span>
-            @if (service.pricing.unit) {
-              <span class="unit"> {{ service.pricing.unit }}</span>
-            }
-          </p>
-          <p class="pricing-desc">{{ service.pricing.description }}</p>
-          <ul class="inclusions" role="list">
+    <section class="band alt">
+      <div class="wrap">
+        <article class="rate rate-price">
+          <div class="rate-head">
+            <p class="pricing-label">{{ service.pricing.label }}</p>
+            <p class="price">
+              {{ service.pricing.price }}
+              @if (service.pricing.unit) {
+                <span class="unit"> {{ service.pricing.unit }}</span>
+              }
+            </p>
+            <p class="ideal">{{ service.pricing.description }}</p>
+          </div>
+          <ul class="includes" role="list">
             @for (item of service.pricing.inclusions; track item) {
-              <li><span>{{ item }}</span></li>
+              <li>{{ item }}</li>
             }
           </ul>
+          <a class="btn btn-primary btn-lg" routerLink="/get-started">Get Started</a>
           @if (service.pricing.note) {
             <p class="pricing-note">{{ service.pricing.note }}</p>
           }
-          <a class="btn btn-primary btn-lg" routerLink="/get-started">Get Started</a>
-        </div>
+        </article>
       </div>
     </section>
 
@@ -218,9 +202,6 @@ import { ServiceVisual } from '../ui/service-visual';
 export class ServicePage {
   readonly service: Service = serviceFor(inject(ActivatedRoute).snapshot.data['serviceId']);
   protected readonly steps = PROCESS_STEPS;
-
-  // The heading, split at its periods: the period is set in the accent colour, as in the original.
-  protected readonly titleParts = this.service.heroTitle.split(/(\.)/).filter((part) => part !== '');
 
   // The specifications, narrowed per kind for the template.
   protected readonly tiers = this.service.specs.kind === 'tiers' ? this.service.specs.tiers : [];

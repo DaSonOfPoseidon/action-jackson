@@ -1,16 +1,17 @@
 import { type Routes } from '@angular/router';
-import { NotFound, ROUTE_DESCRIPTION, ROUTE_NOT_FOUND } from '@aj/shared';
+import { ROUTE_DESCRIPTION, ROUTE_NOT_FOUND } from '@aj/shared';
 import { ABOUT_META } from './data/about';
 import { HOME_META } from './data/home';
 import { SERVICE_LINKS } from './data/service-links';
 import { About } from './pages/about';
 import { Home } from './pages/home';
+import { NotFoundPage } from './pages/not-found';
 
 // The business pages, at the same paths as the original site (the edge redirects the apex host's /services/* and
 // /get-started here with the path kept). "404" is a real route only so the build can prerender the not-found page
 // (scripts/seo.mjs moves it to 404.html, which the edge serves with a 404); "**" shows it for any other path. Every
 // route is prerendered (app.routes.server.ts), so they are all in the sitemap.
-const notFound = { component: NotFound, title: 'Page not found', data: { [ROUTE_NOT_FOUND]: true } };
+const notFound = { component: NotFoundPage, title: 'Page not found', data: { [ROUTE_NOT_FOUND]: true } };
 
 export const routes: Routes = [
   { path: '', component: Home, title: 'Home', data: { [ROUTE_DESCRIPTION]: HOME_META.description } },
