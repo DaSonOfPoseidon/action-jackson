@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using ActionJackson.Api.Business;
+using ActionJackson.Api.Platform;
 using ActionJackson.Core;
 using ActionJackson.Data.Entities;
 using Microsoft.AspNetCore.Antiforgery;
@@ -13,10 +14,13 @@ namespace ActionJackson.Api.Admin;
 internal sealed class AdminSignIn(
     UserManager<AppUser> users,
     SignInManager<AppUser> signIn,
-    IAntiforgery antiforgery)
+    IAntiforgery antiforgery,
+    LoginThrottle throttle,
+    AccountGate accounts)
 {
     internal const int MaxEmailLength = 256;
     internal const string WrongCredentials = "Email or password is incorrect.";
+    internal const string TooManyFailures = "Too many failed sign-in attempts from this IP, please try again in 15 minutes.";
 
     // A password hash to check a password against when there is no account, or the account is locked, so those
     // answers take as long as a wrong password for a real one. Made once, with the default hasher.
@@ -37,6 +41,21 @@ internal sealed class AdminSignIn(
 
     public async Task<IResult> LoginAsync(HttpContext http, CancellationToken cancellationToken)
     {
+        // Before anything is read or checked: an address over the limit costs the server nothing more.
+        var attempt = throttle.TryBegin(ClientIp.PartitionKey(http.GetClientIp()), out var retryAfter);
+        if (attempt is null)
+        {
+            return new TooManyFailuresResult(retryAfter);
+        }
+
+        using (attempt)
+        {
+            return await TryLoginAsync(http, attempt, cancellationToken);
+        }
+    }
+
+    private async Task<IResult> TryLoginAsync(HttpContext http, LoginThrottle.Attempt attempt, CancellationToken cancellationToken)
+    {
         var (input, failure) = await JsonBody.ReadAsync<LoginRequest>(http.Request, cancellationToken);
         if (failure is not null)
         {
@@ -52,11 +71,14 @@ internal sealed class AdminSignIn(
         var email = input!.Email!.Trim();
         var password = input.Password!;
 
+        // One check at a time per account, so the lockout counts every wrong guess.
+        using var turn = await accounts.EnterAsync(email, cancellationToken);
+
         var user = await users.FindByEmailAsync(email);
         if (user is null)
         {
             Burn(password);
-            return Wrong();
+            return Wrong(attempt);
         }
 
         var result = await signIn.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
@@ -68,14 +90,14 @@ internal sealed class AdminSignIn(
                 Burn(password);
             }
 
-            return Wrong();
+            return Wrong(attempt);
         }
 
         // The right password for an account with no admin role is no sign-in.
         var roles = await users.GetRolesAsync(user);
         if (!roles.Any(role => AdminRoles.All.Contains(role)))
         {
-            return Wrong();
+            return Wrong(attempt);
         }
 
         await signIn.SignInAsync(user, isPersistent: false);
@@ -155,6 +177,16 @@ internal sealed class AdminSignIn(
     private void Burn(string password) =>
         users.PasswordHasher.VerifyHashedPassword(Decoy.Value.User, Decoy.Value.Hash, password);
 
-    private static IResult Wrong() =>
-        Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Unauthorized", detail: WrongCredentials);
+    // The one answer to every failure, and one more against the address's count.
+    private static IResult Wrong(LoginThrottle.Attempt attempt)
+    {
+        attempt.Fail();
+        return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Unauthorized", detail: WrongCredentials);
+    }
+
+    private sealed class TooManyFailuresResult(TimeSpan retryAfter) : IResult
+    {
+        public Task ExecuteAsync(HttpContext httpContext) =>
+            RateLimitPolicies.WriteTooManyRequestsAsync(httpContext, TooManyFailures, retryAfter).AsTask();
+    }
 }

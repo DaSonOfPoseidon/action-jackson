@@ -81,4 +81,32 @@ public class AdminLockoutTests(TestDatabase database) : IClassFixture<TestDataba
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal(0, (await host.FindUserAsync(user.Email!)).AccessFailedCount);
     }
+
+    [DbFact]
+    public async Task Wrong_guesses_sent_in_parallel_all_count_and_the_account_locks_at_five()
+    {
+        var user = await host.CreateUserAsync();
+        var sessions = Enumerable.Range(0, 12).Select(_ => host.NewSession()).ToList();
+        foreach (var session in sessions)
+        {
+            using var token = await session.FetchToken();
+        }
+
+        // Twelve guesses at once, each from an address of its own.
+        var statuses = await Task.WhenAll(sessions.Select(async (session, i) =>
+        {
+            using var response = await session.Login(user.Email!, "wrong in parallel " + i);
+            return response.StatusCode;
+        }));
+
+        Assert.All(statuses, status => Assert.Equal(HttpStatusCode.Unauthorized, status));
+        var locked = await host.FindUserAsync(user.Email!);
+        Assert.NotNull(locked.LockoutEnd);
+        Assert.True(locked.LockoutEnd > DateTimeOffset.UtcNow);
+
+        // Counted one by one, the fifth guess set the lockout (and Identity zeroes the count then), so the
+        // right password is refused now. Counted in parallel without the turn-taking, the count would stay near 1.
+        using var refused = await host.NewSession().SignIn(user.Email!);
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+    }
 }

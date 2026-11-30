@@ -54,6 +54,8 @@ public static class AdminAuthExtensions
             options.Cookie.Path = "/";
         });
 
+        services.AddSingleton<LoginThrottle>();
+        services.AddSingleton<AccountGate>();
         services.AddScoped<AdminSignIn>();
 
         // The framework reads the key ring when the host starts, which would tie startup to the database: a
