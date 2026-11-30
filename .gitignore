@@ -52,3 +52,6 @@ apps/web/out-tsc/
 apps/web/test-results/
 apps/web/playwright-report/
 build/e2e/
+
+# A curl cookie jar left in the repo root
+cookies.txt
