@@ -3,7 +3,6 @@
 // service pages load, so the other pages do not carry it.)
 
 export type ServiceId = 'networking' | 'smart-home' | 'cameras' | 'wiring';
-export type Accent = 'green' | 'purple' | 'orange' | 'cyan';
 
 export interface ServiceLink {
   readonly id: ServiceId;

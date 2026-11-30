@@ -346,7 +346,7 @@ interface FieldInfo {
         <div class="cf-sent">
           <h2 #sentHeading tabindex="-1">Appointment booked</h2>
           @if (appointment.reference) {
-            <p>Your reference is <strong class="mono">{{ appointment.reference }}</strong>.</p>
+            <p>Your reference is <strong class="cf-ref">{{ appointment.reference }}</strong>.</p>
           } @else {
             <p>Your appointment was booked.</p>
           }
@@ -362,7 +362,7 @@ interface FieldInfo {
             </dl>
           }
           <p>We'll contact you before the appointment to confirm.</p>
-          <a class="btn btn-outline btn-lg gradient-border" routerLink="/">Back to Home</a>
+          <a class="btn btn-outline btn-lg" routerLink="/">Back to Home</a>
         </div>
       }
     </aj-form-status>

@@ -199,8 +199,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   a pinned Node 24 container, in `apps/web`, e.g. `scripts/node.sh npm ci --ignore-scripts`, `scripts/node.sh npm test`.
 - Every version is pinned exactly (`.npmrc` has `save-exact=true`); install with `npm ci --ignore-scripts`, then
   `npm audit signatures`. Runtime dependencies are Angular (`@angular/forms` included: the lan form uses Signal Forms, a stable API in 22.3, so its own `@standard-schema/spec` and `zod` come with it), rxjs and tslib only. No zone.js, no external fonts, icon kits or CDNs (a site may self-host its own fonts: Syne and Figtree are main's, Unbounded
-  and Outfit are lan's, and IBM Plex Mono is lan only; they live in `apps/web/projects/shared/src/fonts/` as woff2 with their
-  OFL licences, wired in by `shared/src/styles/fonts.css`, `fonts-lan.css` and `fonts-mono.css`, and served from the site's own origin).
+  and Outfit are lan's; they live in `apps/web/projects/shared/src/fonts/` as woff2 with their OFL licences, wired in by
+  `shared/src/styles/fonts.css` and `fonts-lan.css`, and served from the site's own origin; lan sets no monospace type at all).
 - npm scripts: `npm test` (Vitest for `shared` and for `lan`, then `node --test` for the build scripts), `npm run build` (every app, then
   `scripts/csp.mjs`, then `scripts/seo.mjs`), `npm run test:dist` (checks the build output). The output is
   `apps/web/dist/<key>/browser`, which `scripts/stage-sites.sh` stages for the edge (the Pi deploy and the e2e run use it).
@@ -226,8 +226,11 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
 - The lan app is the ported business site (`/`, `/about`, `/services/{networking,smart-home,cameras,wiring}`, and the
   consultation request form at `/get-started`, the quote builder at `/quote` and the booking page at `/book`). Its look is "Signal Path", green only: Unbounded headlines and Outfit text over deep-green glows, a
   pill-button header with a Services dropdown (a menu button below 62rem), a slim footer, and on the home page the network-path diagram
-  under the hero; no purple, orange or cyan in the frame or the home page. The about, service and form pages have the new frame and fonts
-  but keep their older section styling until unit 12r-2 of #1 redesigns them. The frame (`lan-frame.ts`: header bar, footer) is built from the shared skip
+  under the hero. Every page is in that one design (the about, service and form pages reuse the home page's rows, path, cards and
+  rate card, and a short hero on the forms and the not-found page), with no purple, orange or cyan, no monospace type and no
+  eyebrow labels anywhere on lan. The one colour that is not green is the error red (`error` in `tokens-lan.ts`, #fca5a5, AAA on
+  the page and both surfaces): an invalid field has a 2px red edge, and its message is bold red with a red bar and the
+  words "Error:" for a screen reader, so the red is never the only sign. The frame (`lan-frame.ts`: header bar, footer) is built from the shared skip
   link and offline banner; the look is `projects/lan/src/styles.css`, with colours from the tokens (every pair in
   `tokens-lan.ts` is AAA). Menus and FAQs are `<details>`, so they work without script. Page copy is typed constants under
   `projects/lan/src/app/data/` (prices are copy, never computed). Structured data (JSON-LD) is written into `<head>` by

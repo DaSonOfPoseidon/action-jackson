@@ -577,7 +577,7 @@ test.describe.serial('the quote builder against the real API @up', () => {
     const sent = page.locator('.cf-sent');
     await expect(sent.getByRole('heading', { level: 2 })).toHaveText('Appointment booked');
     await expect(sent.getByRole('heading', { level: 2 })).toBeFocused();
-    await expect(sent.locator('strong.mono')).toHaveText(quoteNumber);
+    await expect(sent.locator('strong.cf-ref')).toHaveText(quoteNumber);
     await expect(sent).toContainText('Site Survey');
     // The start and the end the API sent, in Central Time: the day and time that were picked, and the 2 hours of a survey.
     await expect(sent.locator('dd').first()).toHaveText(`${longDate(slot.date)}, ${clock(slot.time)} Central Time`);

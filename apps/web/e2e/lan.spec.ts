@@ -87,6 +87,8 @@ test.describe('lan pages', () => {
         expect(names.some((name) => name.includes('unbounded')), 'Unbounded is requested').toBe(true);
         expect(names.some((name) => name.includes('outfit')), 'Outfit is requested').toBe(true);
         expect(names.filter((name) => name.includes('syne') || name.includes('figtree'))).toEqual([]);
+        // lan sets no monospace type: IBM Plex Mono is not requested.
+        expect(names.filter((name) => name.includes('plex') || name.includes('mono'))).toEqual([]);
         const loaded = await page.evaluate(() => ({
           unbounded: document.fonts.check('800 1em Unbounded'),
           outfit: document.fonts.check('400 1em Outfit'),
@@ -96,6 +98,7 @@ test.describe('lan pages', () => {
         expect(loaded.faces).toEqual(expect.arrayContaining(['Unbounded', 'Outfit']));
         expect(loaded.faces).not.toEqual(expect.arrayContaining(['Syne']));
         expect(loaded.faces).not.toEqual(expect.arrayContaining(['Figtree']));
+        expect(loaded.faces).not.toEqual(expect.arrayContaining(['IBM Plex Mono']));
       });
 
       test('has no horizontal scroll at 320px wide', async ({ page }) => {

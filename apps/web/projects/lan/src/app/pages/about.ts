@@ -2,14 +2,13 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { DIFFERENTIATORS, EXPERTISE } from '../data/about';
 import { CtaBand } from '../ui/cta-band';
 import { Hero } from '../ui/hero';
-import { Icon } from '../ui/icon';
 
-// The about page, ported from frontend/app/(business)/about/page.tsx: hero, the four areas of expertise, what sets the
-// work apart (a numbered list), where the business is, and the call to action.
+// The about page, ported from frontend/app/(business)/about/page.tsx: hero, the four areas of expertise (the home page's
+// "why" cards), what sets the work apart (ruled, numbered rows), where the business is, and the call to action.
 @Component({
   selector: 'aj-about',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CtaBand, Hero, Icon],
+  imports: [CtaBand, Hero],
   template: `
     <aj-hero
       title="Home Network Performance Specialist."
@@ -17,48 +16,37 @@ import { Icon } from '../ui/icon';
       [primary]="{ label: 'Schedule Consultation', path: '/get-started' }"
     />
 
-    <section class="section">
+    <section class="band">
       <div class="wrap">
-        <p class="eyebrow">Expertise</p>
-        <h2 class="section-title">Core Expertise</h2>
-        <p class="lede">Focused skill set, applied consistently across every project.</p>
-        <ul class="expertise-grid" role="list">
+        <h2 class="band-title">Core Expertise</h2>
+        <p class="band-lede">Focused skill set, applied consistently across every project.</p>
+        <ul class="reasons" role="list">
           @for (item of expertise; track item.title) {
-            <li class="card card-hover gradient-border expertise">
-              <div class="card-bar" aria-hidden="true"></div>
-              <span class="icon-box lg green"><aj-icon [name]="item.icon" /></span>
-              <div>
-                <h3 class="card-title lg">{{ item.title }}</h3>
-                <p class="card-text relaxed">{{ item.description }}</p>
-              </div>
+            <li>
+              <h3>{{ item.title }}</h3>
+              <p>{{ item.description }}</p>
             </li>
           }
         </ul>
       </div>
     </section>
 
-    <section class="section alt">
-      <div class="wrap w-4xl">
-        <p class="eyebrow">What Sets Us Apart</p>
-        <h2 class="section-title">The Action Jackson Difference</h2>
-        <p class="lede">
+    <section class="band alt">
+      <div class="wrap">
+        <h2 class="band-title">The Action Jackson Difference</h2>
+        <p class="band-lede">
           This isn't just cable drops and router reboots. Every install is an engineered solution — designed for the home it lives in,
           documented for the people who use it.
         </p>
         <ol class="numbered" role="list">
           @for (item of differentiators; track item.title) {
             <li>
-              <div>
-                <h3 class="green">{{ item.title }}</h3>
-                <p>{{ item.description }}</p>
-              </div>
+              <h3>{{ item.title }}</h3>
+              <p>{{ item.description }}</p>
             </li>
           }
         </ol>
-        <p class="place">
-          <aj-icon name="pin" />
-          <span>Based in <strong>Columbia, MO</strong> &middot; Serving mid-Missouri</span>
-        </p>
+        <p class="place">Based in <strong>Columbia, MO</strong> &middot; Serving mid-Missouri</p>
       </div>
     </section>
 

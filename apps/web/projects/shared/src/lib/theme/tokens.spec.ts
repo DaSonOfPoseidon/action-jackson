@@ -42,13 +42,28 @@ describe('theme tokens', () => {
     });
   }
 
-  it("gives lan a white focus ring that is AAA (7:1) on its page and on its surfaces, with no purple, orange or cyan in it", () => {
+  it('gives lan a white focus ring that is AAA (7:1) on its page and on its surfaces', () => {
     const lan = ALL_SITE_TOKENS.find((t) => t.key === 'lan')!;
     expect(lan.colors.focus).toBe('#f0f0f5');
     for (const background of ['bg', 'surface', 'surfaceRaised'] as const) {
       expect(contrastRatio(lan.colors.focus, lan.colors[background]), background).toBeGreaterThanOrEqual(7);
     }
-    expect([lan.colors.accentPurple, lan.colors.accentOrange, lan.colors.accentCyan]).not.toContain(lan.colors.focus);
+  });
+
+  it("gives lan an error red that is AAA (7:1) on its page and on both surfaces, and declares those pairs", () => {
+    const lan = ALL_SITE_TOKENS.find((t) => t.key === 'lan')!;
+    expect(lan.colors.error).toBe('#fca5a5');
+    for (const background of ['bg', 'surface', 'surfaceRaised'] as const) {
+      expect(contrastRatio(lan.colors.error, lan.colors[background]), background).toBeGreaterThanOrEqual(7);
+      expect(lan.pairs.some((p) => p.text === 'error' && p.background === background && !p.large), background).toBe(true);
+    }
+  });
+
+  it('keeps purple, orange and cyan out of lan: it is green only', () => {
+    const lan = ALL_SITE_TOKENS.find((t) => t.key === 'lan')!;
+    for (const banned of ['#d8b4fe', '#fb923c', '#22d3ee']) {
+      expect(Object.values(lan.colors), banned).not.toContain(banned);
+    }
   });
 
   it('catches a bad pair: the check is not vacuous', () => {

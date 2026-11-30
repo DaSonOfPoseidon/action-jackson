@@ -22,9 +22,7 @@ export const TOKEN_NAMES = [
   'devAccent',
   'surfaceRaised',
   'accentDeep',
-  'accentPurple',
-  'accentOrange',
-  'accentCyan',
+  'error',
 ] as const;
 
 export type TokenName = (typeof TOKEN_NAMES)[number];
@@ -60,21 +58,15 @@ export const STANDARD_PAIRS: readonly TokenPair[] = [
   { text: 'focus', background: 'bg', large: true },
   { text: 'focus', background: 'surface', large: true },
   // surfaceRaised is the lighter card surface (the lan site's raised cards and menus). accentDeep is the hover colour of an
-  // accent-filled button, so the label must pass on it as well as on the accent. accentPurple, accentOrange and accentCyan are
-  // the lan site's service accents, as text on its three surfaces; the other sites set them to their link colour.
+  // accent-filled button, so the label must pass on it as well as on the accent.
   { text: 'text', background: 'surfaceRaised' },
   { text: 'textMuted', background: 'surfaceRaised' },
   { text: 'link', background: 'surfaceRaised' },
   { text: 'onAccent', background: 'accentDeep' },
-  { text: 'accentPurple', background: 'bg' },
-  { text: 'accentPurple', background: 'surface' },
-  { text: 'accentPurple', background: 'surfaceRaised' },
-  { text: 'accentOrange', background: 'bg' },
-  { text: 'accentOrange', background: 'surface' },
-  { text: 'accentOrange', background: 'surfaceRaised' },
-  { text: 'accentCyan', background: 'bg' },
-  { text: 'accentCyan', background: 'surface' },
-  { text: 'accentCyan', background: 'surfaceRaised' },
+  // error is the colour of a form error's message and bar and of the edge of an invalid field, on the page and on both surfaces.
+  { text: 'error', background: 'bg' },
+  { text: 'error', background: 'surface' },
+  { text: 'error', background: 'surfaceRaised' },
 ];
 
 // "textMuted" is --aj-text-muted in CSS.

@@ -243,13 +243,13 @@ interface FieldInfo {
       <div class="cf-sent">
         <h2 #sentHeading tabindex="-1">Request received</h2>
         @if (requestNumber(); as number) {
-          <p>Your request number is <strong class="mono">{{ number }}</strong>. Keep it for your records.</p>
+          <p>Your request number is <strong class="cf-ref">{{ number }}</strong>. Keep it for your records.</p>
         } @else {
           <p>Your request was received.</p>
         }
         <p>We'll review your request and contact you to schedule your consultation.</p>
         <p>Know what you need? <a class="accent-link" routerLink="/quote">Build a quote</a>.</p>
-        <a class="btn btn-outline btn-lg gradient-border" routerLink="/">Back to Home</a>
+        <a class="btn btn-outline btn-lg" routerLink="/">Back to Home</a>
       </div>
     </aj-form-status>
   `,
