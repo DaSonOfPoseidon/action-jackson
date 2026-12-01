@@ -100,4 +100,6 @@ public static class AppointmentStatuses
         AppointmentStatus.Confirmed,
         AppointmentStatus.InProgress,
     ];
+
+    public static bool IsBlocking(AppointmentStatus status) => Blocking.Contains(status);
 }
