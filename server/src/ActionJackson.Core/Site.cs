@@ -26,4 +26,20 @@ public static class BusinessSites
 {
     // The sites that take bookings, quotes and invoices. Each has its own BusinessDbContext.
     public static readonly IReadOnlyList<Site> All = [Site.Lan, Site.Car];
+
+    // Exactly the schema name of a business site ("lan", "car"): no other case, no padding, no number, no other site.
+    public static bool TryParse(string? text, out Site site)
+    {
+        foreach (var candidate in All)
+        {
+            if (string.Equals(candidate.Schema(), text, StringComparison.Ordinal))
+            {
+                site = candidate;
+                return true;
+            }
+        }
+
+        site = default;
+        return false;
+    }
 }

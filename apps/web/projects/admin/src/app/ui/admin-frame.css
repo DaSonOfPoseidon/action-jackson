@@ -1,0 +1,128 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--aj-bg);
+  color: var(--aj-text);
+}
+
+/* The header is one row on a wide screen (wordmark, sections, who) and wraps on a phone: the wordmark and Sign out on
+   top, the sections under them. */
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.5rem;
+  padding: 0 1rem;
+  border-bottom: 3px solid var(--aj-accent);
+  background: var(--aj-surface);
+  color: var(--aj-text);
+}
+
+.wordmark {
+  display: inline-block;
+  padding: 0.875rem 0;
+  color: var(--aj-text);
+  font-family: 'Outfit', system-ui, sans-serif;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  text-decoration: none;
+}
+
+.sections {
+  display: flex;
+  gap: 0.25rem;
+  order: 3;
+  width: 100%;
+  margin: 0 -0.5rem;
+}
+
+.sections a {
+  padding: 0.75rem 0.75rem 0.625rem;
+  border-bottom: 3px solid transparent;
+  color: var(--aj-text-muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sections a:hover {
+  color: var(--aj-text);
+}
+
+.sections a.current {
+  border-bottom-color: var(--aj-accent);
+  color: var(--aj-text);
+}
+
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  margin-left: auto;
+  color: var(--aj-text-muted);
+}
+
+.email {
+  display: none;
+  overflow-wrap: anywhere;
+}
+
+.email strong {
+  color: var(--aj-text);
+}
+
+.sign-out {
+  min-height: 2.5rem;
+  padding: 0.25rem 0.875rem;
+}
+
+.notices {
+  width: 100%;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 0 1rem;
+  box-sizing: border-box;
+}
+
+.notices .notice {
+  margin: 1rem 0 0;
+}
+
+main {
+  flex: 1;
+  width: 100%;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+  box-sizing: border-box;
+}
+
+main:focus {
+  outline: none;
+}
+
+footer {
+  padding: 1rem;
+  border-top: 1px solid var(--aj-surface-raised);
+  background: var(--aj-surface);
+  color: var(--aj-text-muted);
+  font-size: 0.875rem;
+}
+
+footer p {
+  margin: 0;
+}
+
+@media (min-width: 48rem) {
+  .sections {
+    order: 0;
+    width: auto;
+    margin: 0;
+  }
+
+  .email {
+    display: inline;
+  }
+}

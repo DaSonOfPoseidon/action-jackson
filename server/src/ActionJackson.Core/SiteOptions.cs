@@ -61,6 +61,9 @@ public sealed record SiteOptions(ConsultationOptions Consultation, QuoteOptions 
         _ => throw new InvalidOperationException($"The {site.Schema()} site has no option lists."),
     };
 
+    // The options of a site, or null for a site that has none yet.
+    public static SiteOptions? Find(Site site) => site == Site.Lan ? Lan.Value : null;
+
     // The embedded file of a site, as text.
     public static string ReadEmbedded(Site site)
     {

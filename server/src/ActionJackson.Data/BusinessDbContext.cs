@@ -90,7 +90,11 @@ public abstract class BusinessDbContext : DbContext
         {
             e.Property(x => x.RequestNumber).HasColumnType("char(8)");
             e.HasIndex(x => x.RequestNumber).IsUnique();
-            e.ToTable(t => t.HasCheckConstraint("ck_consultation_requests_request_number", "request_number ~ '^[0-9]{8}$'"));
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_consultation_requests_request_number", "request_number ~ '^[0-9]{8}$'");
+                t.HasCheckConstraint("ck_consultation_requests_admin_notes", "char_length(admin_notes) <= 4000");
+            });
         });
 
         modelBuilder.Entity<Quote>(e =>

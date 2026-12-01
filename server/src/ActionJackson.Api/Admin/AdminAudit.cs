@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ActionJackson.Core;
 using ActionJackson.Data;
 using ActionJackson.Data.Entities;
 
@@ -12,9 +13,11 @@ public static class AuditActions
     public const string Lockout = "lockout";
     public const string Logout = "logout";
     public const string CreateAdmin = "create-admin";
+    public const string ConsultationUpdate = "consultation-update";
 
     // What the audit rows of a user are about (core.audit_log.entity_type).
     public const string UserEntity = "user";
+    public const string ConsultationEntity = "consultation";
 
     // Who a row is about when nobody is signed in and the email is not known.
     public const string Anonymous = "anonymous";
@@ -52,6 +55,34 @@ public sealed class AdminAudit(CoreDbContext core, TimeProvider clock)
             Site = null,
             Action = action,
             EntityType = AuditActions.UserEntity,
+            EntityId = entityId,
+            Data = data is null ? "{}" : JsonSerializer.Serialize(data),
+            Ip = ip,
+        });
+        await core.SaveChangesAsync(cancellationToken);
+    }
+
+    // A row about a record of one business site (a consultation request, later a quote or an invoice): the site,
+    // the kind of record and its number say which. The data is small and never holds what the admin typed into a
+    // note, only what changed ("notesChanged": true), and the caller says it. Saves core, so inside a
+    // BusinessTransaction it joins the transaction and the row exists only if the business change does.
+    public async Task WriteForSiteAsync(
+        Site site,
+        string action,
+        string entityType,
+        string entityId,
+        string actor,
+        string ip,
+        object? data = null,
+        CancellationToken cancellationToken = default)
+    {
+        core.AuditLog.Add(new AuditLogEntry
+        {
+            At = clock.GetUtcNow(),
+            Actor = actor,
+            Site = site,
+            Action = action,
+            EntityType = entityType,
             EntityId = entityId,
             Data = data is null ? "{}" : JsonSerializer.Serialize(data),
             Ip = ip,

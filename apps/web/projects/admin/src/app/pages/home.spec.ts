@@ -3,19 +3,29 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { provideSite } from '@aj/shared';
+import { listItem, problem } from '../consultations/consultation-fixtures';
 import { AdminSession } from '../session/admin-session';
 import { adminUnauthorizedInterceptor } from '../session/unauthorized.interceptor';
 import { Home } from './home';
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+const LIST = (r: { url: string }) => r.url === '/api/admin/consultations';
+const ME = { email: 'admin@example.test', roles: ['superadmin'] };
 
-async function setup() {
+// The page as the router opens it: the guard has already asked who is signed in, so `signedIn` makes the session know the
+// admin before the page is created.
+async function setup(signedIn = false) {
   TestBed.configureTestingModule({
     providers: [provideSite('admin', withInterceptors([adminUnauthorizedInterceptor])), provideHttpClientTesting(), provideRouter([])],
   });
   const http = TestBed.inject(HttpTestingController);
   const navigateSpy = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
   const session = TestBed.inject(AdminSession);
+  if (signedIn) {
+    const check = session.check();
+    http.expectOne('/api/admin/auth/me').flush(ME);
+    await check;
+  }
   const fixture = TestBed.createComponent(Home);
   document.body.appendChild(fixture.nativeElement);
   await fixture.whenStable();
@@ -30,20 +40,63 @@ async function setup() {
 describe('Home', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
-  it('says who is signed in and that the sections come later', async () => {
-    const { root, http, session, settle } = await setup();
-    const check = session.check();
-    http.expectOne('/api/admin/auth/me').flush({ email: 'admin@example.test', roles: ['superadmin'] });
-    await check;
+  it('says who is signed in and counts the new consultation requests of each site, from the list endpoint', async () => {
+    const { root, http, settle } = await setup(true);
+    const lan = http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan');
+    const car = http.expectOne((r) => LIST(r) && r.params.get('site') === 'car');
+    for (const request of [lan, car]) {
+      expect(request.request.params.get('status')).toBe('New');
+      expect(request.request.params.get('limit')).toBe('100');
+    }
+    lan.flush({ items: [listItem(), listItem({ requestNumber: '22222222' }), listItem({ requestNumber: '33333333' })], next: null });
+    car.flush({ items: [listItem({ site: 'car' })], next: null });
     await settle();
 
-    expect(root.querySelector('h1')!.textContent).toBe('Admin');
+    expect(root.querySelector('h1')!.textContent).toBe('Home');
     expect(root.textContent).toContain('Signed in as admin@example.test.');
-    expect(root.textContent).toContain('The admin sections arrive in later units.');
-    expect(root.querySelector('.retry')).toBeNull();
+    const lines = [...root.querySelectorAll('.queues li')].map((li) => li.textContent!.replace(/\s+/g, ' ').trim());
+    expect(lines).toEqual(['3 new consultation requests Networking', '1 new consultation request Car audio']);
   });
 
-  it('says it cannot tell, and offers another try, when the API did not answer', async () => {
+  it('links each count to the list filtered to that site and New, and the last link to the whole list', async () => {
+    const { root, http, settle } = await setup(true);
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan').flush({ items: [], next: null });
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
+    await settle();
+
+    const hrefs = [...root.querySelectorAll('.queues a')].map((a) => a.getAttribute('href'));
+    expect(hrefs).toEqual(['/consultations?site=lan&status=New', '/consultations?site=car&status=New']);
+    expect(root.querySelector('.all a')!.getAttribute('href')).toBe('/consultations');
+    expect(root.querySelector('.count')!.textContent).toBe('0');
+  });
+
+  it('shows 100+ when a site has more new requests than a page holds', async () => {
+    const { root, http, settle } = await setup(true);
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan').flush({ items: Array.from({ length: 100 }, () => listItem()), next: 'MORE' });
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
+    await settle();
+
+    expect(root.querySelector('.count')!.textContent).toBe('100+');
+  });
+
+  it('says it could not count, and Try again counts again, when the API fails', async () => {
+    const { root, http, settle } = await setup(true);
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan').flush(problem(503), { status: 503, statusText: 'Unavailable' });
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
+    await settle();
+
+    expect(root.querySelector('.queues')).toBeNull();
+    expect(root.querySelector('[role="alert"]')!.textContent).toContain("can't reach its server");
+    root.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    await settle();
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan').flush({ items: [listItem()], next: null });
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
+    await settle();
+
+    expect(root.querySelectorAll('.queues li')).toHaveLength(2);
+  });
+
+  it('says it cannot tell, and offers another try, when the API did not answer about the session', async () => {
     const { root, http, session, settle } = await setup();
     const check = session.check();
     http.expectOne('/api/admin/auth/me').flush({ title: 'Service Unavailable', status: 503 }, { status: 503, statusText: 'Unavailable' });
@@ -52,14 +105,19 @@ describe('Home', () => {
 
     expect(root.textContent).toContain('Your session could not be checked right now');
     expect(root.textContent).not.toContain('Signed in as');
+    expect(root.querySelector('.queues')).toBeNull();
 
     root.querySelector<HTMLButtonElement>('.retry')!.click();
     await settle();
-    http.expectOne('/api/admin/auth/me').flush({ email: 'admin@example.test', roles: ['admin'] });
+    http.expectOne('/api/admin/auth/me').flush(ME);
     await settle();
 
     expect(root.textContent).toContain('Signed in as admin@example.test.');
     expect(root.querySelector('.retry')).toBeNull();
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan').flush({ items: [], next: null });
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
+    await settle();
+    expect(root.querySelectorAll('.queues li')).toHaveLength(2);
   });
 
   it('goes to the sign-in page when the other try finds the session ended', async () => {
