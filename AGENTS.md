@@ -212,7 +212,9 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   .../quotes/builder` (a literal segment, never a number) is `{ laborRate, items }`: the site's labor rate from `core.settings`
   (`{"laborRate": 50}`; null when missing, not a number, not over 0, or with more than 2 decimals) and the catalog items that may be
   lines (active, not a `Threshold`, not a `DEPOSIT-*` code: `BuilderItem.IsLineable` in Core, the one rule). The detail has the
-  customer, the request as the form's labels (never the address or browser it came from), the lines in order, the amounts,
+  customer (the phone is the customer row's, or, when that has none, the one given with this quote, which the public form keeps in
+  the quote's details and never writes to an existing customer), the request as the form's labels (never the address or browser it
+  came from), the lines in order, the amounts,
   `priced`, the appointments on the quote (newest first), `allowedStatuses`, `editable` and the version `updatedAt`. **The workflow
   is `QuoteWorkflow` (Core), the only copy**: Pending, Reviewed, Approved, Completed is the line (jumped forward, or back one),
   Completed is final, Pending, Reviewed and Approved may be Rejected, and Rejected may only be reopened as Pending; lines, the
@@ -227,15 +229,22 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   rejection that waits finds the appointment). `Business/BookingData.LockQuoteAsync` is that lock; an admin moving an appointment
   of a Rejected quote into a holding status (Scheduled, Confirmed, InProgress) takes it too and is refused with a 409 ("Reopen the
   quote first."), so a Rejected quote never has an active appointment. `POST .../quotes/{quoteNumber}/calculate` and `PUT .../quotes/{quoteNumber}/lines`
-  take `{ discountPercent, lines: [ { catalogItemId, quantity } | { labor: { description, hours } } ] }` in order (the PUT also
-  `expectedStatus` and `expectedUpdatedAt`); the builder **re-prices an existing quote and never makes one or allocates a number**.
+  take `{ discountPercent, lines: [ { catalogItemId, quantity, existingPanel? } | { labor: { description, hours } } ] }` in order (the PUT also
+  `expectedStatus` and `expectedUpdatedAt`; the body is at most 192 KiB, the weight of 100 labor lines of 200 escaped characters,
+  against the 32 KB of the public forms); the builder **re-prices an existing quote and never makes one or allocates a number**.
   The calculate endpoint writes nothing and answers the amounts a save would store; the PUT replaces the whole set of lines, the
   discount, the subtotal, the total and the deposit in one transaction behind the conditional UPDATE (two saves from one version:
   one wins, the other is a 409, and the lines are exactly the winner's), is a 409 in any status but Pending and Reviewed, and adds
   `quote-price` (`{ lineCount, fromTotal, toTotal, discountPercent }`, never a line's text) to `core.audit_log`. **Every amount is
   computed in Core by `QuoteCalculator.CalculateCustom`, rounded once each, a midpoint away from zero, through the one helper
   `Money.Round` that the public `Calculate` uses too**: a catalog line is the item's current price times the quantity, a labor line
-  the hours times the site's rate (its `LaborHours` is the hours and its quantity too, with no catalog item), each rounded to cents;
+  the hours times the site's rate (its `LaborHours` is the hours and its quantity too, with no catalog item), each rounded to cents,
+  **except a media panel the customer already has**: a catalog line of the media panel (the one item `PriceCodes.CanBeExistingPanel`
+  accepts, and the one the public calculator lists at no charge for `hasExistingPanel`) may carry `existingPanel: true`, and is then
+  priced at 0 with the public line's words ("... (existing panel)"; on any other item, or on labor, a 400 on `lines[i].existingPanel`).
+  A stored line is one when it is for the media panel and costs nothing (`QuoteCalculator.IsExistingPanelLine`), so the detail's lines
+  carry `existingPanel` and the builder's items `canBeExistingPanel`, and a public line at no charge round-trips through a save at no
+  charge;
   the subtotal is the exact sum of those rounded line totals; the total is the subtotal less the discount, rounded once; the deposit
   is the kind's, from the same price book as the public path (drops-only: owed over the threshold; whole-home: the whole-home
   price; a missing deposit item is the same 503 as the public quote). Validation is a 400 keyed by JSON path (`lines[2].quantity`):
@@ -374,8 +383,11 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   messages on the field of the line it is about (`lines[1].quantity`); the draft is kept through a failed save, and a new version of
   the quote with the same lines (a status move) leaves what was typed alone. The builder starts from the stored lines: a stored
   catalog line whose item can no longer be chosen keeps its place with no item and says what it was, and **only a save re-prices
-  the stored lines at today's catalog prices** (so a public line at no charge, such as a media panel the customer already has, is
-  priced in full unless the admin removes it). The home page counts each site's Pending quotes. The site and the number in the
+  the stored lines at today's catalog prices**. A media panel the customer already has loads with its box ticked ("The customer
+  already has this panel (no charge)", a checkbox on one line with its label, offered only for an item the API says
+  `canBeExistingPanel`) and is sent as `existingPanel: true`, so it stays at no charge; choosing another item clears the box.
+  The totals panel says "Not priced" for the subtotal and total whenever the answer is not priced (no lines, saved or calculated),
+  and still shows the deposit. The home page counts each site's Pending quotes. The site and the number in the
   address are untrusted: a site that is not `lan` or `car`, or a number that is not 8 digits, is "not found" without a call.
 - `e2e/admin.spec.ts` signs in for real: its `@up` tests run in the Playwright project `admin-api-up`, whose browser maps
   `*.localhost` to `EDGE_API_TUNNEL_ORIGIN`, the tunnel listener (8081 in `scripts/web-e2e.sh`, 8091 in CI) of the edge with the

@@ -51,6 +51,48 @@ public class QuoteCustomCalculatorTests
     }
 
     [Fact]
+    public void A_media_panel_the_customer_already_has_is_listed_at_no_charge_as_the_public_calculator_lists_it()
+    {
+        var panel = Book.Require(PriceCodes.MediaPanel);
+        var camera = PriceBooks.Entry("CAM-INSTALL", 85m);
+
+        var result = Calculate([new CustomCatalogLine(panel, 1m, ExistingPanel: true), new CustomCatalogLine(camera, 2m)]);
+
+        var line = result.Lines[0];
+        Assert.Equal(panel.Id, line.CatalogItemId);
+        Assert.Equal(0m, line.UnitPrice);
+        Assert.Equal(0m, line.LineTotal);
+        Assert.False(line.IsLabor);
+        Assert.Equal(170m, result.Subtotal);
+        Assert.Equal(170m, result.Total);
+
+        // The public calculator makes the same line (the same words, the same price) from the same rule.
+        var selection = new DropsOnlySelection(new Dictionary<string, int>(), 0, 0, "media-panel", HasExistingPanel: true);
+        var publicLine = Assert.Single(QuoteCalculator.Calculate(Book, selection).Lines);
+        Assert.Equal(publicLine.Description, line.Description);
+        Assert.Equal(publicLine.UnitPrice, line.UnitPrice);
+        Assert.Equal(publicLine.LineTotal, line.LineTotal);
+    }
+
+    [Fact]
+    public void An_existing_panel_flag_on_any_item_but_the_media_panel_is_refused()
+    {
+        var camera = PriceBooks.Entry("CAM-INSTALL", 85m);
+
+        Assert.Throws<ArgumentException>(() => Calculate([new CustomCatalogLine(camera, 1m, ExistingPanel: true)]));
+    }
+
+    [Theory]
+    [InlineData(PriceCodes.MediaPanel, 0, true)]
+    [InlineData(PriceCodes.MediaPanel, 100, false)]
+    [InlineData(PriceCodes.PatchPanel, 0, false)]
+    [InlineData("CAM-INSTALL", 0, false)]
+    public void A_stored_line_is_an_existing_panel_only_for_the_media_panel_at_no_charge(string code, int price, bool existing)
+    {
+        Assert.Equal(existing, QuoteCalculator.IsExistingPanelLine(code, price));
+    }
+
+    [Fact]
     public void A_labor_line_is_the_hours_times_the_rate_with_no_catalog_item()
     {
         var result = Calculate([new CustomLaborLine("Site survey", 2.5m)], laborRate: 47.33m);

@@ -55,10 +55,12 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         string? email = null,
         int lines = 0,
         string? details = null,
-        decimal deposit = 0m)
+        decimal deposit = 0m,
+        string? customerPhone = "(555) 123-4567",
+        QuoteLine? extraLine = null)
     {
         await using var db = Open(site);
-        var customer = new Customer { Name = name, Email = email ?? $"{Guid.NewGuid():N}@example.com", Phone = "(555) 123-4567" };
+        var customer = new Customer { Name = name, Email = email ?? $"{Guid.NewGuid():N}@example.com", Phone = customerPhone };
         var quote = new Quote
         {
             QuoteNumber = number ?? UniqueNumber.RandomEightDigits(),
@@ -82,6 +84,12 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
                 LineTotal = 10m,
                 SortOrder = i,
             });
+        }
+
+        if (extraLine is not null)
+        {
+            extraLine.SortOrder = quote.Lines.Count;
+            quote.Lines.Add(extraLine);
         }
 
         db.Customers.Add(customer);
@@ -325,7 +333,8 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         Assert.Equal([underscore.Number], Numbers(await ListOf(session, $"q={token}+a_b")));
         Assert.Equal([backslash.Number], Numbers(await ListOf(session, $"q={token}+c%5Cd")));
         Assert.Empty(Numbers(await ListOf(session, $"q={token}%25%25")));
-        Assert.DoesNotContain(other.Number, Numbers(await ListOf(session, "q=%25")));
+        // Bounded by the token, so the page cannot hide a row that a left-unescaped % would let in.
+        Assert.DoesNotContain(other.Number, Numbers(await ListOf(session, $"q={token}+%25")));
     }
 
     [DbFact]
@@ -477,6 +486,62 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
             QuoteWorkflow.AllowedFrom(QuoteStatus.Reviewed).Select(x => x.ToString()),
             body.GetProperty("allowedStatuses").EnumerateArray().Select(x => x.GetString()));
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+    }
+
+    private static string DetailsWithPhone(string? phone) =>
+        new JsonObject
+        {
+            ["customer"] = new JsonObject { ["name"] = "typed", ["phone"] = phone },
+            ["address"] = new JsonObject { ["street"] = "12 Main St", ["city"] = "Springfield", ["state"] = "IL", ["zip"] = "62704" },
+            ["centralization"] = "media-panel",
+        }.ToJsonString();
+
+    [DbFact]
+    public async Task A_customer_with_no_phone_shows_the_phone_given_with_this_quote_and_the_customer_row_is_not_changed()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token(), customerPhone: null, details: DetailsWithPhone("(555) 987-6543"));
+
+        using var response = await session.Get(Path("lan", row.Number));
+
+        Assert.Equal("(555) 987-6543", (await Body(response)).GetProperty("customer").GetProperty("phone").GetString());
+        await using var db = database.Lan();
+        Assert.Null((await db.Customers.AsNoTracking().SingleAsync(c => c.Id == row.CustomerId)).Phone);
+    }
+
+    [DbFact]
+    public async Task The_customers_own_phone_wins_over_the_one_stored_with_the_quote()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token(), customerPhone: "(555) 123-4567", details: DetailsWithPhone("(555) 987-6543"));
+
+        using var response = await session.Get(Path("lan", row.Number));
+
+        Assert.Equal("(555) 123-4567", (await Body(response)).GetProperty("customer").GetProperty("phone").GetString());
+    }
+
+    [DbTheory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    public async Task No_phone_anywhere_is_null_and_not_blank(string? stored)
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token(), customerPhone: "  ", details: DetailsWithPhone(stored));
+
+        using var response = await session.Get(Path("lan", row.Number));
+
+        Assert.Equal(JsonValueKind.Null, (await Body(response)).GetProperty("customer").GetProperty("phone").ValueKind);
+    }
+
+    [DbFact]
+    public async Task A_stored_phone_of_the_wrong_type_shows_no_phone_instead_of_failing()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token(), customerPhone: null, details: """{"customer":{"name":"x","phone":42}}""");
+
+        using var response = await session.Get(Path("lan", row.Number));
+
+        Assert.Equal(JsonValueKind.Null, (await Body(response)).GetProperty("customer").GetProperty("phone").ValueKind);
     }
 
     [DbFact]
@@ -677,6 +742,12 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         Assert.Equal(50m, Number(camera, "price"));
         Assert.Equal("Services", camera.GetProperty("category").GetString());
         Assert.False(string.IsNullOrEmpty(camera.GetProperty("unitLabel").GetString()));
+
+        // Only the media panel may be marked as one the customer already has.
+        Assert.False(camera.GetProperty("canBeExistingPanel").GetBoolean());
+        Assert.Equal(
+            ["INSTALL-MPANEL"],
+            items.Where(item => item.GetProperty("canBeExistingPanel").GetBoolean()).Select(item => item.GetProperty("code").GetString()));
         await using var db = database.Lan();
         var catalog = await db.CatalogItems.AsNoTracking().ToListAsync();
         var expected = catalog
@@ -1543,5 +1614,129 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         using var response = await Calculate(session, "lan", row.Number, Priced(0));
 
         await FormsHost.AssertProblem(response, HttpStatusCode.Conflict);
+    }
+
+    // ---- the size of the body ----
+
+    // 100 labor lines of 200 wide characters: about 130 KB once the client escapes them (\uXXXX), well over the 32 KB the
+    // public forms allow, and every line is within the documented limits.
+    private static JsonNode[] WideLaborLines() =>
+        [.. Enumerable.Range(0, QuoteLinesValidator.MaxLines).Select(_ => (JsonNode)Labor(new string('\u3042', QuoteLinesValidator.MaxDescriptionLength), 1m))];
+
+    [DbFact]
+    public async Task The_largest_valid_set_of_lines_is_calculated_and_saved()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token());
+        Assert.True(Priced(0, WideLaborLines()).ToJsonString().Length > 32 * 1024);
+
+        using var calculated = await Calculate(session, "lan", row.Number, Priced(0, WideLaborLines()));
+        using var saved = await Put(session, "lan", row.Number, Save("Pending", 0m, Base, WideLaborLines()));
+
+        Assert.Equal(5000m, Number(await Body(calculated), "total"));
+        Assert.Equal(5000m, Number(await Body(saved), "total"));
+        Assert.Equal(100, (await StoredLines(Site.Lan, row.Id)).Count);
+    }
+
+    [DbFact]
+    public async Task A_body_over_the_quote_limit_is_a_413_for_the_calculation_and_the_save_and_writes_nothing()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token(), lines: 1);
+        var body = Save("Pending", 0m, Base);
+        body["padding"] = new string('a', 256 * 1024);
+
+        using var calculated = await Calculate(session, "lan", row.Number, body.DeepClone());
+        using var saved = await Put(session, "lan", row.Number, body);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, calculated.StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, saved.StatusCode);
+        Assert.Equal(["Line 0"], (await StoredLines(Site.Lan, row.Id)).Select(l => l.Description));
+    }
+
+    // ---- a media panel the customer already has ----
+
+    private static JsonObject ExistingPanel(Guid id, decimal quantity = 1m)
+    {
+        var line = Cat(id, quantity);
+        line["existingPanel"] = true;
+        return line;
+    }
+
+    [DbFact]
+    public async Task An_existing_panel_line_is_priced_at_no_charge_by_the_calculation_and_the_save()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token());
+        var panel = await CatalogId(Site.Lan, "INSTALL-MPANEL");
+        var camera = await CatalogId(Site.Lan, "CAMERA-INSTALL");
+
+        var calculated = await Body(await Calculate(session, "lan", row.Number, Priced(0, ExistingPanel(panel), Cat(camera, 1m))));
+        var saved = await Body(await Put(session, "lan", row.Number, Save("Pending", 0m, Base, ExistingPanel(panel), Cat(camera, 1m))));
+
+        foreach (var body in new[] { calculated, saved })
+        {
+            Assert.Equal(50m, Number(body, "subtotal"));
+            Assert.Equal(50m, Number(body, "total"));
+            Assert.Equal(0m, Number(body.GetProperty("lines")[0], "unitPrice"));
+            Assert.Equal(0m, Number(body.GetProperty("lines")[0], "lineTotal"));
+        }
+
+        var stored = await StoredLines(Site.Lan, row.Id);
+        Assert.Equal(panel, stored[0].CatalogItemId);
+        Assert.EndsWith("(existing panel)", stored[0].Description, StringComparison.Ordinal);
+        Assert.Equal((0m, 0m), (stored[0].UnitPrice, stored[0].LineTotal));
+        Assert.Equal(50m, stored[1].UnitPrice);
+    }
+
+    [DbFact]
+    public async Task A_line_stored_at_no_charge_for_the_media_panel_loads_as_an_existing_panel_and_saves_back_at_no_charge()
+    {
+        var (session, _) = await SignedIn();
+        var panel = await CatalogId(Site.Lan, "INSTALL-MPANEL");
+        // What the public form stores for a panel the customer has.
+        var row = await Seed(Site.Lan, Token(), extraLine: new QuoteLine
+        {
+            CatalogItemId = panel,
+            Description = "Media panel install (existing panel)",
+            Quantity = 1m,
+            UnitPrice = 0m,
+            LineTotal = 0m,
+        });
+        var full = await Seed(Site.Lan, Token(), extraLine: new QuoteLine
+        {
+            CatalogItemId = panel,
+            Description = "Media panel install",
+            Quantity = 1m,
+            UnitPrice = 100m,
+            LineTotal = 100m,
+        });
+
+        var detail = await Body(await session.Get(Path("lan", row.Number)));
+        var fullDetail = await Body(await session.Get(Path("lan", full.Number)));
+        var saved = await Body(await Put(session, "lan", row.Number, Save("Pending", 0m, Base, ExistingPanel(panel))));
+
+        Assert.True(detail.GetProperty("lines")[0].GetProperty("existingPanel").GetBoolean());
+        Assert.False(fullDetail.GetProperty("lines")[0].GetProperty("existingPanel").GetBoolean());
+        Assert.Equal(0m, Number(saved, "total"));
+        Assert.True(saved.GetProperty("lines")[0].GetProperty("existingPanel").GetBoolean());
+    }
+
+    [DbFact]
+    public async Task The_existing_panel_flag_on_another_item_or_on_labor_is_a_400_on_that_line()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token());
+        var camera = await CatalogId(Site.Lan, "CAMERA-INSTALL");
+        var labor = Labor("Survey", 1m);
+        labor["existingPanel"] = true;
+
+        using var response = await Put(session, "lan", row.Number, Save("Pending", 0m, Base, ExistingPanel(camera), labor));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = (await AdminSession.Json(response)).GetProperty("errors");
+        Assert.True(errors.TryGetProperty("lines[0].existingPanel", out _));
+        Assert.True(errors.TryGetProperty("lines[1].existingPanel", out _));
+        Assert.Empty(await StoredLines(Site.Lan, row.Id));
     }
 }

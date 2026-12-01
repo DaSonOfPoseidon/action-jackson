@@ -1,4 +1,4 @@
-import { builder, calculation, detail, listItem } from './quote-fixtures';
+import { builder, calculation, detail, line, listItem } from './quote-fixtures';
 import {
   QUOTE_STATUSES,
   formatCount,
@@ -122,6 +122,21 @@ describe('parseBuilder and parseCalculation', () => {
     expect(parseBuilder({ ...builder(), laborRate: null })!.laborRate).toBeNull();
     expect(parseBuilder({ ...builder(), laborRate: '50' })).toBeNull();
     expect(parseBuilder({ laborRate: 50, items: [{ id: 'x' }] })).toBeNull();
+  });
+
+  it('reads which items may be an existing panel, and an answer without the member says none may', () => {
+    const [camera, , panel] = parseBuilder(builder())!.items;
+    expect(camera.canBeExistingPanel).toBe(false);
+    expect(panel.canBeExistingPanel).toBe(true);
+    const older = { ...builder(), items: builder().items.map(({ canBeExistingPanel: _ignored, ...rest }) => rest) };
+    expect(parseBuilder(older)!.items.every((item) => !item.canBeExistingPanel)).toBe(true);
+  });
+
+  it('reads a line\'s existing-panel mark, and no mark is false', () => {
+    const body = detail({ lines: [line({ existingPanel: true }), line({ id: 'b' })] });
+    const withoutMark = { ...body, lines: body.lines.map(({ existingPanel: _ignored, ...rest }) => rest) };
+    expect(parseQuoteDetail(body)!.lines.map((l) => l.existingPanel)).toEqual([true, false]);
+    expect(parseQuoteDetail(withoutMark)!.lines.map((l) => l.existingPanel)).toEqual([false, false]);
   });
 
   it('reads a calculation', () => {

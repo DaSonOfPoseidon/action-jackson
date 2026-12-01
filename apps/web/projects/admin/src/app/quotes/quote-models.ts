@@ -65,6 +65,9 @@ export interface QuoteLine {
   readonly lineTotal: number;
   readonly isLabor: boolean;
   readonly laborHours: number | null;
+  // A media panel the customer already has, listed at no charge: the API says so (the rule is Core's), and the builder keeps it at
+  // no charge when it saves the line again.
+  readonly existingPanel: boolean;
 }
 
 export interface QuoteAppointment {
@@ -131,6 +134,8 @@ export interface BuilderItem {
   readonly category: string;
   readonly unitLabel: string;
   readonly price: number;
+  // Whether a line of this item may be marked as one the customer already has (the API's rule, not the page's).
+  readonly canBeExistingPanel: boolean;
 }
 
 export interface BuilderInfo {
@@ -246,7 +251,17 @@ function parseLine(value: unknown): QuoteLine | null {
   if (typeof id !== 'string' || typeof description !== 'string' || !isAmount(quantity) || !isAmount(unitPrice) || !isAmount(lineTotal) || typeof isLabor !== 'boolean') {
     return null;
   }
-  return { id, catalogItemId: text(value['catalogItemId']), description, quantity, unitPrice, lineTotal, isLabor, laborHours: whole(value['laborHours']) };
+  return {
+    id,
+    catalogItemId: text(value['catalogItemId']),
+    description,
+    quantity,
+    unitPrice,
+    lineTotal,
+    isLabor,
+    laborHours: whole(value['laborHours']),
+    existingPanel: value['existingPanel'] === true,
+  };
 }
 
 function parseAppointment(value: unknown): QuoteAppointment | null {
@@ -358,7 +373,7 @@ function parseBuilderItem(value: unknown): BuilderItem | null {
   if (typeof id !== 'string' || typeof code !== 'string' || typeof name !== 'string' || typeof category !== 'string' || typeof unitLabel !== 'string' || !isAmount(price)) {
     return null;
   }
-  return { id, code, name, category, unitLabel, price };
+  return { id, code, name, category, unitLabel, price, canBeExistingPanel: value['canBeExistingPanel'] === true };
 }
 
 export function parseBuilder(body: unknown): BuilderInfo | null {

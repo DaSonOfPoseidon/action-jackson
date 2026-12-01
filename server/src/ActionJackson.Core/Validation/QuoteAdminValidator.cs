@@ -174,7 +174,8 @@ public static class LaborRate
 // endpoint. A line is a catalog item with a quantity, or labor with hours (exactly one of the two).
 public sealed record QuoteLaborInput(string? Description, decimal? Hours);
 
-public sealed record QuoteLineInput(string? CatalogItemId, decimal? Quantity, QuoteLaborInput? Labor);
+// ExistingPanel is only for a catalog line of the media panel: the customer already has it, so it costs nothing.
+public sealed record QuoteLineInput(string? CatalogItemId, decimal? Quantity, QuoteLaborInput? Labor, bool? ExistingPanel = null);
 
 public sealed record QuoteLinesInput(
     string? ExpectedStatus,
@@ -196,6 +197,7 @@ public static class QuoteLinesValidator
     public const decimal MaxQuantity = 9999.99m;
 
     public const string NoLaborRate = "The labor rate is not set.";
+    public const string ExistingPanelRefusal = "Only a media panel can be marked as one the customer already has.";
 
     // catalog is every item of the quote's own site, by id (never another site's), and laborRate the site's rate
     // (null when it has none). requireVersion is true for a save, which must say which version it is replacing.
@@ -294,7 +296,7 @@ public static class QuoteLinesValidator
             return null;
         }
 
-        return isCatalog ? CheckCatalogLine(errors, path, line, catalog) : CheckLaborLine(errors, path, line.Labor!, laborRate);
+        return isCatalog ? CheckCatalogLine(errors, path, line, catalog) : CheckLaborLine(errors, path, line, laborRate);
     }
 
     private static CustomLine? CheckCatalogLine(
@@ -319,12 +321,24 @@ public static class QuoteLinesValidator
             errors.Add($"{path}.catalogItemId", "That catalog item can't be put on a quote.");
         }
 
+        var existing = line.ExistingPanel == true;
+        if (existing && item is not null && !PriceCodes.CanBeExistingPanel(item.Code))
+        {
+            errors.Add($"{path}.existingPanel", ExistingPanelRefusal);
+        }
+
         var quantity = Amount(errors, $"{path}.quantity", line.Quantity, "The quantity");
-        return item is { IsLineable: true } && quantity is { } count ? new CustomCatalogLine(item.ToEntry(), count) : null;
+        return item is { IsLineable: true } && quantity is { } count ? new CustomCatalogLine(item.ToEntry(), count, existing) : null;
     }
 
-    private static CustomLine? CheckLaborLine(ValidationErrors errors, string path, QuoteLaborInput labor, decimal? laborRate)
+    private static CustomLine? CheckLaborLine(ValidationErrors errors, string path, QuoteLineInput line, decimal? laborRate)
     {
+        var labor = line.Labor!;
+        if (line.ExistingPanel == true)
+        {
+            errors.Add($"{path}.existingPanel", ExistingPanelRefusal);
+        }
+
         var description = FieldRules.RequiredLine(errors, $"{path}.labor.description", labor.Description, MaxDescriptionLength, "The description");
         var hours = Amount(errors, $"{path}.labor.hours", labor.Hours, "The hours");
         if (laborRate is not { } rate || !LaborRate.IsUsable(rate))

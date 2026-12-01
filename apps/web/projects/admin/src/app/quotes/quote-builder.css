@@ -74,6 +74,21 @@
   margin-bottom: 0.75rem;
 }
 
+/* The checkbox and its label are always on one line. */
+.existing-line {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.existing-line input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
 .amount {
   margin: 0 0 0.5rem;
   color: var(--aj-text-muted);

@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideSite } from '@aj/shared';
 import { adminUnauthorizedInterceptor } from '../session/unauthorized.interceptor';
-import { CAMERA, DOORBELL, UPDATED, builder, calculation, detail, line, problem, unpriced } from './quote-fixtures';
+import { CAMERA, DOORBELL, PANEL, UPDATED, builder, calculation, detail, line, problem, unpriced } from './quote-fixtures';
 import { CALCULATE_DELAY, QuoteBuilder } from './quote-builder';
 import { type BuilderInfo, type QuoteDetail } from './quote-models';
 
@@ -94,6 +94,16 @@ describe('QuoteBuilder', () => {
       expect(totals()).toContain('not priced yet: the total is not a price');
       expect(totals()).toContain('Deposit$200.00');
       expect(root.textContent).toContain('There are no lines on this quote.');
+    });
+
+    it('shows Not priced for the subtotal and the total of a quote with no lines, and still the deposit, never $0.00', async () => {
+      const { open, totals } = await setup(unpriced());
+      await open();
+
+      expect(totals()).toContain('SubtotalNot priced');
+      expect(totals()).toContain('TotalNot priced');
+      expect(totals()).toContain('Deposit$200.00');
+      expect(totals()).not.toContain('$0.00');
     });
 
     it('starts a stored line whose item can no longer be chosen with no item, says what it was, and asks for no price until it is fixed', async () => {
@@ -324,7 +334,12 @@ describe('QuoteBuilder', () => {
 
       expect(rows()).toHaveLength(2);
       const options = [...rows()[1].querySelectorAll('option')].map((o) => o.textContent!.trim());
-      expect(options).toEqual(['Choose an item', 'Camera install ($50.00 per camera)', 'Doorbell install ($50.00 per doorbell)']);
+      expect(options).toEqual([
+        'Choose an item',
+        'Camera install ($50.00 per camera)',
+        'Doorbell install ($50.00 per doorbell)',
+        'Media panel install ($100.00 per panel)',
+      ]);
       expect(root.textContent).toContain('Line 2: Catalog item');
     });
 
@@ -412,6 +427,103 @@ describe('QuoteBuilder', () => {
 
       expect(totals()).toContain('Discount12.5%');
       expect(totals()).toContain('Total$87.50');
+    });
+  });
+
+  describe('an empty set of lines', () => {
+    it('is not priced either when it is the API\'s answer for what is typed: Not priced, and the deposit', async () => {
+      const { open, root, http, priced, totals, settle } = await setup(detail({ lines: [line()], subtotal: 100, total: 100, deposit: 0 }));
+      await open();
+
+      root.querySelector<HTMLButtonElement>('[aria-label="Remove line 1"]')!.click();
+      await settle();
+      await priced(http.expectOne(CALCULATE), calculation({ lines: [], subtotal: 0, total: 0, deposit: 20, priced: false }));
+
+      expect(totals()).toContain('SubtotalNot priced');
+      expect(totals()).toContain('TotalNot priced');
+      expect(totals()).toContain('Deposit$20.00');
+      expect(totals()).not.toContain('$0.00');
+      expect(root.textContent).toContain('not priced yet: the total is not a price');
+    });
+  });
+
+  describe('a media panel the customer already has', () => {
+    const existing = () =>
+      detail({
+        lines: [line({ catalogItemId: PANEL, description: 'Media panel install (existing panel)', quantity: 1, unitPrice: 0, lineTotal: 0, existingPanel: true })],
+        subtotal: 0,
+        total: 0,
+      });
+    const mark = (root: HTMLElement) => root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+
+    it('loads a stored panel at no charge with its box ticked, on the same line as its label, and sends it back as one', async () => {
+      const { open, root, http, fill, quantity, priced, button, settle } = await setup(existing());
+      await open();
+
+      const box = mark(root)!;
+      expect(box.checked).toBe(true);
+      expect(root.querySelector(`label[for="${box.id}"]`)!.textContent).toContain('already has');
+      // The box and its label share one row (one flex container, no wrap).
+      expect(box.parentElement).toBe(root.querySelector(`label[for="${box.id}"]`)!.parentElement);
+      expect(box.parentElement!.classList.contains('existing-line')).toBe(true);
+
+      await fill(quantity(0), '2');
+      const request = http.expectOne(CALCULATE);
+      expect(request.request.body).toEqual({ discountPercent: 0, lines: [{ catalogItemId: PANEL, quantity: 2, existingPanel: true }] });
+      await priced(request, calculation({ lines: [{ catalogItemId: PANEL, description: 'Media panel install (existing panel)', quantity: 2, unitPrice: 0, lineTotal: 0, isLabor: false, laborHours: null }], subtotal: 0, total: 0 }));
+      button('Save lines and price').click();
+      await settle();
+      expect(http.expectOne(LINES).request.body.lines).toEqual([{ catalogItemId: PANEL, quantity: 2, existingPanel: true }]);
+    });
+
+    it('is offered only for an item the API says can be one, and a full-price panel line loads with the box clear', async () => {
+      const full = detail({ lines: [line({ catalogItemId: PANEL, description: 'Media panel install', unitPrice: 100, lineTotal: 100 })] });
+      const { open, root, item, fill, http, priced } = await setup(full);
+      await open();
+
+      expect(mark(root)).not.toBeNull();
+      expect(mark(root)!.checked).toBe(false);
+      await fill(item(0), CAMERA, 'change');
+      expect(mark(root)).toBeNull();
+      await priced(http.expectOne(CALCULATE));
+    });
+
+    it('asks for the panel at no charge when the box is ticked, and drops the mark when another item is chosen', async () => {
+      const { open, root, http, item, fill, priced, settle } = await setup(detail({ lines: [line({ catalogItemId: PANEL, description: 'Media panel install', unitPrice: 100, lineTotal: 100 })] }));
+      await open();
+
+      mark(root)!.click();
+      await settle();
+      const ticked = http.expectOne(CALCULATE);
+      expect(ticked.request.body.lines).toEqual([{ catalogItemId: PANEL, quantity: 2, existingPanel: true }]);
+      await priced(ticked);
+
+      await fill(item(0), CAMERA, 'change');
+      const other = http.expectOne(CALCULATE);
+      expect(other.request.body.lines).toEqual([{ catalogItemId: CAMERA, quantity: 2 }]);
+      await priced(other);
+      await fill(item(0), PANEL, 'change');
+      // The panel again, without the mark, is what was saved: nothing to price, and the mark has not come back by itself.
+      http.expectNone(CALCULATE);
+      expect(mark(root)!.checked).toBe(false);
+    });
+
+    it('says why when the API refuses the mark on a line', async () => {
+      const { open, root, http, settle, button, priced } = await setup(existing());
+      await open();
+      mark(root)!.click();
+      await settle();
+      await priced(http.expectOne(CALCULATE));
+      button('Save lines and price').click();
+      await settle();
+
+      http.expectOne(LINES).flush(
+        problem(400, { errors: { 'lines[0].existingPanel': ['Only a media panel can be marked as one the customer already has.'] } }),
+        { status: 400, statusText: 'Bad Request' },
+      );
+      await settle();
+
+      expect(root.textContent).toContain('Only a media panel can be marked as one the customer already has.');
     });
   });
 

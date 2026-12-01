@@ -36,7 +36,9 @@ public sealed record QuoteCalculation(IReadOnlyList<CalculatedLine> Lines, decim
 // labor (a description and the hours, at the site's rate). The quantities are checked already.
 public abstract record CustomLine;
 
-public sealed record CustomCatalogLine(CatalogEntry Item, decimal Quantity) : CustomLine;
+// ExistingPanel is for a panel the customer already has: it is listed at no charge, as on the public quote. Only an item
+// PriceCodes.CanBeExistingPanel accepts may carry it.
+public sealed record CustomCatalogLine(CatalogEntry Item, decimal Quantity, bool ExistingPanel = false) : CustomLine;
 
 public sealed record CustomLaborLine(string Description, decimal Hours) : CustomLine;
 
@@ -99,7 +101,7 @@ public static class QuoteCalculator
         if (selection.Centralization is { } centralization)
         {
             var code = PriceCodes.CentralizationCode(centralization);
-            AddLine(lines, book, code, 1, existing: code == PriceCodes.MediaPanel && selection.HasExistingPanel);
+            AddLine(lines, book, code, 1, existing: PriceCodes.CanBeExistingPanel(code) && selection.HasExistingPanel);
         }
 
         var subtotal = lines.Sum(line => line.LineTotal);
@@ -113,7 +115,8 @@ public static class QuoteCalculator
     // kind's, from the same book the public path uses. Money.Round is the only rounding.
     // Throws ArgumentOutOfRangeException for a discount outside 0 to 100 and ArgumentException for a kind that is not
     // one of QuoteKinds. A labor line without a rate is an InvalidOperationException (the caller checks first).
-    // Throws PricingUnavailableException when the kind's deposit item is missing, and QuoteAmountTooLargeException when
+    // A catalog line marked ExistingPanel is priced at 0 (see PriceCodes.CanBeExistingPanel; another item is an
+    // ArgumentException). Throws PricingUnavailableException when the kind's deposit item is missing, and QuoteAmountTooLargeException when
     // a line or the subtotal does not fit a numeric(12,2) column.
     public static CustomQuoteCalculation CalculateCustom(
         PriceBook book,
@@ -140,6 +143,16 @@ public static class QuoteCalculator
         {
             var next = line switch
             {
+                CustomCatalogLine { ExistingPanel: true, Item: var panel } when !PriceCodes.CanBeExistingPanel(panel.Code) =>
+                    throw new ArgumentException($"'{panel.Code}' cannot be an existing panel.", nameof(lines)),
+                CustomCatalogLine { ExistingPanel: true } catalog => new CustomCalculatedLine(
+                    catalog.Item.Id,
+                    ExistingPanelDescription(catalog.Item.Name),
+                    catalog.Quantity,
+                    0m,
+                    0m,
+                    IsLabor: false,
+                    LaborHours: null),
                 CustomCatalogLine catalog => new CustomCalculatedLine(
                     catalog.Item.Id,
                     catalog.Item.Name,
@@ -190,6 +203,13 @@ public static class QuoteCalculator
         return new QuoteCalculation([], 0m, 0m, deposit.Price);
     }
 
+    // A stored line is a panel the customer already has when it is for the media panel and costs nothing: how a quote
+    // saved by the public form (or by the builder) says so, since the quote lines have no column for it.
+    public static bool IsExistingPanelLine(string? code, decimal unitPrice) =>
+        code is not null && PriceCodes.CanBeExistingPanel(code) && unitPrice == 0m;
+
+    private static string ExistingPanelDescription(string name) => $"{name} (existing panel)";
+
     // The subtotal less the discount, rounded once.
     private static decimal Discounted(decimal subtotal, decimal discountPercent) =>
         Money.Round(subtotal * (100m - discountPercent) / 100m);
@@ -211,7 +231,7 @@ public static class QuoteCalculator
 
         var item = book.Require(code);
         var unitPrice = existing ? 0m : item.Price;
-        var description = existing ? $"{item.Name} (existing panel)" : item.Name;
+        var description = existing ? ExistingPanelDescription(item.Name) : item.Name;
         lines.Add(new CalculatedLine(code, item.Id, description, quantity, unitPrice, quantity * unitPrice));
     }
 }

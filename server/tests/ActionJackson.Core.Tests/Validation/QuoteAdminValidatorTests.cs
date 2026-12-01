@@ -166,6 +166,7 @@ public class QuoteAdminValidatorTests
     private static readonly Guid InactiveId = Guid.NewGuid();
     private static readonly Guid ThresholdId = Guid.NewGuid();
     private static readonly Guid DepositId = Guid.NewGuid();
+    private static readonly Guid PanelId = Guid.NewGuid();
 
     private static readonly Dictionary<Guid, BuilderItem> Catalog = new()
     {
@@ -173,6 +174,7 @@ public class QuoteAdminValidatorTests
         [InactiveId] = Item(InactiveId, "OLD-ITEM", 10m, isActive: false),
         [ThresholdId] = Item(ThresholdId, "SOME-THRESHOLD", 10m, CatalogUnitType.Threshold),
         [DepositId] = Item(DepositId, PriceCodes.DepositWhole, 200m, CatalogUnitType.FlatFee),
+        [PanelId] = Item(PanelId, PriceCodes.MediaPanel, 100m),
     };
 
     private static BuilderItem Item(Guid id, string code, decimal price, CatalogUnitType unit = CatalogUnitType.PerUnit, bool isActive = true) =>
@@ -211,6 +213,29 @@ public class QuoteAdminValidatorTests
         Assert.Equal(85m, catalog.Item.Price);
         Assert.Equal(2m, catalog.Quantity);
         Assert.Equal(new CustomLaborLine("Run the cable", 1.5m), request.Lines[1]);
+    }
+
+    [Fact]
+    public void A_media_panel_line_may_be_marked_as_one_the_customer_already_has()
+    {
+        var errors = Lines(out var request, [new QuoteLineInput(PanelId.ToString(), 1m, null, ExistingPanel: true), new QuoteLineInput(PanelId.ToString(), 1m, null, ExistingPanel: false), Cat(PanelId.ToString(), 1m)]);
+
+        Assert.True(errors.IsValid);
+        Assert.True(Assert.IsType<CustomCatalogLine>(request!.Lines[0]).ExistingPanel);
+        Assert.False(Assert.IsType<CustomCatalogLine>(request.Lines[1]).ExistingPanel);
+        Assert.False(Assert.IsType<CustomCatalogLine>(request.Lines[2]).ExistingPanel);
+    }
+
+    [Fact]
+    public void The_existing_panel_flag_on_another_item_or_on_labor_is_refused_on_that_line()
+    {
+        var camera = new QuoteLineInput(CameraId.ToString(), 1m, null, ExistingPanel: true);
+        var labor = new QuoteLineInput(null, null, new QuoteLaborInput("Survey", 1m), ExistingPanel: true);
+        var falseOnLabor = new QuoteLineInput(null, null, new QuoteLaborInput("Survey", 1m), ExistingPanel: false);
+
+        var errors = Lines(out _, [camera, labor, falseOnLabor]);
+
+        Assert.Equal(["lines[0].existingPanel", "lines[1].existingPanel"], errors.Keys.Order());
     }
 
     [Fact]

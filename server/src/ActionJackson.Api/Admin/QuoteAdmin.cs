@@ -39,7 +39,8 @@ public sealed record QuoteLineView(
     decimal UnitPrice,
     decimal LineTotal,
     bool IsLabor,
-    decimal? LaborHours);
+    decimal? LaborHours,
+    bool ExistingPanel);
 
 public sealed record QuoteAppointmentView(Guid Id, DateTimeOffset StartsAt, string Status);
 
@@ -95,7 +96,8 @@ public sealed record QuoteDetail(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
-public sealed record QuoteBuilderItem(Guid Id, string Code, string Name, string Category, string UnitLabel, decimal Price);
+// CanBeExistingPanel: a line of this item may be marked as one the customer already has (Core's rule, PriceCodes).
+public sealed record QuoteBuilderItem(Guid Id, string Code, string Name, string Category, string UnitLabel, decimal Price, bool CanBeExistingPanel);
 
 // What the builder offers: the site's labor rate (null when it has none) and the catalog items that may be lines.
 public sealed record QuoteBuilder(decimal? LaborRate, IReadOnlyList<QuoteBuilderItem> Items);
@@ -128,6 +130,11 @@ public sealed partial class QuoteAdmin(
 {
     private const string NotFoundSentence = "There is no such quote.";
     private const string ChangedSentence = "This quote changed since you opened it; reload it.";
+    // The most a set of lines can honestly weigh: 100 lines, each at worst a labor line whose 200-character description is
+    // escaped \uXXXX (6 bytes a character, 1200 bytes) and about 100 bytes of the rest, so about 130 KB, with room to spare
+    // for whitespace. A body over it is a 413 before anything is parsed.
+    internal const int MaxLinesBodyBytes = 192 * 1024;
+
     private const string BookedSentence = "This quote has a booked appointment. Cancel the appointment first.";
 
     private static readonly JsonSerializerOptions StoredOptions = new()
@@ -220,7 +227,8 @@ public sealed partial class QuoteAdmin(
                         entry.Item.Name,
                         entry.Item.Category,
                         entry.Item.UnitLabel,
-                        entry.Item.Price)),
+                        entry.Item.Price,
+                        PriceCodes.CanBeExistingPanel(entry.Item.Code))),
             ]));
     }
 
@@ -233,7 +241,7 @@ public sealed partial class QuoteAdmin(
             return NotFound();
         }
 
-        var (input, failure) = await JsonBody.ReadAsync<QuoteLinesInput>(http.Request, cancellationToken);
+        var (input, failure) = await JsonBody.ReadAsync<QuoteLinesInput>(http.Request, cancellationToken, MaxLinesBodyBytes);
         if (failure is not null)
         {
             return failure;
@@ -275,7 +283,7 @@ public sealed partial class QuoteAdmin(
             return NotFound();
         }
 
-        var (input, failure) = await JsonBody.ReadAsync<QuoteLinesInput>(http.Request, cancellationToken);
+        var (input, failure) = await JsonBody.ReadAsync<QuoteLinesInput>(http.Request, cancellationToken, MaxLinesBodyBytes);
         if (failure is not null)
         {
             return failure;
@@ -701,6 +709,14 @@ public sealed partial class QuoteAdmin(
             .ThenBy(line => line.Id)
             .ToListAsync(cancellationToken);
 
+        // A line is a panel the customer already has by its item and its price (the rule is Core's).
+        var itemIds = lines.Where(line => line.CatalogItemId is not null).Select(line => line.CatalogItemId!.Value).Distinct().ToList();
+        var codes = await db.CatalogItems
+            .AsNoTracking()
+            .Where(item => itemIds.Contains(item.Id))
+            .Select(item => new { item.Id, item.Code })
+            .ToDictionaryAsync(item => item.Id, item => item.Code, cancellationToken);
+
         // Newest first.
         var appointments = await db.Appointments
             .AsNoTracking()
@@ -711,14 +727,15 @@ public sealed partial class QuoteAdmin(
             .ToListAsync(cancellationToken);
 
         var options = SiteOptions.Find(site)?.Quote;
+        var stored = ReadDetails(row.Details);
         return new QuoteDetail(
             site.Schema(),
             row.QuoteNumber,
             row.Status.ToString(),
             row.Kind,
             options?.Kinds.LabelOf(row.Kind) ?? row.Kind,
-            new QuoteCustomerView(customer.Name, customer.Email, Blank(customer.Phone)),
-            ViewRequest(options, row.Details),
+            new QuoteCustomerView(customer.Name, customer.Email, Blank(customer.Phone) ?? Blank(stored.Customer?.Phone)),
+            ViewRequest(options, stored),
             [
                 .. lines.Select(line => new QuoteLineView(
                     line.Id,
@@ -728,7 +745,10 @@ public sealed partial class QuoteAdmin(
                     line.UnitPrice,
                     line.LineTotal,
                     line.IsLabor,
-                    line.LaborHours)),
+                    line.LaborHours,
+                    !line.IsLabor
+                        && line.CatalogItemId is { } itemId
+                        && QuoteCalculator.IsExistingPanelLine(codes.GetValueOrDefault(itemId), line.UnitPrice))),
             ],
             row.Subtotal,
             row.DiscountPercent,
@@ -742,21 +762,23 @@ public sealed partial class QuoteAdmin(
             row.UpdatedAt);
     }
 
-    // What the customer sent, with the contract's labels where the site has them. A value the contract no longer
-    // lists is shown as it was stored; stored text that is not the expected JSON shows nothing.
-    private static QuoteRequestView ViewRequest(QuoteOptions? options, string json)
+    // What the quote's details hold that the admin shows. Stored text that is not the expected JSON shows nothing.
+    private static StoredDetails ReadDetails(string json)
     {
-        StoredDetails? stored;
         try
         {
-            stored = JsonSerializer.Deserialize<StoredDetails>(json, StoredOptions);
+            return JsonSerializer.Deserialize<StoredDetails>(json, StoredOptions) ?? new StoredDetails(null, null, null, null, null);
         }
         catch (JsonException)
         {
-            stored = null;
+            return new StoredDetails(null, null, null, null, null);
         }
+    }
 
-        stored ??= new StoredDetails(null, null, null, null);
+    // What the customer sent, with the contract's labels where the site has them. A value the contract no longer
+    // lists is shown as it was stored.
+    private static QuoteRequestView ViewRequest(QuoteOptions? options, StoredDetails stored)
+    {
         var home = stored.HomeInfo is { } h
             ? h with { HomeAge = Labelled(options?.HomeAge, h.HomeAge), AtticAccess = Labelled(options?.AtticAccess, h.AtticAccess) }
             : null;
@@ -800,7 +822,12 @@ public sealed partial class QuoteAdmin(
         QuoteAddressView? Address,
         QuoteHomeView? HomeInfo,
         string? Centralization,
-        QuoteWholeHomeView? WholeHome);
+        QuoteWholeHomeView? WholeHome,
+        StoredCustomer? Customer);
+
+    // The phone the customer gave with this quote: the public form keeps an existing customer's row as it was, so a
+    // phone given now is only here.
+    private sealed record StoredCustomer(string? Phone);
 
     // Thrown from inside a write's transaction to roll it back and answer with the refusal.
     private sealed class QuoteRefusedException(IResult result) : Exception("The quote change was refused.")

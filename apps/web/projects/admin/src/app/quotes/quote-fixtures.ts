@@ -30,6 +30,7 @@ export function line(overrides: Partial<QuoteLine> = {}): QuoteLine {
     lineTotal: 100,
     isLabor: false,
     laborHours: null,
+    existingPanel: false,
     ...overrides,
   };
 }
@@ -70,13 +71,15 @@ export function unpriced(overrides: Partial<QuoteDetail> = {}): QuoteDetail {
 
 export const CAMERA = '0198f3a0-0000-7000-8000-0000000000a1';
 export const DOORBELL = '0198f3a0-0000-7000-8000-0000000000a2';
+export const PANEL = '0198f3a0-0000-7000-8000-0000000000a3';
 
 export function builder(overrides: Partial<BuilderInfo> = {}): BuilderInfo {
   return {
     laborRate: 50,
     items: [
-      { id: CAMERA, code: 'CAMERA-INSTALL', name: 'Camera install', category: 'Services', unitLabel: 'per camera', price: 50 },
-      { id: DOORBELL, code: 'DOORBELL-INSTALL', name: 'Doorbell install', category: 'Services', unitLabel: 'per doorbell', price: 50 },
+      { id: CAMERA, code: 'CAMERA-INSTALL', name: 'Camera install', category: 'Services', unitLabel: 'per camera', price: 50, canBeExistingPanel: false },
+      { id: DOORBELL, code: 'DOORBELL-INSTALL', name: 'Doorbell install', category: 'Services', unitLabel: 'per doorbell', price: 50, canBeExistingPanel: false },
+      { id: PANEL, code: 'INSTALL-MPANEL', name: 'Media panel install', category: 'Services', unitLabel: 'per panel', price: 100, canBeExistingPanel: true },
     ],
     ...overrides,
   };

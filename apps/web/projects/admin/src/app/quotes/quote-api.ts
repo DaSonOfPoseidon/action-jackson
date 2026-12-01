@@ -24,12 +24,13 @@ const UNREADABLE_CHANGE = 'The change could not be read. Reload the quote and tr
 const UNREADABLE_ANSWER = 'The admin got an answer it could not read.';
 
 // The JSON paths of a 400 that the pages have a place for: the status select, the discount, the lines as a whole, one line, and
-// the fields of a line. A path of any other shape is not shown as it came: it becomes the one generic message.
-const KNOWN_PATH = /^(status|discountPercent|lines|lines\[\d{1,3}\](\.(catalogItemId|quantity|labor|labor\.description|labor\.hours))?)$/;
+// the fields of a line (the existing-panel mark included). A path of any other shape is not shown as it came: it becomes the one generic message.
+const KNOWN_PATH = /^(status|discountPercent|lines|lines\[\d{1,3}\](\.(catalogItemId|quantity|labor|existingPanel|labor\.description|labor\.hours))?)$/;
 
-// A line of a save or a calculation: a catalog item and a quantity, or labor (a description and hours).
+// A line of a save or a calculation: a catalog item and a quantity (`existingPanel` only on a panel the customer already has,
+// which is priced at no charge), or labor (a description and hours).
 export type LineRequest =
-  | { readonly catalogItemId: string; readonly quantity: number }
+  | { readonly catalogItemId: string; readonly quantity: number; readonly existingPanel?: true }
   | { readonly labor: { readonly description: string; readonly hours: number } };
 
 // What a calculation sends: the discount and the lines, in order.

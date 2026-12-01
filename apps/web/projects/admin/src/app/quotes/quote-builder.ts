@@ -40,6 +40,8 @@ interface DraftLine {
   readonly quantity: string;
   readonly description: string;
   readonly hours: string;
+  // A media panel the customer already has: it is priced at no charge. Only meaningful for an item the API says can be one.
+  readonly existing: boolean;
   // The description a stored catalog line had when its item can no longer be chosen: the admin picks another.
   readonly was: string | null;
 }
@@ -150,6 +152,24 @@ type PriceState = 'incomplete' | 'waiting' | 'ready' | 'invalid' | 'offline' | '
                       </div>
                       <p class="amount num" aria-live="polite">{{ amountText(i) }}</p>
                     </div>
+                    @if (canBeExisting(row)) {
+                      <div class="existing-line">
+                        <input
+                          type="checkbox"
+                          [id]="'line-' + row.key + '-existing'"
+                          [checked]="row.existing"
+                          [attr.aria-invalid]="invalid('lines[' + i + '].existingPanel')"
+                          [attr.aria-describedby]="describedBy('lines[' + i + '].existingPanel', 'line-' + row.key + '-existing-error')"
+                          (change)="edit(i, { existing: $any($event.target).checked })"
+                        />
+                        <label [for]="'line-' + row.key + '-existing'">The customer already has this panel (no charge)</label>
+                      </div>
+                      @if (lineMessages('lines[' + i + '].existingPanel'); as messages) {
+                        @if (messages.length > 0) {
+                          <p class="field-error" [id]="'line-' + row.key + '-existing-error'"><span class="sr-only">Error: </span>{{ messages.join(' ') }}</p>
+                        }
+                      }
+                    }
                   } @else {
                     <div class="fields">
                       <div class="field grow">
@@ -251,11 +271,11 @@ type PriceState = 'incomplete' | 'waiting' | 'ready' | 'invalid' | 'offline' | '
             @if (shown(); as amounts) {
               <dl class="facts">
                 <dt>Subtotal</dt>
-                <dd class="num">{{ money(amounts.subtotal) }}</dd>
+                <dd class="num">{{ amounts.priced ? money(amounts.subtotal) : 'Not priced' }}</dd>
                 <dt>Discount</dt>
                 <dd class="num">{{ percent(amounts.discountPercent) }}</dd>
                 <dt>Total</dt>
-                <dd class="num total">{{ money(amounts.total) }}</dd>
+                <dd class="num total">{{ amounts.priced ? money(amounts.total) : 'Not priced' }}</dd>
                 <dt>Deposit</dt>
                 <dd class="num">{{ money(amounts.deposit) }}</dd>
               </dl>
@@ -348,7 +368,8 @@ export class QuoteBuilder {
         if (row.itemId === '' || !NUMBER.test(row.quantity.trim())) {
           return null;
         }
-        lines.push({ catalogItemId: row.itemId, quantity: Number(row.quantity.trim()) });
+        const quantity = Number(row.quantity.trim());
+        lines.push(this.canBeExisting(row) && row.existing ? { catalogItemId: row.itemId, quantity, existingPanel: true } : { catalogItemId: row.itemId, quantity });
       } else {
         if (row.description.trim() === '' || !NUMBER.test(row.hours.trim())) {
           return null;
@@ -360,7 +381,7 @@ export class QuoteBuilder {
   });
 
   private readonly draftKey = computed(() =>
-    JSON.stringify([this.discount().trim(), this.draft().map((row) => [row.kind, row.itemId, row.quantity.trim(), row.description.trim(), row.hours.trim()])]),
+    JSON.stringify([this.discount().trim(), this.draft().map((row) => [row.kind, row.itemId, row.quantity.trim(), row.description.trim(), row.hours.trim(), this.canBeExisting(row) && row.existing])]),
   );
   protected readonly dirty = computed(() => {
     const baseline = this.baseline();
@@ -475,7 +496,7 @@ export class QuoteBuilder {
     if (this.draft().length >= MAX_LINES) {
       return;
     }
-    this.draft.update((rows) => [...rows, { key: this.nextKey++, kind, itemId: '', quantity: '1', description: '', hours: '1', was: null }]);
+    this.draft.update((rows) => [...rows, { key: this.nextKey++, kind, itemId: '', quantity: '1', description: '', hours: '1', existing: false, was: null }]);
     this.touched();
   }
 
@@ -497,8 +518,15 @@ export class QuoteBuilder {
     this.touched();
   }
 
-  protected edit(index: number, change: Partial<Pick<DraftLine, 'itemId' | 'quantity' | 'description' | 'hours'>>): void {
-    this.draft.update((rows) => rows.map((row, i) => (i === index ? { ...row, ...change, was: change.itemId ? null : row.was } : row)));
+  // Whether a line may carry the mark: its chosen item is one the API says can be a panel the customer already has.
+  protected canBeExisting(row: DraftLine): boolean {
+    return row.kind === 'catalog' && this.info().items.some((item) => item.id === row.itemId && item.canBeExistingPanel);
+  }
+
+  protected edit(index: number, change: Partial<Pick<DraftLine, 'itemId' | 'quantity' | 'description' | 'hours' | 'existing'>>): void {
+    // Another item is another line: the mark is for the panel that was chosen, so a new choice starts without it.
+    const reset = change.itemId !== undefined ? { existing: false } : {};
+    this.draft.update((rows) => rows.map((row, i) => (i === index ? { ...row, ...change, ...reset, was: change.itemId ? null : row.was } : row)));
     this.touched();
   }
 
@@ -582,7 +610,7 @@ export class QuoteBuilder {
   private resetFrom(detail: QuoteDetail, info: BuilderInfo): void {
     const rows: DraftLine[] = detail.lines.map((line) => {
       if (line.isLabor) {
-        return { key: this.nextKey++, kind: 'labor', itemId: '', quantity: '', description: line.description, hours: String(line.laborHours ?? line.quantity), was: null };
+        return { key: this.nextKey++, kind: 'labor', itemId: '', quantity: '', description: line.description, hours: String(line.laborHours ?? line.quantity), existing: false, was: null };
       }
       const offered = line.catalogItemId !== null && info.items.some((item) => item.id === line.catalogItemId);
       return {
@@ -592,6 +620,7 @@ export class QuoteBuilder {
         quantity: String(line.quantity),
         description: '',
         hours: '',
+        existing: offered && line.existingPanel,
         was: offered ? null : line.description,
       };
     });
@@ -696,6 +725,8 @@ export class QuoteBuilder {
         return { id: `line-${row.key}-item`, label: `${label} item` };
       case 'quantity':
         return { id: `line-${row.key}-quantity`, label: `${label} quantity` };
+      case 'existingPanel':
+        return { id: `line-${row.key}-existing`, label: `${label} existing panel` };
       case 'labor.description':
         return { id: `line-${row.key}-description`, label: `${label} description` };
       case 'labor.hours':
