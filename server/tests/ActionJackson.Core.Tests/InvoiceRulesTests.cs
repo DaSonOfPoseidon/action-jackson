@@ -63,6 +63,21 @@ public class InvoiceRulesTests
     }
 
     [Theory]
+    [InlineData(InvoiceStatus.Draft, false, true)]
+    [InlineData(InvoiceStatus.Sent, true, true)]
+    [InlineData(InvoiceStatus.Overdue, true, true)]
+    [InlineData(InvoiceStatus.Paid, false, false)]
+    [InlineData(InvoiceStatus.Cancelled, false, false)]
+    public void A_payment_needs_sent_or_overdue_and_a_due_date_may_be_set_until_paid_or_cancelled(
+        InvoiceStatus status,
+        bool canRecordPayment,
+        bool canEditDueDate)
+    {
+        Assert.Equal(canRecordPayment, InvoiceRules.CanRecordPayment(status));
+        Assert.Equal(canEditDueDate, InvoiceRules.CanEditDueDate(status));
+    }
+
+    [Theory]
     [InlineData("2026-12-01", null)]
     [InlineData("2026-12-02", null)]
     [InlineData("2027-12-01", null)]

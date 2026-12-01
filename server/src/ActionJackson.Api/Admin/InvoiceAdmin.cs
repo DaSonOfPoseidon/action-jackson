@@ -69,6 +69,7 @@ public sealed record InvoiceDetail(
     IReadOnlyList<PaymentView> Payments,
     IReadOnlyList<string> AllowedStatuses,
     bool CanRecordPayment,
+    bool CanEditDueDate,
     bool PastDue,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
@@ -501,7 +502,7 @@ public sealed class InvoiceAdmin(
         var dueChanged = patch.DueOn is { } sent && sent != current.DueOn;
         if (dueChanged)
         {
-            if (patch.Expected is InvoiceStatus.Paid or InvoiceStatus.Cancelled)
+            if (!InvoiceRules.CanEditDueDate(patch.Expected))
             {
                 return Conflict($"The due date of a {patch.Expected.ToString().ToLowerInvariant()} invoice can't be changed.");
             }
@@ -599,7 +600,7 @@ public sealed class InvoiceAdmin(
             return Conflict(ChangedSentence);
         }
 
-        if (current.Status is not (InvoiceStatus.Sent or InvoiceStatus.Overdue))
+        if (!InvoiceRules.CanRecordPayment(current.Status))
         {
             return Conflict(current.Status switch
             {
@@ -886,7 +887,8 @@ public sealed class InvoiceAdmin(
             row.Notes,
             [.. payments.Select(payment => new PaymentView(payment.Id, payment.Amount, payment.PaidOn, payment.Method.ToString(), payment.Reference, payment.Note, payment.CreatedAt))],
             [.. InvoiceWorkflow.AllowedFrom(row.Status, row.DueOn, today, payments.Count > 0).Select(allowed => allowed.ToString())],
-            row.Status is InvoiceStatus.Sent or InvoiceStatus.Overdue,
+            InvoiceRules.CanRecordPayment(row.Status),
+            InvoiceRules.CanEditDueDate(row.Status),
             InvoiceRules.IsPastDue(row.Status, balance, row.DueOn, today),
             row.CreatedAt,
             row.UpdatedAt);

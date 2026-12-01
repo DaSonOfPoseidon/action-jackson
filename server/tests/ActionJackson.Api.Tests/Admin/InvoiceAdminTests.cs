@@ -334,10 +334,14 @@ public class InvoiceAdminTests(SharedAdminHost shared) : InvoiceTestBase(shared)
     }
 
     [DbTheory]
-    [InlineData(InvoiceStatus.Draft, "Sent,Cancelled", false)]
-    [InlineData(InvoiceStatus.Paid, "", false)]
-    [InlineData(InvoiceStatus.Cancelled, "", false)]
-    public async Task The_allowed_statuses_and_the_payment_flag_follow_the_workflow(InvoiceStatus status, string allowed, bool canPay)
+    [InlineData(InvoiceStatus.Draft, "Sent,Cancelled", false, true)]
+    [InlineData(InvoiceStatus.Paid, "", false, false)]
+    [InlineData(InvoiceStatus.Cancelled, "", false, false)]
+    public async Task The_allowed_statuses_and_the_payment_and_due_date_flags_follow_the_workflow(
+        InvoiceStatus status,
+        string allowed,
+        bool canPay,
+        bool canEditDue)
     {
         var (session, _) = await SignedIn();
         var invoice = await SeedInvoice(
@@ -353,6 +357,7 @@ public class InvoiceAdminTests(SharedAdminHost shared) : InvoiceTestBase(shared)
             allowed.Length == 0 ? [] : allowed.Split(','),
             detail.GetProperty("allowedStatuses").EnumerateArray().Select(s => s.GetString()));
         Assert.Equal(canPay, detail.GetProperty("canRecordPayment").GetBoolean());
+        Assert.Equal(canEditDue, detail.GetProperty("canEditDueDate").GetBoolean());
     }
 
     [DbFact]

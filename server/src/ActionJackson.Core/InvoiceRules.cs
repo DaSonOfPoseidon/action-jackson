@@ -29,6 +29,13 @@ public static partial class InvoiceRules
     // What is still owed. A payment is never more than the balance, so this is never below 0.
     public static decimal Balance(decimal total, decimal paid) => total - paid;
 
+    // A payment may be recorded on a Sent or Overdue invoice only: a Draft is not yet sent, a Paid one owes nothing and a
+    // Cancelled one is void. The detail says so (`canRecordPayment`), and the payment endpoint asks the same rule.
+    public static bool CanRecordPayment(InvoiceStatus status) => status is InvoiceStatus.Sent or InvoiceStatus.Overdue;
+
+    // The due date may be set while the invoice is a Draft, Sent or Overdue; a Paid or Cancelled invoice keeps its own.
+    public static bool CanEditDueDate(InvoiceStatus status) => status is InvoiceStatus.Draft or InvoiceStatus.Sent or InvoiceStatus.Overdue;
+
     // Sent or Overdue, something still owed, and the due date is behind Chicago's today.
     public static bool IsPastDue(InvoiceStatus status, decimal balance, DateOnly? dueOn, DateOnly today) =>
         status is InvoiceStatus.Sent or InvoiceStatus.Overdue && balance > 0m && dueOn is { } due && due < today;
