@@ -45,6 +45,47 @@ public static class AdminEndpoints
             (ConsultationAdmin consultations, string site, string requestNumber, HttpContext http, CancellationToken cancellationToken) =>
                 consultations.PatchAsync(site, requestNumber, http, cancellationToken));
 
+        // Appointments of both business sites, and each site's opening hours. The list reads each site through its
+        // own context; everything else names one site in the route, and the handler checks it is lan or car. The
+        // id is a GUID and the date a YYYY-MM-DD, both checked in the handler.
+        admin.MapGet("/appointments", (AppointmentAdmin appointments, HttpContext http, CancellationToken cancellationToken) =>
+            appointments.ListAsync(http, cancellationToken));
+
+        admin.MapGet(
+            "/{site}/appointments/{id}",
+            (AppointmentAdmin appointments, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                appointments.GetAsync(site, id, http, cancellationToken));
+
+        admin.MapGet(
+            "/{site}/appointments/{id}/availability",
+            (AppointmentAdmin appointments, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                appointments.StartsAsync(site, id, http, cancellationToken));
+
+        admin.MapPatch(
+            "/{site}/appointments/{id}",
+            (AppointmentAdmin appointments, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                appointments.PatchAsync(site, id, http, cancellationToken));
+
+        admin.MapGet(
+            "/{site}/availability",
+            (AvailabilityAdmin availability, string site, HttpContext http, CancellationToken cancellationToken) =>
+                availability.GetAsync(site, http, cancellationToken));
+
+        admin.MapPut(
+            "/{site}/availability/rules",
+            (AvailabilityAdmin availability, string site, HttpContext http, CancellationToken cancellationToken) =>
+                availability.PutRulesAsync(site, http, cancellationToken));
+
+        admin.MapPost(
+            "/{site}/availability/blackouts",
+            (AvailabilityAdmin availability, string site, HttpContext http, CancellationToken cancellationToken) =>
+                availability.AddBlackoutAsync(site, http, cancellationToken));
+
+        admin.MapDelete(
+            "/{site}/availability/blackouts/{date}",
+            (AvailabilityAdmin availability, string site, string date, HttpContext http, CancellationToken cancellationToken) =>
+                availability.RemoveBlackoutAsync(site, date, http, cancellationToken));
+
         return admin;
     }
 }

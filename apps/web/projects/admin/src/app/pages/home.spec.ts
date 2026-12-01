@@ -10,6 +10,7 @@ import { Home } from './home';
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 const LIST = (r: { url: string }) => r.url === '/api/admin/consultations';
+const APPOINTMENTS = (r: { url: string }) => r.url === '/api/admin/appointments';
 const ME = { email: 'admin@example.test', roles: ['superadmin'] };
 
 // The page as the router opens it: the guard has already asked who is signed in, so `signedIn` makes the session know the
@@ -34,14 +35,21 @@ async function setup(signedIn = false) {
     await turn();
     await fixture.whenStable();
   };
-  return { root, http, navigateSpy, session, settle };
+  // The appointment counts are their own component, loaded when the page is shown: two list calls, answered with nothing.
+  const queues = async () => {
+    await settle();
+    http.expectOne((r) => APPOINTMENTS(r) && !r.params.has('status')).flush({ items: [], truncated: false });
+    http.expectOne((r) => APPOINTMENTS(r) && r.params.get('status') === 'NeedsReview').flush({ items: [], truncated: false });
+    await settle();
+  };
+  return { root, http, navigateSpy, session, settle, queues };
 }
 
 describe('Home', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
   it('says who is signed in and counts the new consultation requests of each site, from the list endpoint', async () => {
-    const { root, http, settle } = await setup(true);
+    const { root, http, settle, queues } = await setup(true);
     const lan = http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan');
     const car = http.expectOne((r) => LIST(r) && r.params.get('site') === 'car');
     for (const request of [lan, car]) {
@@ -51,53 +59,58 @@ describe('Home', () => {
     lan.flush({ items: [listItem(), listItem({ requestNumber: '22222222' }), listItem({ requestNumber: '33333333' })], next: null });
     car.flush({ items: [listItem({ site: 'car' })], next: null });
     await settle();
+    await queues();
 
     expect(root.querySelector('h1')!.textContent).toBe('Home');
     expect(root.textContent).toContain('Signed in as admin@example.test.');
-    const lines = [...root.querySelectorAll('.queues li')].map((li) => li.textContent!.replace(/\s+/g, ' ').trim());
+    const lines = [...root.querySelectorAll('section[aria-labelledby="waiting-title"] .queues li')].map((li) => li.textContent!.replace(/\s+/g, ' ').trim());
     expect(lines).toEqual(['3 new consultation requests Networking', '1 new consultation request Car audio']);
   });
 
   it('links each count to the list filtered to that site and New, and the last link to the whole list', async () => {
-    const { root, http, settle } = await setup(true);
+    const { root, http, settle, queues } = await setup(true);
     http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan').flush({ items: [], next: null });
     http.expectOne((r) => LIST(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
     await settle();
+    await queues();
 
-    const hrefs = [...root.querySelectorAll('.queues a')].map((a) => a.getAttribute('href'));
+    const hrefs = [...root.querySelectorAll('section[aria-labelledby="waiting-title"] .queues a')].map((a) => a.getAttribute('href'));
     expect(hrefs).toEqual(['/consultations?site=lan&status=New', '/consultations?site=car&status=New']);
-    expect(root.querySelector('.all a')!.getAttribute('href')).toBe('/consultations');
-    expect(root.querySelector('.count')!.textContent).toBe('0');
+    expect(root.querySelector('section[aria-labelledby="waiting-title"] .all a')!.getAttribute('href')).toBe('/consultations');
+    expect(root.querySelector('section[aria-labelledby="waiting-title"] .count')!.textContent).toBe('0');
   });
 
   it('shows 100+ when a site has more new requests than a page holds', async () => {
-    const { root, http, settle } = await setup(true);
+    const { root, http, settle, queues } = await setup(true);
     http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan').flush({ items: Array.from({ length: 100 }, () => listItem()), next: 'MORE' });
     http.expectOne((r) => LIST(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
     await settle();
+    await queues();
 
-    expect(root.querySelector('.count')!.textContent).toBe('100+');
+    expect(root.querySelector('section[aria-labelledby="waiting-title"] .count')!.textContent).toBe('100+');
   });
 
   it('says it could not count, and Try again counts again, when the API fails', async () => {
-    const { root, http, settle } = await setup(true);
+    const { root, http, settle, queues } = await setup(true);
     http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan').flush(problem(503), { status: 503, statusText: 'Unavailable' });
     http.expectOne((r) => LIST(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
     await settle();
+    await queues();
 
-    expect(root.querySelector('.queues')).toBeNull();
-    expect(root.querySelector('[role="alert"]')!.textContent).toContain("can't reach its server");
-    root.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    const waiting = 'section[aria-labelledby="waiting-title"]';
+    expect(root.querySelector(`${waiting} .queues`)).toBeNull();
+    expect(root.querySelector(`${waiting} [role="alert"]`)!.textContent).toContain("can't reach its server");
+    root.querySelector<HTMLButtonElement>(`${waiting} [role="alert"] button`)!.click();
     await settle();
     http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan').flush({ items: [listItem()], next: null });
     http.expectOne((r) => LIST(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
     await settle();
 
-    expect(root.querySelectorAll('.queues li')).toHaveLength(2);
+    expect(root.querySelectorAll(`${waiting} .queues li`)).toHaveLength(2);
   });
 
   it('says it cannot tell, and offers another try, when the API did not answer about the session', async () => {
-    const { root, http, session, settle } = await setup();
+    const { root, http, session, settle, queues } = await setup();
     const check = session.check();
     http.expectOne('/api/admin/auth/me').flush({ title: 'Service Unavailable', status: 503 }, { status: 503, statusText: 'Unavailable' });
     await check;
@@ -106,6 +119,7 @@ describe('Home', () => {
     expect(root.textContent).toContain('Your session could not be checked right now');
     expect(root.textContent).not.toContain('Signed in as');
     expect(root.querySelector('.queues')).toBeNull();
+    expect(root.querySelector('aj-appointment-queues')).toBeNull();
 
     root.querySelector<HTMLButtonElement>('.retry')!.click();
     await settle();
@@ -117,7 +131,8 @@ describe('Home', () => {
     http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan').flush({ items: [], next: null });
     http.expectOne((r) => LIST(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
     await settle();
-    expect(root.querySelectorAll('.queues li')).toHaveLength(2);
+    await queues();
+    expect(root.querySelectorAll('section[aria-labelledby="waiting-title"] .queues li')).toHaveLength(2);
   });
 
   it('goes to the sign-in page when the other try finds the session ended', async () => {

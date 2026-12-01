@@ -95,6 +95,11 @@ public sealed class BookingRules(
         return [.. Grid(date).Where(time => Check(date, time, kind, duration) == SlotCheck.Open)];
     }
 
+    // Whether a booking of [start, end) and this kind clashes with the blocking appointments this was built
+    // with (Conflicts, below), for an appointment whose time is kept and so is not checked against the hours.
+    public bool ConflictsWith(DateTimeOffset start, DateTimeOffset end, string kind) =>
+        Conflicts(start, end, kind, blocking);
+
     // Whether a booking of [start, end) and this kind clashes with the blocking appointments:
     // - it overlaps one (touching is fine);
     // - it takes the whole day and an appointment already starts that Chicago date;

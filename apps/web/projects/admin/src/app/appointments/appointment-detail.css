@@ -1,0 +1,87 @@
+:host {
+  display: block;
+}
+
+.back {
+  margin: 0 0 1rem;
+}
+
+.identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.when {
+  margin: 0.5rem 0 0;
+  font-weight: 600;
+}
+
+/* A phone gets the update form first (it is what the admin came to do), then what the customer booked. From 64rem the form sits
+   beside the facts and stays in view while they are read. */
+.layout {
+  display: grid;
+  gap: 0;
+}
+
+.save-status {
+  margin-top: 1rem;
+}
+
+.reschedule {
+  min-width: 0;
+  margin: 0 0 1.25rem;
+  padding: 0.75rem 1rem 0.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+}
+
+.reschedule legend {
+  padding: 0 0.5rem;
+  font-weight: 600;
+}
+
+.line {
+  display: block;
+}
+
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--rule);
+}
+
+.history .at {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.history .by {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 64rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    gap: 0 1.5rem;
+    align-items: start;
+  }
+
+  .manage {
+    position: sticky;
+    top: 1rem;
+  }
+}

@@ -9,7 +9,6 @@ using ActionJackson.Core.Validation;
 using ActionJackson.Data;
 using ActionJackson.Data.Entities;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace ActionJackson.Api.Business;
 
@@ -32,17 +31,6 @@ internal sealed class AppointmentBooking(
     EmailOutboxWriter outbox,
     TimeProvider clock)
 {
-    // The constraints of the appointments table (see BusinessSchemaSql and the Initial migration of lan).
-    internal const string NoOverlapConstraint = "appointments_no_overlap";
-    internal const string QuoteIndex = "ix_appointments_quote_id";
-
-    private const string ExclusionViolation = "23P01";
-    private const string DeadlockDetected = "40P01";
-    private const string SerializationFailure = "40001";
-
-    // A booking is decided again, this many attempts in all, when the database cancels it to end a deadlock.
-    private const int MaxAttempts = 3;
-
     // Most days one availability request may cover.
     private const int MaxRangeDays = 31;
 
@@ -107,7 +95,7 @@ internal sealed class AppointmentBooking(
         if (first <= last)
         {
             var db = SiteDbContexts.For(services, site);
-            var rules = await LoadRulesAsync(db, first, last, now, options.Limits.Booking.DaysAhead, cancellationToken);
+            var rules = await BookingData.LoadRulesAsync(db, first, last, now, options.Limits.Booking.DaysAhead, cancellationToken);
             for (var date = first; date <= last; date = date.AddDays(1))
             {
                 var starts = rules.OpenStarts(date, kind!, duration);
@@ -172,7 +160,7 @@ internal sealed class AppointmentBooking(
                     token => BookAsync(db, site, options, request, key, endpoint, hash, sourceIp, userAgent, http.Response, token),
                     cancellationToken);
             }
-            catch (Exception e) when (attempt < MaxAttempts && IsDeadlock(e))
+            catch (Exception e) when (attempt < BookingData.MaxAttempts && BookingData.IsDeadlock(e))
             {
                 // Two bookings that overlap in time but not by date wait for each other's insert, and the
                 // database ends the deadlock by cancelling one. That one rolled back whole: decide it again,
@@ -193,50 +181,11 @@ internal sealed class AppointmentBooking(
 
                 return Idempotency.Answer(winner, site, endpoint, hash, http.Response);
             }
-            catch (DbUpdateException e) when (MapConstraintViolation(e) is { } conflict)
+            catch (DbUpdateException e) when (BookingData.MapConstraintViolation(e) is { } conflict)
             {
                 return conflict;
             }
         }
-    }
-
-    // True when the error is, or wraps, a Postgres deadlock or serialization failure. EF's default execution
-    // strategy wraps these in an InvalidOperationException ("likely due to a transient failure").
-    internal static bool IsDeadlock(Exception error)
-    {
-        for (var e = error; e is not null; e = e.InnerException)
-        {
-            if (e is PostgresException { SqlState: DeadlockDetected or SerializationFailure })
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    // The 409 for a booking the database refused: an overlap with another appointment, or a second
-    // appointment for a quote. Null for any other error. These happen only when the checks in BookAsync were
-    // passed by two requests that no lock made take turns, and answer the same as the checks do.
-    internal static IResult? MapConstraintViolation(Exception error)
-    {
-        var postgres = error as PostgresException ?? (error as DbUpdateException)?.InnerException as PostgresException;
-        if (postgres is null)
-        {
-            return null;
-        }
-
-        if (postgres.SqlState == ExclusionViolation && postgres.ConstraintName == NoOverlapConstraint)
-        {
-            return TimeTaken();
-        }
-
-        if (UniqueNumber.IsUniqueViolation(error, QuoteIndex))
-        {
-            return QuoteBooked();
-        }
-
-        return null;
     }
 
     // Inside the transaction. Returns the answer; anything it returns other than the 201 has written nothing.
@@ -315,7 +264,7 @@ internal sealed class AppointmentBooking(
         AppointmentStatus[] blocking = [.. AppointmentStatuses.Blocking];
         if (await db.Appointments.AnyAsync(a => a.QuoteId == quote.Id && blocking.Contains(a.Status), cancellationToken))
         {
-            return QuoteBooked();
+            return BookingData.QuoteBooked();
         }
 
         var cutoff = now - TimeSpan.FromHours(24);
@@ -330,7 +279,7 @@ internal sealed class AppointmentBooking(
         }
 
         // The date is checked against the window before anything is built around it: the query window of
-        // LoadRulesAsync adds days on both sides, which a date at the end of the calendar cannot take.
+        // BookingData.LoadRulesAsync adds days on both sides, which a date at the end of the calendar cannot take.
         switch (BookingRules.CheckWindow(request.Date, now, options.Limits.Booking.DaysAhead))
         {
             case SlotCheck.Past:
@@ -339,9 +288,9 @@ internal sealed class AppointmentBooking(
                 return Invalid("date", $"Appointments can be booked up to {options.Limits.Booking.DaysAhead} days ahead.");
         }
 
-        await LockDayAsync(db, site, request.Date, cancellationToken);
+        await BookingData.LockDayAsync(db, site, request.Date, cancellationToken);
 
-        var rules = await LoadRulesAsync(db, request.Date, request.Date, now, options.Limits.Booking.DaysAhead, cancellationToken);
+        var rules = await BookingData.LoadRulesAsync(db, request.Date, request.Date, now, options.Limits.Booking.DaysAhead, cancellationToken);
         switch (rules.Check(request.Date, request.Time, request.Kind, request.Duration))
         {
             case SlotCheck.Past:
@@ -353,7 +302,7 @@ internal sealed class AppointmentBooking(
             case SlotCheck.Closed:
                 return Invalid("time", "We have no appointments at that time.");
             case SlotCheck.Conflict:
-                return TimeTaken();
+                return BookingData.TimeTaken();
         }
 
         var appointment = new Appointment
@@ -426,57 +375,12 @@ internal sealed class AppointmentBooking(
         return Results.Text(json, "application/json", System.Text.Encoding.UTF8, StatusCodes.Status201Created);
     }
 
-    // The rules for the dates first..last: the weekday rules, the blackout dates among them, and the
-    // blocking appointments that touch them. Appointments are at most 12 hours long, and a date's starts
-    // may overlap the day before and after, so the window has a day of margin on each side.
-    private static async Task<BookingRules> LoadRulesAsync(
-        BusinessDbContext db,
-        DateOnly first,
-        DateOnly last,
-        DateTimeOffset now,
-        int daysAhead,
-        CancellationToken cancellationToken)
-    {
-        var from = BusinessTime.StartOfDay(first).AddDays(-1);
-        var until = BusinessTime.StartOfDay(last.AddDays(1)).AddDays(1);
-        AppointmentStatus[] blocking = [.. AppointmentStatuses.Blocking];
-
-        var openings = await db.AvailabilityRules
-            .AsNoTracking()
-            .Select(rule => new OpeningRule(rule.DayOfWeek, rule.Opens, rule.Closes, rule.SlotMinutes))
-            .ToListAsync(cancellationToken);
-        var blackouts = await db.BlackoutDates
-            .AsNoTracking()
-            .Where(blackout => blackout.Date >= first && blackout.Date <= last)
-            .Select(blackout => blackout.Date)
-            .ToListAsync(cancellationToken);
-        var held = await db.Appointments
-            .AsNoTracking()
-            .Where(a => blocking.Contains(a.Status) && a.StartsAt < until && a.EndsAt > from)
-            .Select(a => new BookedSlot(a.StartsAt, a.EndsAt, a.Kind))
-            .ToListAsync(cancellationToken);
-        return new BookingRules(openings, blackouts.ToHashSet(), held, now, daysAhead);
-    }
-
     // Held until the transaction ends: two requests with one idempotency key take turns.
     private static Task LockKeyAsync(BusinessDbContext db, Site site, string key, CancellationToken cancellationToken)
     {
         var lockKey = $"{site.Schema()}:key:{key}";
         return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", cancellationToken);
     }
-
-    // Held until the transaction ends: two bookings for one Chicago date take turns.
-    private static Task LockDayAsync(BusinessDbContext db, Site site, DateOnly date, CancellationToken cancellationToken)
-    {
-        var key = $"{site.Schema()}:day:{date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
-        return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
-    }
-
-    private static IResult TimeTaken() =>
-        Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: "That time isn't available.");
-
-    private static IResult QuoteBooked() =>
-        Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: "This quote already has an appointment.");
 
     private static IResult Invalid(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });

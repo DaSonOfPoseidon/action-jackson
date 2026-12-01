@@ -1,0 +1,117 @@
+:host {
+  display: block;
+}
+
+.site-pick {
+  max-width: 16rem;
+  margin-bottom: 1.25rem;
+}
+
+.panel {
+  margin-bottom: 1.5rem;
+}
+
+.empty-note {
+  margin: 0 0 1rem;
+}
+
+.day {
+  min-width: 0;
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 1rem 0.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+}
+
+.day legend {
+  padding: 0 0.5rem;
+  font-weight: 600;
+}
+
+/* The checkbox and its label are always on one line. */
+.open-line {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.open-line input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.open-line label {
+  font-weight: 600;
+}
+
+.times {
+  display: grid;
+  gap: 0 1rem;
+}
+
+.times .input:disabled {
+  opacity: 1;
+  color: var(--aj-text-muted);
+}
+
+.blackouts {
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.blackouts li {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.blackouts .date {
+  font-weight: 600;
+}
+
+.blackouts .reason {
+  overflow-wrap: anywhere;
+}
+
+.blackouts .btn {
+  justify-self: start;
+}
+
+.add {
+  margin-top: 1rem;
+}
+
+.add-title {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.add-fields {
+  display: grid;
+  gap: 0 1rem;
+}
+
+.status {
+  margin-top: 1rem;
+}
+
+@media (min-width: 40rem) {
+  .times {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .blackouts li {
+    grid-template-columns: 12rem 1fr auto;
+  }
+
+  .add-fields {
+    grid-template-columns: 12rem 1fr;
+  }
+}

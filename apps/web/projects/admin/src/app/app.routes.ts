@@ -30,6 +30,21 @@ export const routes: Routes = [
         loadComponent: () => import('./consultations/consultation-detail').then((m) => m.ConsultationDetailPage),
         title: `Consultation request · ${SUFFIX}`,
       },
+      {
+        path: 'appointments',
+        loadComponent: () => import('./appointments/appointment-list').then((m) => m.AppointmentList),
+        title: `Appointments · ${SUFFIX}`,
+      },
+      {
+        path: 'appointments/:site/:id',
+        loadComponent: () => import('./appointments/appointment-detail').then((m) => m.AppointmentDetailPage),
+        title: `Appointment · ${SUFFIX}`,
+      },
+      {
+        path: 'availability',
+        loadComponent: () => import('./availability/availability-page').then((m) => m.AvailabilityPage),
+        title: `Availability · ${SUFFIX}`,
+      },
       { path: '**', component: NotFound, title: `Page not found · ${SUFFIX}` },
     ],
   },
