@@ -13,13 +13,13 @@ namespace ActionJackson.Api.Tests.Admin;
 // The quote builder against settings and catalog rows that these tests change: the labor rate and the deposit
 // items. The tests of QuoteAdminTests read the seeded values, so a test that changes them lives in a class (and so a
 // database) of its own, and puts them back.
-public class QuoteAdminEnvironmentTests(TestDatabase database) : IClassFixture<TestDatabase>, IDisposable
+public class QuoteAdminEnvironmentTests(SharedAdminHost shared) : IClassFixture<SharedAdminHost>
 {
     private static readonly DateTimeOffset Base = new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly AdminHost host = new(database);
+    private TestDatabase database => shared.Database;
 
-    public void Dispose() => host.Dispose();
+    private AdminHost host => shared.Host!;
 
     private async Task<AdminSession> SignedIn()
     {

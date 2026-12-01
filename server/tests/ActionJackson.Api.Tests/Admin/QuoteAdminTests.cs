@@ -17,15 +17,15 @@ namespace ActionJackson.Api.Tests.Admin;
 // one database, so every test finds its own rows by a token of its own in the name (the list's search), makes its own
 // session (its own client address), and never changes what the other tests read (the seeded catalog and labor rate:
 // QuoteAdminEnvironmentTests has the tests that do).
-public class QuoteAdminTests(TestDatabase database) : IClassFixture<TestDatabase>, IDisposable
+public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdminHost>
 {
     private const string List = "/api/admin/quotes";
 
     private static readonly DateTimeOffset Base = new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly AdminHost host = new(database);
+    private TestDatabase database => shared.Database;
 
-    public void Dispose() => host.Dispose();
+    private AdminHost host => shared.Host!;
 
     private static string Token() => $"zz{Guid.NewGuid():N}"[..14];
 
