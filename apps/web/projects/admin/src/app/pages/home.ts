@@ -1,6 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { AppointmentQueues } from '../appointments/appointment-queues';
 import { type ConsultationFailure, ConsultationApi, statusOf } from '../consultations/consultation-api';
 import { NO_FILTERS, SITES, SITE_LABELS, type Site } from '../consultations/consultation-models';
 import { AdminSession } from '../session/admin-session';
@@ -19,12 +20,13 @@ interface Queue {
 }
 
 // The admin's home page, behind the session guard. It shows what is waiting: the New consultation requests of each site, from
-// the list endpoint (no endpoint of its own), each linking to the list filtered to that site and New. The admin's other
-// sections arrive in later units. With no answer from the API about the session it says it cannot tell, and offers another try.
+// the list endpoint (no endpoint of its own), each linking to the list filtered to that site and New, and the appointments of
+// today and the ones that need review (AppointmentQueues). The admin's other sections arrive in later units. With no answer
+// from the API about the session it says it cannot tell, and offers another try.
 @Component({
   selector: 'aj-admin-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminStatus, RouterLink],
+  imports: [AdminStatus, AppointmentQueues, RouterLink],
   styleUrl: './home.css',
   template: `
     <div class="page-head">
@@ -64,6 +66,10 @@ interface Queue {
           <p class="all"><a [routerLink]="['/consultations']">See every consultation request</a></p>
         }
       </section>
+      <!-- Its own chunk: the home page loads with the app, and the count is a second call anyway. -->
+      @defer (on immediate) {
+        <aj-appointment-queues />
+      }
     }
   `,
 })

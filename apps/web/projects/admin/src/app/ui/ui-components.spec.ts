@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AdminStatus, type AdminStatusState } from './admin-status';
-import { SiteBadge, StatusBadge } from './badges';
+import { AppointmentStatusBadge, SiteBadge, StatusBadge } from './badges';
 import { DetailPanel } from './detail-panel';
 import { FilterBar } from './filter-bar';
 import { StatusTrack } from './status-track';
@@ -45,6 +45,38 @@ describe('StatusBadge', () => {
 
   it('shows a status it does not know as it came, with no look of its own', async () => {
     const { root } = await render(StatusBadge, { status: 'Archived' });
+
+    expect(root.querySelector('.badge')!.textContent).toBe('Archived');
+  });
+});
+
+describe('AppointmentStatusBadge', () => {
+  it.each([
+    ['Scheduled', 'Scheduled', 'badge-active'],
+    ['Confirmed', 'Confirmed', 'badge-active'],
+    ['InProgress', 'In progress', 'badge-active'],
+    ['Completed', 'Completed', 'badge-done'],
+    ['Cancelled', 'Cancelled', 'badge-closed'],
+    ['NoShow', 'No show', 'badge-closed'],
+    ['NeedsReview', 'Needs review', 'badge-new'],
+  ])('says %s in words, with its own look', async (status, words, tone) => {
+    const { root } = await render(AppointmentStatusBadge, { status });
+    const badge = root.querySelector('.badge')!;
+
+    expect(badge.textContent!.replace('✓', '').trim()).toBe(words);
+    expect(badge.classList.contains(tone)).toBe(true);
+  });
+
+  it('adds a check, hidden from a screen reader, to Completed only', async () => {
+    const done = await render(AppointmentStatusBadge, { status: 'Completed' });
+    const open = await render(AppointmentStatusBadge, { status: 'Confirmed' });
+
+    expect(done.root.querySelector('[aria-hidden="true"]')?.textContent).toBe('✓');
+    expect(open.root.querySelector('[aria-hidden]')).toBeNull();
+  });
+
+  it('shows a status it does not know as it came, with no look of its own', async () => {
+    const { root } = await render(AppointmentStatusBadge, { status: 'Archived' });
 
     expect(root.querySelector('.badge')!.textContent).toBe('Archived');
   });

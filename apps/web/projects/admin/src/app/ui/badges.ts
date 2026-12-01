@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { appointmentStatusLabel, isAppointmentStatus } from '../appointments/appointment-models';
 import { isStatus, siteLabel, statusLabel } from '../consultations/consultation-models';
 
 // The status of a request as a pill. The word is always there: the fill, the outline and the check carry the rest, so no
@@ -24,6 +25,37 @@ export class StatusBadge {
       case 'Completed':
         return 'badge-done';
       case 'Closed':
+        return 'badge-closed';
+      default:
+        return 'badge-active';
+    }
+  });
+}
+
+// The status of an appointment as a pill, on the same terms as a request's: the word is always there. Needs review is the one
+// solid pill, because it is the one that wants an answer; Cancelled and No show are dashed, as a Closed request is.
+@Component({
+  selector: 'aj-appointment-status',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<span class="badge" [class]="tone()">@if (done()) {<span aria-hidden="true">&#10003;</span>}{{ label() }}</span>`,
+})
+export class AppointmentStatusBadge {
+  readonly status = input.required<string>();
+
+  protected readonly label = computed(() => appointmentStatusLabel(this.status()));
+  protected readonly done = computed(() => this.status() === 'Completed');
+  protected readonly tone = computed(() => {
+    const status = this.status();
+    if (!isAppointmentStatus(status)) {
+      return '';
+    }
+    switch (status) {
+      case 'NeedsReview':
+        return 'badge-new';
+      case 'Completed':
+        return 'badge-done';
+      case 'Cancelled':
+      case 'NoShow':
         return 'badge-closed';
       default:
         return 'badge-active';

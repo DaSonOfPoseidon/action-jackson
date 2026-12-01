@@ -98,7 +98,8 @@ export class ConsultationApi {
   }
 }
 
-export function failureOf(problem: ApiProblem): ConsultationFailure {
+// `fields` are the JSON paths the page has a place for (the consultation form's by default).
+export function failureOf(problem: ApiProblem, fields: readonly string[] = SAVE_FIELDS): ConsultationFailure {
   if (isOffline(problem)) {
     return { kind: 'offline' };
   }
@@ -108,7 +109,7 @@ export function failureOf(problem: ApiProblem): ConsultationFailure {
     case 409:
       return { kind: 'conflict', detail: problem.detail ?? 'This request changed since you opened it; reload it.' };
     case 400: {
-      const sorted = mapFieldErrors(problem.errors, SAVE_FIELDS, UNREADABLE_CHANGE);
+      const sorted = mapFieldErrors(problem.errors, fields, UNREADABLE_CHANGE);
       return { kind: 'invalid', byField: sorted.byField, other: sorted.other };
     }
     case 429:
