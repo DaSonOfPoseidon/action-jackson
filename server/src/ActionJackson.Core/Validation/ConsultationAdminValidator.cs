@@ -1,69 +1,22 @@
-using System.Globalization;
-using System.Text;
-using System.Text.RegularExpressions;
-
 namespace ActionJackson.Core.Validation;
 
 // Where a page of the admin's consultation list stops: the newest-first order is (created at, site, request
-// number), so the cursor holds those three. A site is told apart by its schema name, and the numbers are only
-// unique within a site. The text is opaque to the client (base64url) and read back strictly, since it is
-// untrusted input: anything that is not exactly what Encode writes is refused.
-public sealed partial record ConsultationCursor(DateTimeOffset CreatedAt, Site Site, string RequestNumber)
+// number), so the cursor holds those three. See ListCursor for the text.
+public sealed record ConsultationCursor(DateTimeOffset CreatedAt, Site Site, string RequestNumber)
 {
-    private const int MaxLength = 120;
-
-    public string Encode()
-    {
-        var payload = $"{CreatedAt.UtcTicks.ToString(CultureInfo.InvariantCulture)}.{Site.Schema()}.{RequestNumber}";
-        return Convert.ToBase64String(Encoding.UTF8.GetBytes(payload)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-    }
+    public string Encode() => ListCursor.Encode(CreatedAt, Site, RequestNumber);
 
     public static bool TryDecode(string? text, out ConsultationCursor? cursor)
     {
         cursor = null;
-        if (string.IsNullOrEmpty(text) || text.Length > MaxLength || !Base64Url().IsMatch(text))
+        if (!ListCursor.TryDecode(text, out var createdAt, out var site, out var number))
         {
             return false;
         }
 
-        string payload;
-        try
-        {
-            var padded = text.Replace('-', '+').Replace('_', '/');
-            padded = padded.PadRight(padded.Length + ((4 - (padded.Length % 4)) % 4), '=');
-            payload = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(padded));
-        }
-        catch (Exception e) when (e is FormatException or ArgumentException)
-        {
-            return false;
-        }
-
-        var match = Payload().Match(payload);
-        if (!match.Success
-            || !long.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var ticks)
-            || ticks > DateTime.MaxValue.Ticks
-            || !BusinessSites.TryParse(match.Groups[2].Value, out var site))
-        {
-            return false;
-        }
-
-        var decoded = new ConsultationCursor(new DateTimeOffset(ticks, TimeSpan.Zero), site, match.Groups[3].Value);
-
-        // Only the one spelling Encode writes: no leading zeros, no other way to say the same cursor.
-        if (decoded.Encode() != text)
-        {
-            return false;
-        }
-
-        cursor = decoded;
+        cursor = new ConsultationCursor(createdAt, site, number);
         return true;
     }
-
-    [GeneratedRegex("^[A-Za-z0-9_-]+$", RegexOptions.CultureInvariant)]
-    private static partial Regex Base64Url();
-
-    [GeneratedRegex("^([0-9]{1,19})\\.([a-z]+)\\.([0-9]{8})$", RegexOptions.CultureInvariant)]
-    private static partial Regex Payload();
 }
 
 // The checked parameters of GET /api/admin/consultations.
@@ -74,11 +27,11 @@ public sealed record ConsultationListQuery(
     int Limit,
     ConsultationCursor? Before);
 
-public static partial class ConsultationListQueryValidator
+public static class ConsultationListQueryValidator
 {
-    public const int DefaultLimit = 50;
-    public const int MaxLimit = 100;
-    public const int MaxSearchLength = 100;
+    public const int DefaultLimit = ListParameters.DefaultLimit;
+    public const int MaxLimit = ListParameters.MaxLimit;
+    public const int MaxSearchLength = ListParameters.MaxSearchLength;
 
     // Every argument is the raw query-string text, or null when the parameter is absent. A parameter that is
     // blank counts as absent. The errors are keyed by the parameter's name.
@@ -93,18 +46,7 @@ public static partial class ConsultationListQueryValidator
         var errors = new ValidationErrors();
         query = null;
 
-        Site? parsedSite = null;
-        if (!string.IsNullOrWhiteSpace(site))
-        {
-            if (BusinessSites.TryParse(site, out var found))
-            {
-                parsedSite = found;
-            }
-            else
-            {
-                errors.Add("site", "Choose lan or car.");
-            }
-        }
+        var parsedSite = ListParameters.ParseSite(errors, site);
 
         ConsultationStatus? parsedStatus = null;
         if (!string.IsNullOrWhiteSpace(status))
@@ -119,30 +61,8 @@ public static partial class ConsultationListQueryValidator
             }
         }
 
-        string? search = null;
-        if (!string.IsNullOrWhiteSpace(q))
-        {
-            search = q.Trim();
-            if (search.Length > MaxSearchLength)
-            {
-                errors.Add("q", $"The search must be at most {MaxSearchLength} characters.");
-            }
-            else if (!FieldRules.IsSingleLine(search))
-            {
-                errors.Add("q", "The search has characters that are not allowed.");
-            }
-        }
-
-        var parsedLimit = DefaultLimit;
-        if (!string.IsNullOrWhiteSpace(limit))
-        {
-            if (!DigitsOnly().IsMatch(limit)
-                || !int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out parsedLimit)
-                || parsedLimit is < 1 or > MaxLimit)
-            {
-                errors.Add("limit", $"The limit must be a whole number from 1 to {MaxLimit}.");
-            }
-        }
+        var search = ListParameters.ParseSearch(errors, q);
+        var parsedLimit = ListParameters.ParseLimit(errors, limit);
 
         ConsultationCursor? cursor = null;
         if (!string.IsNullOrWhiteSpace(before) && !ConsultationCursor.TryDecode(before, out cursor))
@@ -157,9 +77,6 @@ public static partial class ConsultationListQueryValidator
 
         return errors;
     }
-
-    [GeneratedRegex("^[0-9]{1,9}$", RegexOptions.CultureInvariant)]
-    private static partial Regex DigitsOnly();
 }
 
 // The body of PATCH /api/admin/{site}/consultations/{requestNumber}. Status is the move (absent for a notes-only
