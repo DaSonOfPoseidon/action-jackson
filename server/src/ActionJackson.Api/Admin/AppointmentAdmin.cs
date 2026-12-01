@@ -284,6 +284,20 @@ public sealed class AppointmentAdmin(IServiceProvider services, CoreDbContext co
 
         var now = clock.GetUtcNow();
         var movesIntoBlocking = moves && AppointmentStatuses.IsBlocking(to) && !AppointmentStatuses.IsBlocking(patch.Expected);
+
+        // A Rejected quote holds no appointment (the admin refuses to reject a quote that has an active one), so an appointment of
+        // one does not take a holding status again. The quote's row is locked first, before the days': a rejection under way
+        // and this move take turns.
+        if (movesIntoBlocking && current.QuoteId is { } quoteId)
+        {
+            await BookingData.LockQuoteAsync(db, site, quoteId, cancellationToken);
+            var quoteStatus = await db.Quotes.AsNoTracking().Where(q => q.Id == quoteId).Select(q => q.Status).SingleAsync(cancellationToken);
+            if (quoteStatus == QuoteStatus.Rejected)
+            {
+                return Conflict("This appointment's quote is rejected. Reopen the quote first.");
+            }
+        }
+
         if (timeChanged || movesIntoBlocking)
         {
             var newDate = timeChanged ? patch.Reschedule!.Date : BusinessTime.LocalDate(current.StartsAt);
@@ -421,7 +435,7 @@ public sealed class AppointmentAdmin(IServiceProvider services, CoreDbContext co
         db.Appointments
             .AsNoTracking()
             .Where(row => row.Id == id)
-            .Select(row => new Current(row.Status, row.Kind, row.Notes, row.StartsAt, row.EndsAt, row.UpdatedAt))
+            .Select(row => new Current(row.Status, row.Kind, row.Notes, row.StartsAt, row.EndsAt, row.UpdatedAt, row.QuoteId))
             .SingleOrDefaultAsync(cancellationToken);
 
     // The query of one site. Up to MaxItems + 1 rows, so the caller can tell whether more matched.
@@ -614,7 +628,8 @@ public sealed class AppointmentAdmin(IServiceProvider services, CoreDbContext co
         string? Notes,
         DateTimeOffset StartsAt,
         DateTimeOffset EndsAt,
-        DateTimeOffset UpdatedAt);
+        DateTimeOffset UpdatedAt,
+        Guid? QuoteId);
 
     private sealed record StoredDetails(string? Phone);
 }

@@ -224,7 +224,9 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   conditional UPDATE takes the quote row's lock first, then the appointment check runs in the same transaction and rolls it back on
   a hit (a 409 "This quote has a booked appointment. Cancel the appointment first."); the public booking reads the same row
   `FOR SHARE` before it reads the quote, so a rejection and a booking take turns (a booking that waits finds the quote Rejected, a
-  rejection that waits finds the appointment). `POST .../quotes/{quoteNumber}/calculate` and `PUT .../quotes/{quoteNumber}/lines`
+  rejection that waits finds the appointment). `Business/BookingData.LockQuoteAsync` is that lock; an admin moving an appointment
+  of a Rejected quote into a holding status (Scheduled, Confirmed, InProgress) takes it too and is refused with a 409 ("Reopen the
+  quote first."), so a Rejected quote never has an active appointment. `POST .../quotes/{quoteNumber}/calculate` and `PUT .../quotes/{quoteNumber}/lines`
   take `{ discountPercent, lines: [ { catalogItemId, quantity } | { labor: { description, hours } } ] }` in order (the PUT also
   `expectedStatus` and `expectedUpdatedAt`); the builder **re-prices an existing quote and never makes one or allocates a number**.
   The calculate endpoint writes nothing and answers the amounts a save would store; the PUT replaces the whole set of lines, the
