@@ -195,8 +195,8 @@ public class ConsultationAdminValidatorTests
 
     // ---- the patch ----
 
-    private static ValidationErrors Patch(out ConsultationPatch? patch, string? status = null, string? expected = "New", string? notes = null) =>
-        ConsultationPatchValidator.Validate(new ConsultationPatchInput(status, expected, notes), out patch);
+    private static ValidationErrors Patch(out ConsultationPatch? patch, string? status = null, string? expected = "New", string? notes = null, bool withVersion = true) =>
+        ConsultationPatchValidator.Validate(new ConsultationPatchInput(status, expected, notes, withVersion ? Moment : null), out patch);
 
     [Fact]
     public void A_status_move_is_read()
@@ -204,7 +204,16 @@ public class ConsultationAdminValidatorTests
         var errors = Patch(out var patch, status: "Contacted");
 
         Assert.True(errors.IsValid);
-        Assert.Equal(new ConsultationPatch(ConsultationStatus.New, ConsultationStatus.Contacted, false, null), patch);
+        Assert.Equal(new ConsultationPatch(ConsultationStatus.New, ConsultationStatus.Contacted, false, null, Moment), patch);
+    }
+
+    [Fact]
+    public void The_version_the_admin_saw_is_required()
+    {
+        var errors = Patch(out var patch, status: "Contacted", withVersion: false);
+
+        Assert.Equal(["expectedUpdatedAt"], errors.Keys);
+        Assert.Null(patch);
     }
 
     [Fact]
@@ -213,14 +222,14 @@ public class ConsultationAdminValidatorTests
         var errors = Patch(out var patch, notes: "  Called back.\nWants Tuesday.  ");
 
         Assert.True(errors.IsValid);
-        Assert.Equal(new ConsultationPatch(ConsultationStatus.New, null, true, "Called back.\nWants Tuesday."), patch);
+        Assert.Equal(new ConsultationPatch(ConsultationStatus.New, null, true, "Called back.\nWants Tuesday.", Moment), patch);
     }
 
     [Fact]
     public void Blank_notes_clear_them()
     {
         Assert.True(Patch(out var patch, notes: "   ").IsValid);
-        Assert.Equal(new ConsultationPatch(ConsultationStatus.New, null, true, null), patch);
+        Assert.Equal(new ConsultationPatch(ConsultationStatus.New, null, true, null, Moment), patch);
     }
 
     [Fact]

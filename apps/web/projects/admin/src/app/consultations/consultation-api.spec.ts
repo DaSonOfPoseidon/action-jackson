@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 import { provideSite } from '@aj/shared';
 import { adminUnauthorizedInterceptor } from '../session/unauthorized.interceptor';
 import { ConsultationApi, isRequestRoute, statusOf } from './consultation-api';
-import { detail, listItem, problem } from './consultation-fixtures';
+import { UPDATED, detail, listItem, problem } from './consultation-fixtures';
 import { NO_FILTERS } from './consultation-models';
 
 function setup() {
@@ -97,10 +97,10 @@ describe('ConsultationApi', () => {
   describe('save', () => {
     it('patches the status the admin saw and what they changed', async () => {
       const { api, http } = setup();
-      const result = api.save('lan', '12345678', { expectedStatus: 'New', status: 'Contacted', adminNotes: 'hi' });
+      const result = api.save('lan', '12345678', { expectedStatus: 'New', expectedUpdatedAt: UPDATED, status: 'Contacted', adminNotes: 'hi' });
       const request = http.expectOne('/api/admin/lan/consultations/12345678');
       expect(request.request.method).toBe('PATCH');
-      expect(request.request.body).toEqual({ expectedStatus: 'New', status: 'Contacted', adminNotes: 'hi' });
+      expect(request.request.body).toEqual({ expectedStatus: 'New', expectedUpdatedAt: UPDATED, status: 'Contacted', adminNotes: 'hi' });
       request.flush(detail({ status: 'Contacted' }));
 
       expect(await result).toMatchObject({ kind: 'ok', value: { status: 'Contacted' } });
@@ -108,7 +108,7 @@ describe('ConsultationApi', () => {
 
     it('carries the API\'s sentence for a 409', async () => {
       const { api, http } = setup();
-      const result = api.save('lan', '12345678', { expectedStatus: 'New', status: 'Closed' });
+      const result = api.save('lan', '12345678', { expectedStatus: 'New', expectedUpdatedAt: UPDATED, status: 'Closed' });
       http.expectOne('/api/admin/lan/consultations/12345678').flush(problem(409, { detail: 'This request changed since you opened it; reload it.' }), { status: 409, statusText: 'Conflict' });
 
       expect(await result).toEqual({ kind: 'conflict', detail: 'This request changed since you opened it; reload it.' });
@@ -116,7 +116,7 @@ describe('ConsultationApi', () => {
 
     it('sorts the errors of a 400 onto status and notes, and the rest into one generic message', async () => {
       const { api, http } = setup();
-      const result = api.save('lan', '12345678', { expectedStatus: 'New', status: 'Closed' });
+      const result = api.save('lan', '12345678', { expectedStatus: 'New', expectedUpdatedAt: UPDATED, status: 'Closed' });
       http
         .expectOne('/api/admin/lan/consultations/12345678')
         .flush(problem(400, { errors: { adminNotes: ['Too long.'], body: ['Send a status.'] } }), { status: 400, statusText: 'Bad Request' });
@@ -130,7 +130,7 @@ describe('ConsultationApi', () => {
     it('does not call for a site or number that cannot name a request', async () => {
       const { api, http } = setup();
 
-      expect(await api.save('lan', 'x', { expectedStatus: 'New', status: 'Closed' })).toEqual({ kind: 'not-found' });
+      expect(await api.save('lan', 'x', { expectedStatus: 'New', expectedUpdatedAt: UPDATED, status: 'Closed' })).toEqual({ kind: 'not-found' });
       http.expectNone(() => true);
     });
   });

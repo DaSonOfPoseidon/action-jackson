@@ -164,12 +164,19 @@ public static partial class ConsultationListQueryValidator
 
 // The body of PATCH /api/admin/{site}/consultations/{requestNumber}. Status is the move (absent for a notes-only
 // save), ExpectedStatus is what the admin saw when they opened the request, and AdminNotes replaces the notes
-// (absent or null leaves them, blank clears them).
-public sealed record ConsultationPatchInput(string? Status, string? ExpectedStatus, string? AdminNotes);
+// (absent or null leaves them, blank clears them). ExpectedUpdatedAt is the updated_at the admin saw, the request's
+// version: the save lands only while it is still that, so a note typed over someone else's note at the same status
+// is a conflict too, not a silent overwrite.
+public sealed record ConsultationPatchInput(string? Status, string? ExpectedStatus, string? AdminNotes, DateTimeOffset? ExpectedUpdatedAt);
 
 // A checked patch. To is null when the status does not move; SetNotes says whether Notes replaces the stored
 // ones (Notes is then null for "no notes").
-public sealed record ConsultationPatch(ConsultationStatus Expected, ConsultationStatus? To, bool SetNotes, string? Notes);
+public sealed record ConsultationPatch(
+    ConsultationStatus Expected,
+    ConsultationStatus? To,
+    bool SetNotes,
+    string? Notes,
+    DateTimeOffset ExpectedUpdatedAt);
 
 public static class ConsultationPatchValidator
 {
@@ -184,6 +191,11 @@ public static class ConsultationPatchValidator
         if (input?.ExpectedStatus is null || !ConsultationWorkflow.TryParse(input.ExpectedStatus, out expected))
         {
             errors.Add("expectedStatus", "Send the status the request had when you opened it.");
+        }
+
+        if (input?.ExpectedUpdatedAt is null)
+        {
+            errors.Add("expectedUpdatedAt", "Send the updatedAt the request had when you opened it.");
         }
 
         ConsultationStatus? to = null;
@@ -209,7 +221,7 @@ public static class ConsultationPatchValidator
 
         if (errors.IsValid)
         {
-            patch = new ConsultationPatch(expected, to, setNotes, notes);
+            patch = new ConsultationPatch(expected, to, setNotes, notes, input!.ExpectedUpdatedAt!.Value);
         }
 
         return errors;

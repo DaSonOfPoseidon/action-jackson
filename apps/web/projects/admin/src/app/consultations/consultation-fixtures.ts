@@ -1,6 +1,9 @@
 // Answers of the consultation API, for the specs of this folder and the pages.
 import { type ConsultationDetail, type ConsultationListItem, type ConsultationStatus } from './consultation-models';
 
+// The updatedAt of the fixtures' detail: the version a save is made against.
+export const UPDATED = '2026-11-20T21:30:00+00:00';
+
 export function listItem(overrides: Partial<ConsultationListItem> = {}): ConsultationListItem {
   return {
     site: 'lan',

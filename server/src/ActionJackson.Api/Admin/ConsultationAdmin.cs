@@ -155,7 +155,7 @@ public sealed partial class ConsultationAdmin(IServiceProvider services, CoreDbC
                 var current = await db.ConsultationRequests
                     .AsNoTracking()
                     .Where(row => row.RequestNumber == requestNumber)
-                    .Select(row => new { row.Status, row.AdminNotes })
+                    .Select(row => new { row.Status, row.AdminNotes, row.UpdatedAt })
                     .SingleOrDefaultAsync(token);
                 if (current is null)
                 {
@@ -163,7 +163,9 @@ public sealed partial class ConsultationAdmin(IServiceProvider services, CoreDbC
                     return;
                 }
 
-                if (current.Status != patch!.Expected)
+                // The version the admin saw, as the database holds it (timestamptz, so UTC, to the microsecond).
+                var expectedAt = patch!.ExpectedUpdatedAt.ToUniversalTime();
+                if (current.Status != patch.Expected || current.UpdatedAt != expectedAt)
                 {
                     refusal = Conflict(ChangedSentence);
                     return;
@@ -183,12 +185,19 @@ public sealed partial class ConsultationAdmin(IServiceProvider services, CoreDbC
                     return;
                 }
 
-                // The write only lands while the status is still the one the admin saw: a second admin's save
-                // that got in between leaves nothing to update here, and the row's lock makes the later one wait.
+                // The write only lands while the request is still the one the admin saw (its status and its updated_at,
+                // which every write moves): a second admin's save that got in between, a note over a note at the same
+                // status included, leaves nothing to update here, and the row's lock makes the later one wait. A clock
+                // that has not moved past the last write is stepped one microsecond on, so the version always changes.
                 var to = patch.To ?? patch.Expected;
                 var now = clock.GetUtcNow();
+                if (now <= current.UpdatedAt)
+                {
+                    now = current.UpdatedAt.AddTicks(10);
+                }
+
                 var rows = await db.ConsultationRequests
-                    .Where(row => row.RequestNumber == requestNumber && row.Status == patch.Expected)
+                    .Where(row => row.RequestNumber == requestNumber && row.Status == patch.Expected && row.UpdatedAt == expectedAt)
                     .ExecuteUpdateAsync(
                         set =>
                         {

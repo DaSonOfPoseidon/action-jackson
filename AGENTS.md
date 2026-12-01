@@ -174,9 +174,10 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   by its name. `GET` and `PATCH /api/admin/{site}/consultations/{requestNumber}` take a site that is exactly `lan` or `car` and an
   8-digit number, else a 404. Every detail carries `allowedStatuses`, from `ConsultationWorkflow` (Core), the only copy of the
   rules: the line New, Contacted, ConsultationScheduled, Quoted, Booked, Completed may be jumped forward or stepped back one;
-  Completed is final; any other status may be Closed; Closed may only be reopened as New. `PATCH { expectedStatus, status?,
-  adminNotes? }` validates the status against the enum and the workflow (a refused move is a 409 with a sentence), writes with
-  `WHERE status = expectedStatus` (a request that moved meanwhile is a 409 "reload it"), sets `updated_at`, and writes a
+  Completed is final; any other status may be Closed; Closed may only be reopened as New. `PATCH { expectedStatus,
+  expectedUpdatedAt, status?, adminNotes? }` validates the status against the enum and the workflow (a refused move is a 409 with a
+  sentence), writes with `WHERE status = expectedStatus AND updated_at = expectedUpdatedAt` (a request that changed meanwhile, notes
+  at the same status included, is a 409 "reload it"; `updatedAt` is the request's version and every write moves it), sets `updated_at`, and writes a
   `core.audit_log` row (`consultation-update`, the site, `{ from, to, notesChanged }`) in the same transaction, never the notes'
   text. Notes are at most 4000 characters (`admin_notes`, a check constraint in both schemas); blank clears them; omitted keeps them.
 - The first admin, and any other, is made from the command line. It prompts twice for the password (12 to 128 characters, not
@@ -257,8 +258,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   page then says the session was not kept or that the sign-in did not work), while a wrong one still gets its 401 sentence. `<aj-form-status>` and the shared offline banner carry lan's
   copy ("booking system"), so the admin has its own status text.
 - Admin (web), the look and the consultations. The admin has its own theme, set in `lib/theme/tokens-admin.ts` and unlike any public
-  site's: neutral surfaces and one blue accent family (not green, purple or orange, which are lan, dev and car, and not slate
-  with petrol blue), every pair AAA. The one place a site's colour appears is the site badge on a row (`lanAccent` and `carAccent`),
+  site's: "graphite", a dark true-neutral charcoal with off-white ink and one soft sky blue as its only accent (not green, purple or
+  orange, which are lan, dev and car, and not slate with petrol blue), every pair AAA. The light palette is in issue #51. The one place a site's colour appears is the site badge on a row (`lanAccent` and `carAccent`),
   always with the site's word on it. Fonts are Outfit (self-hosted, `fonts-lan.css`) only. The shared look is `projects/admin/src/styles.css`
   (buttons, fields, notices, panels, badges, and `.aj-table`, which becomes stacked rows below 48rem: give each `<td>` a
   `data-label`); a component's own stylesheet holds only its layout. The pieces later admin sections reuse are in
@@ -268,7 +269,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `/consultations` keeps `site`, `status` and `q` in the address (a select applies when changed, the search when submitted),
   pages through the API's cursor with "Load more", and drops an answer for filters the admin has since changed;
   `/consultations/:site/:requestNumber` shows what the customer sent, a status select that offers the current status and exactly
-  `allowedStatuses` (the page has no rules of its own), and the notes (4000 characters). A save sends `expectedStatus`; a 409 shows
+  `allowedStatuses` (the page has no rules of its own), and the notes (4000 characters). A save sends `expectedStatus` and the detail's `updatedAt` as `expectedUpdatedAt`; a 409 shows
   the API's sentence with a Reload button, a 400 puts its messages on the field. The home page counts the New requests of each site
   from the list endpoint and links to the list filtered to it. Dates are Chicago time. The route values are untrusted: a site
   that is not `lan` or `car`, or a number that is not 8 digits, is "not found" without a call.

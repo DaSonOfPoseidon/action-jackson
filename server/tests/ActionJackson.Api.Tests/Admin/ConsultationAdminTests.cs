@@ -100,9 +100,10 @@ public class ConsultationAdminTests(TestDatabase database) : IClassFixture<TestD
     private Task<HttpResponseMessage> Patch(AdminSession session, string site, string number, JsonNode? body, bool withToken = true) =>
         session.Send(HttpMethod.Patch, Path(site, number), body, withToken);
 
-    private static JsonObject Move(string expected, string? status = null, string? notes = null)
+    // The body of a save. `version` is the updatedAt the admin saw: the seeded rows' (Base) unless the test says another.
+    private static JsonObject Move(string expected, string? status = null, string? notes = null, DateTimeOffset? version = null)
     {
-        var body = new JsonObject { ["expectedStatus"] = expected };
+        var body = new JsonObject { ["expectedStatus"] = expected, ["expectedUpdatedAt"] = (version ?? Base).ToString("O") };
         if (status is not null)
         {
             body["status"] = status;
@@ -475,7 +476,7 @@ public class ConsultationAdminTests(TestDatabase database) : IClassFixture<TestD
 
         using var notesOnly = await Patch(session, "car", row.RequestNumber, Move("New", notes: $"  {secret}  "));
         var first = await Body(notesOnly);
-        using var both = await Patch(session, "car", row.RequestNumber, Move("New", "Contacted", secret + " Also: email."));
+        using var both = await Patch(session, "car", row.RequestNumber, Move("New", "Contacted", secret + " Also: email.", first.GetProperty("updatedAt").GetDateTimeOffset()));
         var second = await Body(both);
 
         Assert.Equal(secret, first.GetProperty("adminNotes").GetString());
@@ -504,9 +505,10 @@ public class ConsultationAdminTests(TestDatabase database) : IClassFixture<TestD
         var row = await Seed(Site.Lan, Token(), notes: "keep me");
 
         using var moved = await Patch(session, "lan", row.RequestNumber, Move("New", "Contacted"));
-        Assert.Equal("keep me", (await Body(moved)).GetProperty("adminNotes").GetString());
+        var movedBody = await Body(moved);
+        Assert.Equal("keep me", movedBody.GetProperty("adminNotes").GetString());
 
-        using var cleared = await Patch(session, "lan", row.RequestNumber, Move("Contacted", notes: "   "));
+        using var cleared = await Patch(session, "lan", row.RequestNumber, Move("Contacted", notes: "   ", version: movedBody.GetProperty("updatedAt").GetDateTimeOffset()));
         Assert.Equal(JsonValueKind.Null, (await Body(cleared)).GetProperty("adminNotes").ValueKind);
     }
 
@@ -597,6 +599,67 @@ public class ConsultationAdminTests(TestDatabase database) : IClassFixture<TestD
     }
 
     [DbFact]
+    public async Task Two_admins_saving_notes_at_the_same_status_get_one_200_and_one_409_and_the_loser_does_not_overwrite()
+    {
+        var (first, _) = await SignedIn();
+        var (second, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token());
+
+        // Both opened the request at the same version and the same status; neither moves it.
+        var results = await Task.WhenAll(
+            Patch(first, "lan", row.RequestNumber, Move("New", notes: "first admin's note")),
+            Patch(second, "lan", row.RequestNumber, Move("New", notes: "second admin's note")));
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], results.Select(r => r.StatusCode).Order().ToList());
+        var winner = results.Single(r => r.StatusCode == HttpStatusCode.OK);
+        var loser = results.Single(r => r.StatusCode == HttpStatusCode.Conflict);
+        var problem = await FormsHost.AssertProblem(loser, HttpStatusCode.Conflict);
+        Assert.Equal("This request changed since you opened it; reload it.", problem.GetProperty("detail").GetString());
+        var kept = (await AdminSession.Json(winner)).GetProperty("adminNotes").GetString();
+        await using var read = database.Lan();
+        Assert.Equal(kept, (await read.ConsultationRequests.SingleAsync(x => x.Id == row.Id)).AdminNotes);
+        Assert.Single(await AuditFor(row.RequestNumber));
+    }
+
+    [DbFact]
+    public async Task A_save_made_on_an_older_version_is_a_409_even_at_the_same_status_and_a_save_on_the_new_one_works()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token());
+
+        using var first = await Patch(session, "lan", row.RequestNumber, Move("New", notes: "first"));
+        var version = (await Body(first)).GetProperty("updatedAt").GetDateTimeOffset();
+        Assert.NotEqual(Base, version);
+
+        // The same status, but the version from before the first save.
+        using var stale = await Patch(session, "lan", row.RequestNumber, Move("New", notes: "overwrites"));
+        var problem = await FormsHost.AssertProblem(stale, HttpStatusCode.Conflict);
+        Assert.Equal("This request changed since you opened it; reload it.", problem.GetProperty("detail").GetString());
+        await using (var read = database.Lan())
+        {
+            Assert.Equal("first", (await read.ConsultationRequests.SingleAsync(x => x.Id == row.Id)).AdminNotes);
+        }
+
+        using var fresh = await Patch(session, "lan", row.RequestNumber, Move("New", notes: "second", version: version));
+        Assert.Equal("second", (await Body(fresh)).GetProperty("adminNotes").GetString());
+    }
+
+    [DbFact]
+    public async Task Every_save_moves_the_version_even_when_the_clock_has_not()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token());
+
+        using var first = await Patch(session, "lan", row.RequestNumber, Move("New", notes: "one"));
+        var one = (await Body(first)).GetProperty("updatedAt").GetDateTimeOffset();
+        using var second = await Patch(session, "lan", row.RequestNumber, Move("New", notes: "two", version: one));
+        var two = (await Body(second)).GetProperty("updatedAt").GetDateTimeOffset();
+
+        // The test clock is frozen: the version is stepped, so the first admin's copy is stale again.
+        Assert.True(two > one);
+    }
+
+    [DbFact]
     public async Task Saving_the_same_status_with_the_same_notes_is_a_409_nothing_to_change()
     {
         var (session, _) = await SignedIn();
@@ -649,6 +712,9 @@ public class ConsultationAdminTests(TestDatabase database) : IClassFixture<TestD
     [InlineData("""{"expectedStatus":"New","adminNotes":"a\u0000b"}""", "adminNotes")]
     [InlineData("""{"expectedStatus":"New","status":5}""", "status")]
     [InlineData("""{"expectedStatus":"New","adminNotes":["x"]}""", "adminNotes")]
+    [InlineData("""{"expectedStatus":"New","status":"Contacted"}""", "expectedUpdatedAt")]
+    [InlineData("""{"expectedStatus":"New","status":"Contacted","expectedUpdatedAt":"yesterday"}""", "expectedUpdatedAt")]
+    [InlineData("""{"expectedStatus":"New","status":"Contacted","expectedUpdatedAt":5}""", "expectedUpdatedAt")]
     public async Task A_bad_body_is_a_400_naming_the_field(string json, string key)
     {
         var (session, _) = await SignedIn();

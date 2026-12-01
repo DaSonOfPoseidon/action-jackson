@@ -28,8 +28,8 @@ const NOT_GIVEN = 'Not given';
 
 // One request (/consultations/:site/:requestNumber): everything the customer sent, and a form to move it along and keep notes.
 // The status select offers the current status and exactly the moves the API listed in `allowedStatuses`; the page has no
-// rules of its own about them. A save sends the status the admin saw (`expectedStatus`), and when someone else has moved the
-// request since, the API says so with a 409 and the page offers to reload it, never overwriting silently.
+// rules of its own about them. A save sends the status and the version (updatedAt) the admin saw (expectedStatus, expectedUpdatedAt), and
+// when someone else has changed the request since, the API says so with a 409 and the page offers to reload it, never overwriting silently.
 @Component({
   selector: 'aj-consultation-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -270,6 +270,7 @@ export class ConsultationDetailPage {
     }
     const change: ConsultationChange = {
       expectedStatus: d.status,
+      expectedUpdatedAt: d.updatedAt,
       ...(this.moved() ? { status: this.statusDraft() } : {}),
       ...(this.notesChanged() ? { adminNotes: this.notesDraft() } : {}),
     };

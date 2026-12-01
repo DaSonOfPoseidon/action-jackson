@@ -7,7 +7,7 @@ import { BehaviorSubject } from 'rxjs';
 import { adminUnauthorizedInterceptor } from '../session/unauthorized.interceptor';
 import { ConsultationDetailPage } from './consultation-detail';
 import { ListMemory } from './consultation-filters';
-import { detail, problem } from './consultation-fixtures';
+import { UPDATED, detail, problem } from './consultation-fixtures';
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 const URL = (site: string, number: string) => `/api/admin/${site}/consultations/${number}`;
@@ -174,7 +174,7 @@ describe('ConsultationDetailPage', () => {
       await open();
       await pick('Contacted');
       const request = await save();
-      expect(request.request.body).toEqual({ expectedStatus: 'New', status: 'Contacted' });
+      expect(request.request.body).toEqual({ expectedStatus: 'New', expectedUpdatedAt: UPDATED, status: 'Contacted' });
       expect($<HTMLButtonElement>('button[type="submit"]').disabled).toBe(true);
       request.flush(detail({ status: 'Contacted', allowedStatuses: ['ConsultationScheduled', 'Closed', 'New'] }));
       await settle();
@@ -190,12 +190,28 @@ describe('ConsultationDetailPage', () => {
       await open();
       await type('#detail-notes', '  Left a voicemail.  ');
       const request = await save();
-      expect(request.request.body).toEqual({ expectedStatus: 'New', adminNotes: '  Left a voicemail.  ' });
+      expect(request.request.body).toEqual({ expectedStatus: 'New', expectedUpdatedAt: UPDATED, adminNotes: '  Left a voicemail.  ' });
       request.flush(detail({ adminNotes: 'Left a voicemail.' }));
       await settle();
 
       expect(root.querySelector('.confirm')!.textContent).toBe('Saved: notes saved.');
       expect($<HTMLTextAreaElement>('#detail-notes').value).toBe('Left a voicemail.');
+    });
+
+    it('sends the version it holds, exactly as it came, and the new one after a save', async () => {
+      const { open, type, save, settle } = await setup();
+      await open(detail({ updatedAt: '2026-11-20T21:30:00.123456+00:00' }));
+      await type('#detail-notes', 'one');
+      const first = await save();
+      expect(first.request.body.expectedUpdatedAt).toBe('2026-11-20T21:30:00.123456+00:00');
+      first.flush(detail({ adminNotes: 'one', updatedAt: '2026-11-23T12:00:00.000001+00:00' }));
+      await settle();
+
+      await type('#detail-notes', 'two');
+      const second = await save();
+      expect(second.request.body.expectedUpdatedAt).toBe('2026-11-23T12:00:00.000001+00:00');
+      second.flush(detail({ adminNotes: 'two' }));
+      await settle();
     });
 
     it('sends both, and clears the notes when they are emptied', async () => {
@@ -204,7 +220,7 @@ describe('ConsultationDetailPage', () => {
       await type('#detail-notes', '');
       await pick('Closed');
       const request = await save();
-      expect(request.request.body).toEqual({ expectedStatus: 'New', status: 'Closed', adminNotes: '' });
+      expect(request.request.body).toEqual({ expectedStatus: 'New', expectedUpdatedAt: UPDATED, status: 'Closed', adminNotes: '' });
       request.flush(detail({ status: 'Closed', adminNotes: null, allowedStatuses: ['New'] }));
       await settle();
 

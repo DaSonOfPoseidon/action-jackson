@@ -33,6 +33,9 @@ const REQUEST_NUMBER = /^[0-9]{8}$/;
 // What a save sends: the status the admin saw (always), and what they changed.
 export interface ConsultationChange {
   readonly expectedStatus: ConsultationStatus;
+  // The detail's updatedAt, sent back exactly as it came: the request's version. The API refuses (409) a save made on an
+  // older one, so a note typed over someone else's note at the same status is a conflict, not an overwrite.
+  readonly expectedUpdatedAt: string;
   readonly status?: ConsultationStatus;
   readonly adminNotes?: string;
 }
