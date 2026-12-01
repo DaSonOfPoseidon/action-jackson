@@ -203,6 +203,45 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   are the same 409s, and a deadlock is retried, three attempts in all, as in the booking (`Business/BookingData.cs` holds what the
   two share). The `notes` are the appointment's one notes column: what the customer wrote when booking, and what an admin makes of
   them. **No email is queued for an admin's change**: SMTP may be off (issue #15) and nothing promises one.
+- Admin quotes (`Admin/QuoteAdmin.cs`): `GET /api/admin/quotes` lists the quotes of both business sites, newest first, as `{ items,
+  next }` (`site`, `status`, `q` (customer name, email or quote number, `%`, `_` and `\` escaped), `limit` 1 to 100 (default 50) and
+  `before`, the same opaque cursor as the consultations' (`ListCursor` in Core is the one copy of its text); each site is read through
+  its own `BusinessDbContext` and merged in memory; a bad parameter is a 400 keyed by its name). An item has `priced`, false for a quote
+  with no lines (a whole-home quote waiting for its survey: its total of 0 is not a price). `GET` and `PATCH
+  /api/admin/{site}/quotes/{quoteNumber}` take a site that is exactly `lan` or `car` and an 8-digit number, else a 404. `GET
+  .../quotes/builder` (a literal segment, never a number) is `{ laborRate, items }`: the site's labor rate from `core.settings`
+  (`{"laborRate": 50}`; null when missing, not a number, not over 0, or with more than 2 decimals) and the catalog items that may be
+  lines (active, not a `Threshold`, not a `DEPOSIT-*` code: `BuilderItem.IsLineable` in Core, the one rule). The detail has the
+  customer, the request as the form's labels (never the address or browser it came from), the lines in order, the amounts,
+  `priced`, the appointments on the quote (newest first), `allowedStatuses`, `editable` and the version `updatedAt`. **The workflow
+  is `QuoteWorkflow` (Core), the only copy**: Pending, Reviewed, Approved, Completed is the line (jumped forward, or back one),
+  Completed is final, Pending, Reviewed and Approved may be Rejected, and Rejected may only be reopened as Pending; lines, the
+  discount and the amounts may be changed only in Pending and Reviewed (an Approved quote is what the customer agreed to, and the
+  invoice is made from it). `PATCH { expectedStatus, expectedUpdatedAt, status }` validates the enum and the workflow (a 400, then a
+  409 with a sentence), writes with `WHERE status AND updated_at` (a 409 "reload it"), and adds a `core.audit_log` row
+  (`quote-update`, `{ from, to }`) in the same transaction. **A quote with an active appointment** (`AppointmentStatuses.Blocking`,
+  the statuses of the partial unique index `ix_appointments_quote_id`, which a Data test compares) **cannot be Rejected**: the
+  conditional UPDATE takes the quote row's lock first, then the appointment check runs in the same transaction and rolls it back on
+  a hit (a 409 "This quote has a booked appointment. Cancel the appointment first."); the public booking reads the same row
+  `FOR SHARE` before it reads the quote, so a rejection and a booking take turns (a booking that waits finds the quote Rejected, a
+  rejection that waits finds the appointment). `POST .../quotes/{quoteNumber}/calculate` and `PUT .../quotes/{quoteNumber}/lines`
+  take `{ discountPercent, lines: [ { catalogItemId, quantity } | { labor: { description, hours } } ] }` in order (the PUT also
+  `expectedStatus` and `expectedUpdatedAt`); the builder **re-prices an existing quote and never makes one or allocates a number**.
+  The calculate endpoint writes nothing and answers the amounts a save would store; the PUT replaces the whole set of lines, the
+  discount, the subtotal, the total and the deposit in one transaction behind the conditional UPDATE (two saves from one version:
+  one wins, the other is a 409, and the lines are exactly the winner's), is a 409 in any status but Pending and Reviewed, and adds
+  `quote-price` (`{ lineCount, fromTotal, toTotal, discountPercent }`, never a line's text) to `core.audit_log`. **Every amount is
+  computed in Core by `QuoteCalculator.CalculateCustom`, rounded once each, a midpoint away from zero, through the one helper
+  `Money.Round` that the public `Calculate` uses too**: a catalog line is the item's current price times the quantity, a labor line
+  the hours times the site's rate (its `LaborHours` is the hours and its quantity too, with no catalog item), each rounded to cents;
+  the subtotal is the exact sum of those rounded line totals; the total is the subtotal less the discount, rounded once; the deposit
+  is the kind's, from the same price book as the public path (drops-only: owed over the threshold; whole-home: the whole-home
+  price; a missing deposit item is the same 503 as the public quote). Validation is a 400 keyed by JSON path (`lines[2].quantity`):
+  0 to 100 lines, quantity and hours over 0 and at most 9999.99 with at most 2 decimals, a discount of 0 to 100 with at most 2
+  decimals (never rounded for the client), a catalog item of this site that may be a line, a labor description of 1 to 200
+  characters, "The labor rate is not set." on a labor line when the site has no usable rate, and "The amounts are too large." when a
+  line or the subtotal would not fit `numeric(12,2)`. There is no migration for any of it, and **no email** is queued for an admin's
+  quote change (SMTP may be off, issue #15, and nothing promises one).
 - Admin availability (`Admin/AvailabilityAdmin.cs`): `GET /api/admin/{site}/availability` is the rules, the blackout dates from today
   on and a `version` (the SHA-256 of the canonical rules). `PUT .../availability/rules { rules, expectedVersion }` replaces the whole
   set in one transaction under the site's `rules` advisory lock; a stale version is a 409; each rule is a day 0 to 6 (once), `opens` and
@@ -273,8 +312,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   handful of 30 a minute. A new `@up` test that posts must be added to that budget. CI's `web` job runs the same specs against plain `dotnet` processes: the API on a Postgres
   service container, and both edges.
 - The admin app (`projects/admin`, client-rendered, noindex) has these routes behind the edge's SPA fallback: `/login` (public),
-  `/` (the home page), `/consultations` and `/consultations/:site/:requestNumber`, `/appointments`, `/appointments/:site/:id` and
-  `/availability`, and a `**` wildcard that is the shared not-found page. All sit in `AdminFrame` (skip link, header with the site name, the sections nav (`ADMIN_NAV`) and, when signed in, the email
+  `/` (the home page), `/consultations` and `/consultations/:site/:requestNumber`, `/quotes` and `/quotes/:site/:quoteNumber`,
+  `/appointments`, `/appointments/:site/:id` and `/availability`, and a `**` wildcard that is the shared not-found page. All sit in `AdminFrame` (skip link, header with the site name, the sections nav (`ADMIN_NAV`) and, when signed in, the email
   and a Sign out button, an offline notice in the admin's own words, `<main>`, footer). `signedInGuard` asks `GET auth/me` once, keeps `{ email, roles }` in `AdminSession` (a signal), and sends a 401 to
   `/login?next=<path+query+fragment>`; an answer it cannot get (the edge's 503, no connection, a 5xx) opens the page and says
   it cannot tell, never a redirect loop. `signedOutGuard` sends a signed-in admin from `/login` to `/`. An admin call that is
@@ -317,6 +356,25 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   checkbox on one line with its label, then first start, last start and the minutes between starts), saved with `expectedVersion`
   and refused in the page, with the API's sentence, when no day is open, and the blackout dates with add and remove. The home page
   counts each site's appointments today and the ones needing review. The site, the id and the dates in the address are untrusted.
+- Admin (web), the quotes (`quotes/`). `/quotes` is the consultations' list again for quotes (`site`, `status` and `q` in the address,
+  "Load more" through the cursor, an answer for filters the admin has since changed dropped), with the total of each row: **a quote
+  with no lines is "Not priced", never $0.00**. `QuoteStatusBadge` is the status pill (Pending is the one solid pill). `/quotes/:site/:quoteNumber` has a
+  status select of exactly `allowedStatuses`, the customer, what they asked for, the appointments on the quote (links to
+  `/appointments/:site/:id`; the appointment page links back to the quote) and, by the API's `editable`, either the **builder** or the
+  fixed lines with the reason they cannot change. The builder (`quote-builder.ts`) re-prices the quote: catalog lines (a select of
+  the builder items, then a quantity), labor lines (a description and hours, the hourly rate shown from the API; no labor line can
+  be added when the site has no rate), up, down and remove buttons (no drag-only control), a discount, and a totals panel. **Every
+  amount shown comes from an API answer** (the saved detail while nothing has changed, then `calculate`, then the save's detail):
+  the browser formats with `Intl.NumberFormat` and never adds, multiplies or rounds. The price is asked for 500 ms after the last
+  change, one call per settled change, and an answer for older inputs is dropped; while there is no current answer (a line not
+  finished, waiting, offline, any error, a 400) the panel says so, never $0.00 and never an older answer as current, and Save is not
+  available. A save sends the status and version it saw; a 409 shows the API's sentence with a Reload button; a 400 puts its
+  messages on the field of the line it is about (`lines[1].quantity`); the draft is kept through a failed save, and a new version of
+  the quote with the same lines (a status move) leaves what was typed alone. The builder starts from the stored lines: a stored
+  catalog line whose item can no longer be chosen keeps its place with no item and says what it was, and **only a save re-prices
+  the stored lines at today's catalog prices** (so a public line at no charge, such as a media panel the customer already has, is
+  priced in full unless the admin removes it). The home page counts each site's Pending quotes. The site and the number in the
+  address are untrusted: a site that is not `lan` or `car`, or a number that is not 8 digits, is "not found" without a call.
 - `e2e/admin.spec.ts` signs in for real: its `@up` tests run in the Playwright project `admin-api-up`, whose browser maps
   `*.localhost` to `EDGE_API_TUNNEL_ORIGIN`, the tunnel listener (8081 in `scripts/web-e2e.sh`, 8091 in CI) of the edge with the
   API, because only that listener tells the API the request is https (Chromium treats `http://*.localhost` as a secure context and
