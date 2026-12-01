@@ -29,6 +29,10 @@
 //               booking (1 of the 5), 1 availability read (of 30 a minute), about 45 admin calls (of 100): the list, the week, the
 //               detail with its open starts, three saves, the availability page, one blackout date added and removed, axe. It
 //               never saves the opening rules: the lan booking specs run in parallel against the same rules.
+//   192.0.2.19  1 sign-in of the shared account, then the quote test: 1 public whole-home quote (1 of the 3 per 15 minutes), a
+//               handful of calculate calls (of 30 a minute: one per settled change of the builder, about 6), about 35 admin calls (of
+//               100): the home counts, the list and its search, the quote, its catalog, the prices, one save of its lines, one
+//               move, a reload, axe. It makes no booking, and posts no other public form.
 // Wrong passwords of the real account are 1 in the whole run: five in a row would lock it for 30 minutes, and any sign-in
 // resets the count. The 429 test uses an unknown email so it can never lock the account everyone else signs in with.
 import type { Page } from '@playwright/test';
@@ -106,6 +110,46 @@ async function createConsultation(page: Page, name: string, email: string): Prom
   }, body);
   expect(answer.status).toBe(201);
   return answer.body.requestNumber ?? '';
+}
+
+// A whole-home quote of the lan site, sent the way the website's form sends it (by the browser, same-origin, as above). It has no
+// lines and a total of 0 on purpose: the admin prices it by hand after the survey. Returns its number.
+async function createWholeHomeQuote(page: Page, name: string, email: string): Promise<string> {
+  const body = {
+    customer: { name, email, phone: '(555) 123-4567' },
+    kind: 'whole-home',
+    homeInfo: {
+      liabilityAcknowledged: true,
+      homeAge: '1980-2000',
+      stories: 2,
+      atticAccess: 'Walk-in attic',
+      hasMediaPanel: false,
+      mediaPanelLocation: 'Garage',
+      hasCrawlspaceOrBasement: true,
+      address: { street: '12 Main St', city: 'Springfield', state: 'il', zip: '62704' },
+    },
+    wholeHome: {
+      scope: { networking: true, security: true, voip: false },
+      internetSpeed: '1 Gbps',
+      hasOwnEquipment: false,
+      networkingBrand: 'UniFi',
+      securityBrand: 'Reolink',
+      surveyPreference: 'day-of',
+      networkingDetails: 'Three floors',
+      securityDetails: 'Four cameras',
+      notes: 'Call first',
+    },
+  };
+  const answer = await page.evaluate(async (data) => {
+    const response = await fetch('/api/lan/quotes', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    return { status: response.status, body: (await response.json()) as { quoteNumber?: string } };
+  }, body);
+  expect(answer.status).toBe(201);
+  return answer.body.quoteNumber ?? '';
 }
 
 test.describe('the admin sign-in against the real API', () => {
@@ -257,8 +301,8 @@ test.describe('the admin sign-in against the real API', () => {
 
     // The home page counts what is waiting, and its link opens the list filtered to that site and New.
     await page.goto(url('/'));
-    await expect(page.locator('.queues li')).toHaveCount(2);
-    await page.locator('.queues a', { hasText: 'Networking' }).click();
+    await expect(page.locator('section[aria-labelledby="waiting-title"] .queues li')).toHaveCount(2);
+    await page.locator('section[aria-labelledby="waiting-title"] .queues a', { hasText: 'Networking' }).click();
     await expect(page).toHaveURL(url('/consultations?site=lan&status=New'));
 
     // The search is in the address, so it survives a reload; the new request is in it, new, on the lan site.
@@ -486,6 +530,96 @@ test.describe('the admin sign-in against the real API', () => {
     await expect(page.locator('fieldset.day.closed')).toHaveCount(7);
     expect(await axeViolations(page)).toEqual([]);
     await page.setViewportSize({ width: 375, height: 700 });
+    expect(await axeViolations(page)).toEqual([]);
+    expect(await watched.problems(EXPECTED_FAILURES)).toEqual([]);
+  });
+
+  test('a whole-home quote is found, opened, priced in the builder with the API\'s total, saved and approved, and its builder is gone @up', async ({ page, watched }) => {
+    test.setTimeout(120_000);
+    await asClient(page, '192.0.2.19');
+    const token = `Zs${Array.from(Date.now().toString(), (digit) => 'abcdefghij'[Number(digit)]).join('')}`;
+    const name = `${token} Brown`;
+    await openSignIn(page);
+    const number = await createWholeHomeQuote(page, name, `${token.toLowerCase()}@example.test`);
+    expect(number).toMatch(/^[0-9]{8}$/);
+
+    await page.goto(url('/quotes'));
+    await expect(page).toHaveURL(url('/login?next=%2Fquotes'));
+    await hydrated(page);
+    await fillAndSubmit(page, EMAIL, password());
+    await expect(page).toHaveURL(url('/quotes'));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Quotes');
+    await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Quotes' })).toHaveAttribute('aria-current', 'page');
+
+    // The home page counts the pending quotes of each site, and its link opens the list filtered to that site and Pending.
+    await page.goto(url('/'));
+    const queue = page.locator('section[aria-labelledby="quotes-title"] .queues a', { hasText: 'Networking' });
+    await expect(queue).toHaveAttribute('href', '/quotes?site=lan&status=Pending');
+    await queue.click();
+    await expect(page).toHaveURL(url('/quotes?site=lan&status=Pending'));
+
+    // The new quote is in the list, pending, on the lan site, and "Not priced": its total of 0 is not a price.
+    await page.getByLabel('Name, email or quote number').fill(token);
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page).toHaveURL(url(`/quotes?site=lan&status=Pending&q=${token}`));
+    const row = page.locator('tbody tr', { hasText: name });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('Networking');
+    await expect(row).toContainText('Pending');
+    await expect(row).toContainText('Not priced');
+    await expect(row).not.toContainText('$0.00');
+    expect(await axeViolations(page)).toEqual([]);
+
+    await page.getByRole('link', { name: number }).click();
+    await expect(page).toHaveURL(url(`/quotes/lan/${number}`));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+    await expect(page.locator('main')).toContainText('Call first');
+    await expect(page.locator('main')).toContainText('This quote has no lines yet, so it has no price.');
+    await expect(page.getByRole('button', { name: 'Save lines and price' })).toBeDisabled();
+
+    // A catalog line and a labor line. The page adds nothing up: every amount waits for the API's answer.
+    await page.getByRole('button', { name: 'Add a catalog line' }).click();
+    const first = page.locator('li.line').nth(0);
+    await first.getByLabel('Item').selectOption({ label: 'PoE Camera Install ($50.00 per camera)' });
+    await first.getByLabel('Quantity').fill('3');
+    await page.getByRole('button', { name: 'Add a labor line' }).click();
+    const second = page.locator('li.line').nth(1);
+    await expect(second).toContainText('Labor is charged at $50.00 an hour.');
+    await second.getByLabel('Hours').fill('2');
+    await second.getByLabel('What the labor is for').fill('Site survey');
+    // 3 x $50 and 2 hours x $50: $250, and the whole-home deposit.
+    const totals = page.locator('.totals');
+    await expect(totals).toContainText('Total$250.00');
+    await expect(totals).toContainText('Deposit$200.00');
+    await expect(first.locator('.amount')).toHaveText('3 at $50.00 = $150.00');
+    await expect(second.locator('.amount')).toHaveText('2 at $50.00 = $100.00');
+    expect(await axeViolations(page)).toEqual([]);
+
+    await page.getByRole('button', { name: 'Save lines and price' }).click();
+    await expect(page.locator('aj-quote-builder .save-status .confirm')).toHaveText('Saved: the lines and the price.');
+    await expect(totals).toContainText('These are the saved amounts.');
+    await page.reload();
+    await expect(page.locator('li.line')).toHaveCount(2);
+    await expect(page.locator('.totals')).toContainText('Total$250.00');
+    await expect(page.locator('li.line').nth(1).getByLabel('What the labor is for')).toHaveValue('Site survey');
+
+    // Approving it: the API's allowed moves are offered, and an approved quote's builder is gone, the lines fixed.
+    await expect(page.getByLabel('Status').locator('option')).toHaveText(['Pending (current)', 'Reviewed', 'Approved', 'Rejected', 'Completed']);
+    await page.getByLabel('Status').selectOption('Approved');
+    await page.getByRole('button', { name: 'Save status' }).click();
+    await expect(page.locator('aj-detail-panel.manage .confirm')).toHaveText('Saved: moved from Pending to Approved.');
+    await expect(page.locator('.identity')).toContainText('Approved');
+    await expect(page.locator('aj-quote-builder')).toHaveCount(0);
+    await expect(page.locator('.fixed-note')).toHaveText("This quote is approved, so its lines and price can't be changed.");
+    await expect(page.locator('tbody tr')).toHaveCount(2);
+    await expect(page.locator('.amounts')).toContainText('Total$250.00');
+    expect(await axeViolations(page)).toEqual([]);
+
+    // The mobile width is as clean, and the list now shows the price.
+    await page.setViewportSize({ width: 375, height: 700 });
+    expect(await axeViolations(page)).toEqual([]);
+    await page.goto(url(`/quotes?q=${token}`));
+    await expect(page.locator('tbody tr', { hasText: name })).toContainText('$250.00');
     expect(await axeViolations(page)).toEqual([]);
     expect(await watched.problems(EXPECTED_FAILURES)).toEqual([]);
   });
