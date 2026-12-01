@@ -500,17 +500,19 @@ public sealed class InvoiceAdmin(
         // The due date the invoice would have: the request's, or the stored one.
         var dueOn = patch.DueOn ?? current.DueOn;
         var dueChanged = patch.DueOn is { } sent && sent != current.DueOn;
-        if (dueChanged)
+        if (dueChanged && !InvoiceRules.CanEditDueDate(patch.Expected))
         {
-            if (!InvoiceRules.CanEditDueDate(patch.Expected))
-            {
-                return Conflict($"The due date of a {patch.Expected.ToString().ToLowerInvariant()} invoice can't be changed.");
-            }
+            return Conflict($"The due date of a {patch.Expected.ToString().ToLowerInvariant()} invoice can't be changed.");
+        }
 
-            // An invoice is issued the day it is sent: a draft's due date is measured from today, an issued one's from
-            // the day it was issued.
+        // The due date the invoice would have is checked whenever it is sent or changed: a draft sent with the due date it
+        // already had is issued today, and that stored date may by now be before today. An invoice is issued the day it is
+        // sent, so a draft's due date is measured from today, an issued one's from the day it was issued.
+        var sendsDraft = moves && patch.Expected == InvoiceStatus.Draft && to == InvoiceStatus.Sent;
+        if ((dueChanged || sendsDraft) && dueOn is { } checkedDue)
+        {
             var issued = patch.Expected == InvoiceStatus.Draft ? today : current.IssuedOn ?? today;
-            if (InvoiceRules.DueDateRefusal(patch.DueOn!.Value, issued) is { } bad)
+            if (InvoiceRules.DueDateRefusal(checkedDue, issued) is { } bad)
             {
                 return DueProblem(bad);
             }
@@ -532,7 +534,7 @@ public sealed class InvoiceAdmin(
         }
 
         // Sending a draft issues it, on Chicago's today.
-        var issuedOn = moves && patch.Expected == InvoiceStatus.Draft && to == InvoiceStatus.Sent ? today : current.IssuedOn;
+        var issuedOn = sendsDraft ? today : current.IssuedOn;
         var now = AdminWrite.Stepped(clock.GetUtcNow(), current.UpdatedAt);
         var rows = await db.Invoices
             .Where(row => row.InvoiceNumber == invoiceNumber && row.Status == patch.Expected && row.UpdatedAt == expectedAt)

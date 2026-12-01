@@ -327,6 +327,19 @@ describe('InvoiceDetailPage', () => {
         expect(root.querySelector('.notice-soft')).toBeNull();
       });
 
+      it('takes the suggested date back when the admin picks the current status again, so Save has nothing to send', async () => {
+        const { open, pick, $, root } = await setup();
+        await open(draft());
+        await pick('Sent');
+        expect(root.querySelector('.notice-soft')).not.toBeNull();
+
+        await pick('Draft');
+
+        expect($<HTMLInputElement>('#detail-due').value).toBe('');
+        expect(root.querySelector('.notice-soft')).toBeNull();
+        expect($<HTMLButtonElement>('.manage button[type="submit"]').disabled).toBe(true);
+      });
+
       it('offers no suggestion when the invoice already has a due date', async () => {
         const { open, pick, $, root } = await setup();
         await open(draft({ dueOn: '2026-12-30' }));

@@ -482,6 +482,30 @@ public class InvoiceAdminTests(SharedAdminHost shared) : InvoiceTestBase(shared)
         Assert.Equal(Date(Today), body.GetProperty("issuedOn").GetString());
     }
 
+    [DbTheory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(366, false)]
+    public async Task A_stored_due_date_is_checked_against_the_issue_date_when_the_draft_is_sent(int days, bool allowed)
+    {
+        var (session, _) = await SignedIn();
+        var invoice = await SeedInvoice(Site.Lan, Token(), InvoiceStatus.Draft, dueOn: Today.AddDays(days));
+
+        using var response = await PatchInvoice(session, "lan", invoice.Number, Edit("Draft", invoice.UpdatedAt, "Sent"));
+
+        if (allowed)
+        {
+            Assert.Equal("Sent", (await Ok(response)).GetProperty("status").GetString());
+        }
+        else
+        {
+            Assert.Single(await ErrorsOf(response, "dueOn"));
+            var stored = await StoredInvoice(Site.Lan, invoice.Id);
+            Assert.Equal(InvoiceStatus.Draft, stored.Status);
+            Assert.Null(stored.IssuedOn);
+        }
+    }
+
     [DbFact]
     public async Task A_draft_may_be_cancelled_and_cancelled_is_final()
     {

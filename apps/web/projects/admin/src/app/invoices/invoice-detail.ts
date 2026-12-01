@@ -381,6 +381,10 @@ export class InvoiceDetailPage {
     if (d && value === 'Sent' && d.canEditDueDate && this.dueDraft() === '') {
       this.dueDraft.set(addDays(todayInChicago(), DEFAULT_DUE_DAYS));
       this.suggested.set(true);
+    } else if (d && value !== 'Sent' && this.suggested()) {
+      // Not sending after all: the date the page suggested goes, as it was never the admin's.
+      this.dueDraft.set(d.dueOn ?? '');
+      this.suggested.set(false);
     }
   }
 

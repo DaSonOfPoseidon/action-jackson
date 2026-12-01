@@ -11,9 +11,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ActionJackson.Api.Tests.Admin;
 
-// The three invoice classes share one SharedAdminHost, as one xunit collection: a host is a whole application, and
-// Api.Tests peaks at about 970 MiB of the 1 GiB the checks run in, so one more host per class would not fit. The
-// classes of a collection run one after the other, so a test that moves the clock or reads a counter is alone.
+// The three invoice classes share one SharedAdminHost, as one xunit collection: a host is a whole application, and Api.Tests
+// builds one per class, so one host for these three costs far less than three. The classes of a collection run one after the
+// other, so a test that moves the clock or reads a counter is alone.
 [CollectionDefinition(Name)]
 public sealed class InvoiceCollection : ICollectionFixture<SharedAdminHost>
 {
