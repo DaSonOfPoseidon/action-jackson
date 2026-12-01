@@ -180,6 +180,38 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   at the same status included, is a 409 "reload it"; `updatedAt` is the request's version and every write moves it), sets `updated_at`, and writes a
   `core.audit_log` row (`consultation-update`, the site, `{ from, to, notesChanged }`) in the same transaction, never the notes'
   text. Notes are at most 4000 characters (`admin_notes`, a check constraint in both schemas); blank clears them; omitted keeps them.
+- Admin appointments (`Admin/AppointmentAdmin.cs`): `GET /api/admin/appointments?from=&to=` (both required, Chicago dates
+  `YYYY-MM-DD`, `to` at most 62 days after `from`, years 2000 to 2099; optional `site`, `status`, `q`: the customer's name, email
+  or phone, or the quote number, `%`, `_` and `\` escaped) lists the appointments that start on those Chicago days, soonest first,
+  as `{ items, truncated }`, cut at 1000. Each site is read through its own context and merged in memory. `GET` and `PATCH
+  /api/admin/{site}/appointments/{id}` take a site that is exactly `lan` or `car` and a hyphenated GUID, else a 404. The detail has
+  the customer (phone from the customer, else the one given when booking), the quote number, the history newest first,
+  `allowedStatuses` and `rescheduleStatuses` (both from `AppointmentWorkflow` in Core, the only copy: Scheduled to Confirmed to
+  InProgress to Completed, jumped forward or stepped back one, Completed final; Scheduled and Confirmed may be Cancelled or NoShow,
+  which may only be reopened as Scheduled; a holding status that is not Completed may go to NeedsReview, which lets go of the time
+  and is settled as Scheduled, Confirmed or Cancelled; only Scheduled, Confirmed and NeedsReview may be given a new time).
+  `GET .../appointments/{id}/availability?date=` lists the open starts of that day for this appointment's kind and length, with the
+  appointment itself left out of the ones that take time. `PATCH { expectedStatus, expectedUpdatedAt, status?, notes?, date?, time? }`
+  (`date` and `time` together, Chicago, the length is kept) writes with `WHERE status AND updated_at` like the consultations (a
+  409 "reload it"), adds one `appointment_history` row (actor: the admin's email; both statuses; both starts when the time moved;
+  never the notes) and one `core.audit_log` row (`appointment-update`, `{ from, to, fromStartsAt, toStartsAt, notesChanged }`) in the
+  same transaction. A new time, or a move into a status that holds a time, takes the day locks of the old and the new date,
+  earliest first (a booking takes one), and asks `BookingRules` like the public booking does: **an admin follows the same opening
+  rules and blackout dates as a customer**, and an exception is made by changing the rules. A new time that is past, too far
+  ahead, on a blackout date or off the grid is a 400 on `date` or `time`; one that clashes is a 409 "That time isn't available."; a
+  time that is kept is checked only for a clash. The database's refusals (the overlap constraint, a second appointment for a quote)
+  are the same 409s, and a deadlock is retried, three attempts in all, as in the booking (`Business/BookingData.cs` holds what the
+  two share). The `notes` are the appointment's one notes column: what the customer wrote when booking, and what an admin makes of
+  them. **No email is queued for an admin's change**: SMTP may be off (issue #15) and nothing promises one.
+- Admin availability (`Admin/AvailabilityAdmin.cs`): `GET /api/admin/{site}/availability` is the rules, the blackout dates from today
+  on and a `version` (the SHA-256 of the canonical rules). `PUT .../availability/rules { rules, expectedVersion }` replaces the whole
+  set in one transaction under the site's `rules` advisory lock; a stale version is a 409; each rule is a day 0 to 6 (once), `opens` and
+  `closes` as `HH:mm` (closes after opens) and `slotMinutes` 15 to 240; **an empty set is a 400**, because the lan rules are seeded
+  again into an empty table at the next start, so a day is closed with a blackout date. Appointments already booked are not touched.
+  `POST .../availability/blackouts { date, reason? }` (today or later) takes the date's day lock and is a 409 when blocking appointments
+  start that Chicago date ("N appointments are booked on <date>; move or cancel them first.") or the date is already a blackout date;
+  `DELETE .../blackouts/{date}` is a 404 for a date that is not one. Every write is an audit row (`availability` entity; never the
+  reason's text).
 - The first admin, and any other, is made from the command line. It prompts twice for the password (12 to 128 characters, not
   echoed), and `--role admin` makes an admin where `superadmin` is the default:
   `! docker compose -f deploy/pc/compose.yml exec api dotnet /app/ActionJackson.Api.dll --create-admin --email <you>`.
@@ -241,8 +273,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   handful of 30 a minute. A new `@up` test that posts must be added to that budget. CI's `web` job runs the same specs against plain `dotnet` processes: the API on a Postgres
   service container, and both edges.
 - The admin app (`projects/admin`, client-rendered, noindex) has these routes behind the edge's SPA fallback: `/login` (public),
-  `/` (the home page), `/consultations` and `/consultations/:site/:requestNumber`, and a `**` wildcard that is the shared not-found
-  page. All sit in `AdminFrame` (skip link, header with the site name, the sections nav (`ADMIN_NAV`) and, when signed in, the email
+  `/` (the home page), `/consultations` and `/consultations/:site/:requestNumber`, `/appointments`, `/appointments/:site/:id` and
+  `/availability`, and a `**` wildcard that is the shared not-found page. All sit in `AdminFrame` (skip link, header with the site name, the sections nav (`ADMIN_NAV`) and, when signed in, the email
   and a Sign out button, an offline notice in the admin's own words, `<main>`, footer). `signedInGuard` asks `GET auth/me` once, keeps `{ email, roles }` in `AdminSession` (a signal), and sends a 401 to
   `/login?next=<path+query+fragment>`; an answer it cannot get (the edge's 503, no connection, a 5xx) opens the page and says
   it cannot tell, never a redirect loop. `signedOutGuard` sends a signed-in admin from `/login` to `/`. An admin call that is
@@ -273,6 +305,18 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   the API's sentence with a Reload button, a 400 puts its messages on the field. The home page counts the New requests of each site
   from the list endpoint and links to the list filtered to it. Dates are Chicago time. The route values are untrusted: a site
   that is not `lan` or `car`, or a number that is not 8 digits, is "not found" without a call.
+- Admin (web), the appointments and the availability (`appointments/`, `availability/`). `/appointments` has two views in the
+  address (`view=list|week`, with `site`, `status`, `q`, `from` and, for a list, `to`): the list is grouped by Chicago day, the week
+  is seven columns Monday to Sunday (a phone gets them one after the other) with each appointment a block of its time, customer,
+  site badge and status word; Previous week, Today and Next week step the days, and the page asks the list endpoint for the days it
+  shows. Days and times are Chicago time through `Intl.DateTimeFormat` with the zone (`appointment-models.ts`), never
+  `toISOString()`. `AppointmentStatusBadge` is the status pill. `/appointments/:site/:id` has a status select of exactly
+  `allowedStatuses`, the notes, a "new time" fieldset offered while the chosen status is in `rescheduleStatuses` (a date, then the
+  open starts the API lists for it, labelled Central Time) and the history; a save sends the version, a 409 shows the API's
+  sentence with Reload, and what the admin types while a save is out is kept. `/availability?site=` has a row for each day (a
+  checkbox on one line with its label, then first start, last start and the minutes between starts), saved with `expectedVersion`
+  and refused in the page, with the API's sentence, when no day is open, and the blackout dates with add and remove. The home page
+  counts each site's appointments today and the ones needing review. The site, the id and the dates in the address are untrusted.
 - `e2e/admin.spec.ts` signs in for real: its `@up` tests run in the Playwright project `admin-api-up`, whose browser maps
   `*.localhost` to `EDGE_API_TUNNEL_ORIGIN`, the tunnel listener (8081 in `scripts/web-e2e.sh`, 8091 in CI) of the edge with the
   API, because only that listener tells the API the request is https (Chromium treats `http://*.localhost` as a secure context and
