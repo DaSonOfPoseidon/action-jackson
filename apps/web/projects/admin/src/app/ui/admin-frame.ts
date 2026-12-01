@@ -12,6 +12,7 @@ export const ADMIN_NAV: readonly { readonly label: string; readonly path: string
   { label: 'Home', path: '/', exact: true },
   { label: 'Consultations', path: '/consultations', exact: false },
   { label: 'Appointments', path: '/appointments', exact: false },
+  { label: 'Availability', path: '/availability', exact: false },
 ];
 
 // The admin's page frame: the skip link, a header with the wordmark, the nav and, for a signed-in admin, their email and a
