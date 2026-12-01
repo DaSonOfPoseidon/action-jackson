@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { contrastRatio, meetsAaa } from './contrast';
 import { ALL_SITE_TOKENS } from './site-tokens';
-import { ADMIN_TOKENS, ADMIN_VARIANTS } from './tokens-admin';
+import { ADMIN_TOKENS } from './tokens-admin';
 import { TOKEN_NAMES, type SiteTokens, type TokenName, type TokenPair, cssVariable, resolvePairs, tokensToCss } from './tokens';
 
 describe('theme tokens', () => {
@@ -71,17 +71,9 @@ describe('theme tokens', () => {
     // The admin has its own colours. The one place a site's colour appears is the site badge: lanAccent and carAccent.
     const SITE_BADGE_TOKENS: readonly TokenName[] = ['lanAccent', 'carAccent'];
 
-    for (const [name, tokens] of Object.entries(ADMIN_VARIANTS)) {
+    // Every pair is AAA by the loop over all sites above; these are the admin's own rules.
+    for (const [name, tokens] of [['graphite', ADMIN_TOKENS]] as const) {
       describe(name, () => {
-        it('defines every colour and meets AAA for every declared pair', () => {
-          for (const token of TOKEN_NAMES) {
-            expect(tokens.colors[token], token).toMatch(/^#[0-9a-f]{6}$/i);
-          }
-          for (const pair of resolvePairs(tokens)) {
-            expect(meetsAaa(pair), `${pair.label} is ${contrastRatio(pair.text, pair.background).toFixed(2)}:1`).toBe(true);
-          }
-        });
-
         it("uses none of the sites' colours except the site badges'", () => {
           const sites = ALL_SITE_TOKENS.filter((t) => t.key !== 'admin').flatMap((t) => Object.values(t.colors).map((c) => c.toLowerCase()));
           for (const token of TOKEN_NAMES.filter((t) => !SITE_BADGE_TOKENS.includes(t))) {
@@ -104,10 +96,6 @@ describe('theme tokens', () => {
         });
       });
     }
-
-    it('is one of the variants', () => {
-      expect(Object.values(ADMIN_VARIANTS)).toContain(ADMIN_TOKENS);
-    });
   });
 
   it('catches a bad pair: the check is not vacuous', () => {

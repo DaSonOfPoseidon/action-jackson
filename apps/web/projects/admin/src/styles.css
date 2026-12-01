@@ -1,4 +1,4 @@
-/* The admin's look (unit 15a): a ledger, not a dashboard. The admin's own theme (neutral surfaces and one blue accent family, see
+/* The admin's look (unit 15a): a ledger, not a dashboard. The admin's own theme (graphite: neutral charcoal surfaces and one sky blue, see
    lib/theme/tokens-admin.ts), Outfit for everything, calm and dense: rows you can scan, no cards-with-stats, no icon kits.
    The colours are the admin tokens as --aj-* variables; every text/background pair used below is one tokens.spec.ts checks.
    --rule is the hairline between rows and around panels: the muted text colour, thinned out, so it follows whichever theme
