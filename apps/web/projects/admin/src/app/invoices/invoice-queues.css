@@ -1,0 +1,53 @@
+:host {
+  display: block;
+  margin-top: 1.25rem;
+}
+
+.queues {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.queues li + li {
+  border-top: 1px solid var(--aj-surface-raised);
+}
+
+.queues a {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.875rem 0.25rem;
+  color: var(--aj-text);
+  text-decoration: none;
+}
+
+.queues a:hover .what {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.count {
+  flex: none;
+  min-width: 2.5rem;
+  color: var(--aj-link);
+  font-family: 'Outfit', system-ui, sans-serif;
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.what {
+  display: flex;
+  flex-direction: column;
+  font-weight: 600;
+}
+
+.what .muted {
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.all {
+  margin: 0.75rem 0 0;
+}

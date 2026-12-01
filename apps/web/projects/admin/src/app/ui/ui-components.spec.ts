@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AdminStatus, type AdminStatusState } from './admin-status';
-import { AppointmentStatusBadge, QuoteStatusBadge, SiteBadge, StatusBadge } from './badges';
+import { AppointmentStatusBadge, InvoiceStatusBadge, QuoteStatusBadge, SiteBadge, StatusBadge } from './badges';
 import { DetailPanel } from './detail-panel';
 import { FilterBar } from './filter-bar';
 import { StatusTrack } from './status-track';
@@ -77,6 +77,36 @@ describe('QuoteStatusBadge', () => {
     const { root } = await render(QuoteStatusBadge, { status: 'Archived' });
 
     expect(root.querySelector('.badge')!.textContent).toBe('Archived');
+  });
+});
+
+describe('InvoiceStatusBadge', () => {
+  it.each([
+    ['Draft', 'Draft', 'badge-active'],
+    ['Sent', 'Sent', 'badge-active'],
+    ['Overdue', 'Overdue', 'badge-new'],
+    ['Paid', 'Paid', 'badge-done'],
+    ['Cancelled', 'Cancelled', 'badge-closed'],
+  ])('says %s in words, with its own look', async (status, words, tone) => {
+    const { root } = await render(InvoiceStatusBadge, { status });
+    const badge = root.querySelector('.badge')!;
+
+    expect(badge.textContent!.replace('✓', '').trim()).toBe(words);
+    expect(badge.classList.contains(tone)).toBe(true);
+  });
+
+  it('adds a check, hidden from a screen reader, to Paid only', async () => {
+    const done = await render(InvoiceStatusBadge, { status: 'Paid' });
+    const open = await render(InvoiceStatusBadge, { status: 'Overdue' });
+
+    expect(done.root.querySelector('[aria-hidden="true"]')?.textContent).toBe('✓');
+    expect(open.root.querySelector('[aria-hidden]')).toBeNull();
+  });
+
+  it('shows a status it does not know as it came, with no look of its own', async () => {
+    const { root } = await render(InvoiceStatusBadge, { status: 'Void' });
+
+    expect(root.querySelector('.badge')!.textContent).toBe('Void');
   });
 });
 

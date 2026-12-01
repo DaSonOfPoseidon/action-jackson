@@ -58,6 +58,8 @@ export function detail(overrides: Partial<QuoteDetail> = {}): QuoteDetail {
     appointments: [],
     allowedStatuses: ['Reviewed', 'Approved', 'Rejected', 'Completed'],
     editable: true,
+    invoice: null,
+    canInvoice: false,
     createdAt: '2026-11-20T21:30:00+00:00',
     updatedAt: UPDATED,
     ...overrides,

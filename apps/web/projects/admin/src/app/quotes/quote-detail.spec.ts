@@ -1,7 +1,7 @@
 import { withInterceptors } from '@angular/common/http';
 import { HttpTestingController, type TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { provideSite } from '@aj/shared';
 import { BehaviorSubject } from 'rxjs';
 import { adminUnauthorizedInterceptor } from '../session/unauthorized.interceptor';
@@ -370,6 +370,109 @@ describe('QuoteDetailPage', () => {
       await settle();
 
       expect(root.textContent).toContain('Quote not found');
+    });
+  });
+
+  describe('the invoice panel', () => {
+    const MAKE = (site = 'lan', number = '12345678') => `/api/admin/${site}/quotes/${number}/invoice`;
+    const approved = (overrides: object = {}) => detail({ status: 'Approved', editable: false, allowedStatuses: ['Reviewed', 'Rejected', 'Completed'], canInvoice: true, ...overrides });
+    const panel = (root: HTMLElement) => root.querySelector('section[aria-labelledby="invoice-title"]')!;
+
+    it('offers Create invoice when the API says one may be made, and says nothing is sent to the customer', async () => {
+      const { open, root } = await setup();
+      await open(approved());
+
+      expect(panel(root).querySelector('button')!.textContent!.trim()).toBe('Create invoice');
+      expect(panel(root).textContent).toContain('Nothing is sent to the customer.');
+    });
+
+    it('sends the status and version of the quote it saw, and goes to the invoice the API made', async () => {
+      const navigate = vi.fn().mockResolvedValue(true);
+      const { open, root, http, settle } = await setup();
+      vi.spyOn(TestBed.inject(Router), 'navigate').mockImplementation(navigate);
+      await open(approved());
+
+      panel(root).querySelector<HTMLButtonElement>('button')!.click();
+      await settle();
+      const request = http.expectOne({ method: 'POST', url: MAKE() });
+      expect(request.request.body).toEqual({ expectedStatus: 'Approved', expectedUpdatedAt: UPDATED });
+      request.flush(
+        {
+          site: 'lan', invoiceNumber: 'INV-2026-0007', quoteNumber: '12345678', status: 'Draft',
+          customer: { name: 'Jane Smith', email: 'jane@example.test', phone: null },
+          lines: [], subtotal: 100, discountPercent: 0, total: 100, paid: 0, balance: 100, issuedOn: null, dueOn: null, notes: null,
+          payments: [], allowedStatuses: ['Sent', 'Cancelled'], canRecordPayment: false, canEditDueDate: true, pastDue: false,
+          createdAt: '2026-11-23T12:00:00+00:00', updatedAt: '2026-11-23T12:00:00+00:00',
+        },
+        { status: 201, statusText: 'Created' },
+      );
+      await settle();
+
+      expect(navigate).toHaveBeenCalledWith(['/invoices', 'lan', 'INV-2026-0007']);
+    });
+
+    it('is not sent twice by a second press while the first is out', async () => {
+      const { open, root, http, settle } = await setup();
+      vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      await open(approved());
+      const button = panel(root).querySelector<HTMLButtonElement>('button')!;
+      button.click();
+      button.click();
+      await settle();
+
+      http.expectOne({ method: 'POST', url: MAKE() }).flush(problem(500), { status: 500, statusText: 'Server Error' });
+    });
+
+    it('says the API\'s sentence for a 409, with Reload this quote, which loads the quote again', async () => {
+      const { open, root, http, settle } = await setup();
+      await open(approved());
+      panel(root).querySelector<HTMLButtonElement>('button')!.click();
+      await settle();
+
+      http.expectOne({ method: 'POST', url: MAKE() }).flush(problem(409, { detail: 'This quote already has invoice INV-2026-0003.' }), { status: 409, statusText: 'Conflict' });
+      await settle();
+
+      expect(panel(root).querySelector('.notice')!.textContent).toContain('This quote already has invoice INV-2026-0003.');
+      const reload = [...panel(root).querySelectorAll<HTMLButtonElement>('.notice button')].find((b) => b.textContent!.includes('Reload this quote'))!;
+      reload.click();
+      await settle();
+      http.expectOne(URL('lan', '12345678')).flush(approved({ canInvoice: false, invoice: { invoiceNumber: 'INV-2026-0003', status: 'Sent' } }));
+      await settle();
+
+      expect(panel(root).querySelector('a')!.getAttribute('href')).toBe('/invoices/lan/INV-2026-0003');
+      expect(panel(root).querySelector('.notice')).toBeNull();
+    });
+
+    it('shows the live invoice as a link with its status in words, and no Create invoice button', async () => {
+      const { open, root } = await setup();
+      await open(approved({ canInvoice: false, invoice: { invoiceNumber: 'INV-2026-0003', status: 'Overdue' } }));
+
+      expect(panel(root).querySelector('a')!.getAttribute('href')).toBe('/invoices/lan/INV-2026-0003');
+      expect(panel(root).textContent).toContain('Overdue');
+      expect(panel(root).querySelector('button')).toBeNull();
+    });
+
+    it('offers exactly the moves the API listed for a quote with an invoice', async () => {
+      const { open, options } = await setup();
+      await open(approved({ canInvoice: false, allowedStatuses: ['Completed'], invoice: { invoiceNumber: 'INV-2026-0003', status: 'Draft' } }));
+
+      expect(options()).toEqual(['Approved', 'Completed']);
+    });
+
+    it('says why there is no invoice for an approved quote that has no price', async () => {
+      const { open, root } = await setup();
+      await open(unpriced({ status: 'Approved', editable: false, allowedStatuses: ['Reviewed', 'Rejected', 'Completed'], canInvoice: false }));
+
+      expect(panel(root).querySelector('button')).toBeNull();
+      expect(panel(root).textContent).toContain('no price yet');
+    });
+
+    it('says an invoice can be made once the quote is approved, before it is', async () => {
+      const { open, root } = await setup();
+      await open(detail({ editable: false }));
+
+      expect(panel(root).querySelector('button')).toBeNull();
+      expect(panel(root).textContent).toContain('once the customer has approved the quote');
     });
   });
 });

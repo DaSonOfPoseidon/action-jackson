@@ -1,13 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { type FormStatusError } from '@aj/shared';
 import { map } from 'rxjs';
 import { formatWhen, siteLabel } from '../consultations/consultation-models';
 import { statusOf } from '../consultations/consultation-api';
 import { type AdminStatusState, AdminStatus } from '../ui/admin-status';
-import { AppointmentStatusBadge, QuoteStatusBadge, SiteBadge } from '../ui/badges';
+import { AppointmentStatusBadge, InvoiceStatusBadge, QuoteStatusBadge, SiteBadge } from '../ui/badges';
 import { DetailPanel } from '../ui/detail-panel';
+import { InvoiceApi } from '../invoices/invoice-api';
 import { QuoteApi } from './quote-api';
 import { QuoteBuilder } from './quote-builder';
 import { QuoteListMemory } from './quote-filters';
@@ -25,7 +26,7 @@ const NOT_GIVEN = 'Not given';
 @Component({
   selector: 'aj-quote-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminStatus, AppointmentStatusBadge, DetailPanel, QuoteBuilder, QuoteStatusBadge, RouterLink, SiteBadge],
+  imports: [AdminStatus, AppointmentStatusBadge, DetailPanel, InvoiceStatusBadge, QuoteBuilder, QuoteStatusBadge, RouterLink, SiteBadge],
   styleUrl: './quote-detail.css',
   template: `
     <p class="back"><a [routerLink]="['/quotes']" [queryParams]="memory.params()">Back to quotes</a></p>
@@ -131,6 +132,26 @@ const NOT_GIVEN = 'Not given';
                 }
               </aj-detail-panel>
 
+              <aj-detail-panel heading="Invoice" titleId="invoice-title">
+                @if (d.invoice; as made) {
+                  <p class="invoice-line">
+                    <a class="num" [routerLink]="['/invoices', d.site, made.invoiceNumber]">{{ made.invoiceNumber }}</a>
+                    <aj-invoice-status [status]="made.status" />
+                  </p>
+                  <p class="muted">This invoice was made from the quote's lines and price, copied as they were.</p>
+                } @else if (d.canInvoice) {
+                  <p class="muted">Makes a draft invoice from this quote's lines and price, copied exactly. Nothing is sent to the customer.</p>
+                  <button type="button" class="btn btn-primary" [disabled]="creating()" [attr.aria-busy]="creating()" (click)="createInvoice()">
+                    {{ creating() ? 'Creating…' : 'Create invoice' }}
+                  </button>
+                } @else if (invoicable(d)) {
+                  <p class="muted">This quote has no price yet (no lines, or a total of $0.00), so there is nothing to invoice. Price it first.</p>
+                } @else {
+                  <p class="muted">An invoice can be made once the customer has approved the quote.</p>
+                }
+                <aj-admin-status class="invoice-status" [state]="invoiceStatus()" reloadLabel="Reload this quote" (reload)="reload()" />
+              </aj-detail-panel>
+
               <aj-detail-panel heading="Appointments" titleId="appointments-title">
                 @if (d.appointments.length === 0) {
                   <p class="muted">No appointment is booked against this quote.</p>
@@ -207,6 +228,8 @@ const NOT_GIVEN = 'Not given';
 export class QuoteDetailPage {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(QuoteApi);
+  private readonly invoices = inject(InvoiceApi);
+  private readonly router = inject(Router);
   protected readonly memory = inject(QuoteListMemory);
 
   protected readonly notGiven = NOT_GIVEN;
@@ -224,6 +247,10 @@ export class QuoteDetailPage {
   protected readonly moving = signal(false);
   protected readonly moveStatus = signal<AdminStatusState>({ kind: 'idle' });
   protected readonly statusErrors = signal<readonly string[]>([]);
+
+  // The "Create invoice" button: the API makes the invoice from the quote as the admin saw it (its status and version).
+  protected readonly creating = signal(false);
+  protected readonly invoiceStatus = signal<AdminStatusState>({ kind: 'idle' });
 
   protected readonly moved = computed(() => {
     const d = this.detail();
@@ -292,6 +319,37 @@ export class QuoteDetailPage {
     void this.fetch();
   }
 
+  // A quote the customer has agreed to (the API's `canInvoice` is false for it only because it has no price).
+  protected invoicable(d: QuoteDetail): boolean {
+    return d.status === 'Approved' || d.status === 'Completed';
+  }
+
+  protected async createInvoice(): Promise<void> {
+    const d = this.detail();
+    if (!d || this.creating() || !d.canInvoice) {
+      return;
+    }
+    const run = this.run;
+    this.creating.set(true);
+    this.invoiceStatus.set({ kind: 'working', text: 'Creating the invoice…' });
+    const result = await this.invoices.createFromQuote(d.site, d.quoteNumber, d.status, d.updatedAt);
+    if (run !== this.run) {
+      return;
+    }
+    this.creating.set(false);
+    switch (result.kind) {
+      case 'ok':
+        await this.router.navigate(['/invoices', result.value.site, result.value.invoiceNumber]);
+        return;
+      case 'not-found':
+        this.detail.set(null);
+        this.load.set('missing');
+        return;
+      default:
+        this.invoiceStatus.set(statusOf(result, 'invoice'));
+    }
+  }
+
   // The builder saved the lines: the API's answer is the page's new detail.
   protected saved(detail: QuoteDetail): void {
     this.detail.set(detail);
@@ -343,8 +401,10 @@ export class QuoteDetailPage {
     this.load.set('loading');
     this.loadStatus.set({ kind: 'working', text: 'Loading the quote…' });
     this.moveStatus.set({ kind: 'idle' });
+    this.invoiceStatus.set({ kind: 'idle' });
     this.statusErrors.set([]);
     this.moving.set(false);
+    this.creating.set(false);
     const result = await this.api.get(site, number);
     if (run !== this.run) {
       return;

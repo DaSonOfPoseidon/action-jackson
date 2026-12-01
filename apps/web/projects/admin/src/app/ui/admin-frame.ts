@@ -12,6 +12,7 @@ export const ADMIN_NAV: readonly { readonly label: string; readonly path: string
   { label: 'Home', path: '/', exact: true },
   { label: 'Consultations', path: '/consultations', exact: false },
   { label: 'Quotes', path: '/quotes', exact: false },
+  { label: 'Invoices', path: '/invoices', exact: false },
   { label: 'Appointments', path: '/appointments', exact: false },
   { label: 'Availability', path: '/availability', exact: false },
 ];

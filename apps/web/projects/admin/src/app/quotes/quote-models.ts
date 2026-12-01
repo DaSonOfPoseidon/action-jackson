@@ -121,6 +121,10 @@ export interface QuoteDetail {
   readonly allowedStatuses: readonly QuoteStatus[];
   // Whether the lines, the discount and the amounts may be changed (the API's workflow says; the page has no rule of its own).
   readonly editable: boolean;
+  // The quote's live invoice (any but a cancelled one), or null. The status is the invoice's own word, kept as it came.
+  readonly invoice: { readonly invoiceNumber: string; readonly status: string } | null;
+  // Whether an invoice may be made from this quote now: the API says (it asks the workflow, the price and the live invoice).
+  readonly canInvoice: boolean;
   readonly createdAt: string;
   // The quote's version: sent back with every save.
   readonly updatedAt: string;
@@ -309,6 +313,10 @@ function parseRequest(value: unknown): QuoteRequest {
   };
 }
 
+function isInvoiceRef(value: unknown): value is { invoiceNumber: string; status: string } {
+  return isRecord(value) && typeof value['invoiceNumber'] === 'string' && typeof value['status'] === 'string';
+}
+
 export function parseQuoteDetail(body: unknown): QuoteDetail | null {
   if (!isRecord(body)) {
     return null;
@@ -333,6 +341,8 @@ export function parseQuoteDetail(body: unknown): QuoteDetail | null {
     !isAmount(body['deposit']) ||
     typeof body['priced'] !== 'boolean' ||
     typeof body['editable'] !== 'boolean' ||
+    typeof body['canInvoice'] !== 'boolean' ||
+    (body['invoice'] !== null && body['invoice'] !== undefined && !isInvoiceRef(body['invoice'])) ||
     typeof body['createdAt'] !== 'string' ||
     typeof body['updatedAt'] !== 'string'
   ) {
@@ -360,6 +370,8 @@ export function parseQuoteDetail(body: unknown): QuoteDetail | null {
     appointments: parsedAppointments as QuoteAppointment[],
     allowedStatuses: allowedStatuses as QuoteStatus[],
     editable: body['editable'],
+    invoice: isInvoiceRef(body['invoice']) ? { invoiceNumber: body['invoice']['invoiceNumber'], status: body['invoice']['status'] } : null,
+    canInvoice: body['canInvoice'],
     createdAt: body['createdAt'],
     updatedAt: body['updatedAt'],
   };
