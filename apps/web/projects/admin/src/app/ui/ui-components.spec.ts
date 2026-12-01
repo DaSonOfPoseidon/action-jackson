@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AdminStatus, type AdminStatusState } from './admin-status';
-import { AppointmentStatusBadge, SiteBadge, StatusBadge } from './badges';
+import { AppointmentStatusBadge, QuoteStatusBadge, SiteBadge, StatusBadge } from './badges';
 import { DetailPanel } from './detail-panel';
 import { FilterBar } from './filter-bar';
 import { StatusTrack } from './status-track';
@@ -45,6 +45,36 @@ describe('StatusBadge', () => {
 
   it('shows a status it does not know as it came, with no look of its own', async () => {
     const { root } = await render(StatusBadge, { status: 'Archived' });
+
+    expect(root.querySelector('.badge')!.textContent).toBe('Archived');
+  });
+});
+
+describe('QuoteStatusBadge', () => {
+  it.each([
+    ['Pending', 'Pending', 'badge-new'],
+    ['Reviewed', 'Reviewed', 'badge-active'],
+    ['Approved', 'Approved', 'badge-active'],
+    ['Rejected', 'Rejected', 'badge-closed'],
+    ['Completed', 'Completed', 'badge-done'],
+  ])('says %s in words, with its own look', async (status, words, tone) => {
+    const { root } = await render(QuoteStatusBadge, { status });
+    const badge = root.querySelector('.badge')!;
+
+    expect(badge.textContent!.replace('✓', '').trim()).toBe(words);
+    expect(badge.classList.contains(tone)).toBe(true);
+  });
+
+  it('adds a check, hidden from a screen reader, to Completed only', async () => {
+    const done = await render(QuoteStatusBadge, { status: 'Completed' });
+    const open = await render(QuoteStatusBadge, { status: 'Approved' });
+
+    expect(done.root.querySelector('[aria-hidden="true"]')?.textContent).toBe('✓');
+    expect(open.root.querySelector('[aria-hidden]')).toBeNull();
+  });
+
+  it('shows a status it does not know as it came, with no look of its own', async () => {
+    const { root } = await render(QuoteStatusBadge, { status: 'Archived' });
 
     expect(root.querySelector('.badge')!.textContent).toBe('Archived');
   });

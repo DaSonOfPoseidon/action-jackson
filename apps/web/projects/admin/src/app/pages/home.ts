@@ -5,6 +5,7 @@ import { AppointmentQueues } from '../appointments/appointment-queues';
 import { type ConsultationFailure, ConsultationApi, statusOf } from '../consultations/consultation-api';
 import { NO_FILTERS, SITES, SITE_LABELS, type Site } from '../consultations/consultation-models';
 import { AdminSession } from '../session/admin-session';
+import { QuoteQueues } from '../quotes/quote-queues';
 import { loginUrl } from '../session/next-path';
 import { type AdminStatusState, AdminStatus } from '../ui/admin-status';
 
@@ -21,12 +22,12 @@ interface Queue {
 
 // The admin's home page, behind the session guard. It shows what is waiting: the New consultation requests of each site, from
 // the list endpoint (no endpoint of its own), each linking to the list filtered to that site and New, and the appointments of
-// today and the ones that need review (AppointmentQueues). The admin's other sections arrive in later units. With no answer
-// from the API about the session it says it cannot tell, and offers another try.
+// today and the ones that need review (AppointmentQueues), and the Pending quotes of each site (QuoteQueues). The admin's other
+// sections arrive in later units. With no answer from the API about the session it says it cannot tell, and offers another try.
 @Component({
   selector: 'aj-admin-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminStatus, AppointmentQueues, RouterLink],
+  imports: [AdminStatus, AppointmentQueues, QuoteQueues, RouterLink],
   styleUrl: './home.css',
   template: `
     <div class="page-head">
@@ -68,6 +69,7 @@ interface Queue {
       </section>
       <!-- Its own chunk: the home page loads with the app, and the count is a second call anyway. -->
       @defer (on immediate) {
+        <aj-quote-queues />
         <aj-appointment-queues />
       }
     }

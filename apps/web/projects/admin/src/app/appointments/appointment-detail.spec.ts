@@ -107,6 +107,22 @@ describe('AppointmentDetailPage', () => {
       expect(text).toContain('Fri, Nov 20, 2026, 3:30 PM');
     });
 
+    it('links the quote number to the quote of the same site, and says None when the appointment has no quote', async () => {
+      const { root, settle, http } = await setup('car', ID);
+      http.expectOne(URL('car', ID)).flush(detail({ site: 'car', quoteNumber: '87654321' }));
+      await settle();
+
+      expect(root.querySelector('a[href="/quotes/car/87654321"]')!.textContent).toBe('87654321');
+    });
+
+    it('says None, with no link, when the appointment has no quote', async () => {
+      const { open, root } = await setup();
+      await open(detail({ quoteNumber: null }));
+
+      expect(root.querySelector('a[href^="/quotes/"]')).toBeNull();
+      expect(root.textContent).toContain('None');
+    });
+
     it('lists the history newest first, in words', async () => {
       const { open, root } = await setup();
       await open(
