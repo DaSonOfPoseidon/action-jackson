@@ -191,13 +191,15 @@ public class Invoice : IHasUpdatedAt
     // "INV-{year}-{n:D4}", from NumberAllocator.
     public required string InvoiceNumber { get; set; }
 
-    // One invoice per quote: unique.
+    // At most one live (not Cancelled) invoice per quote: a partial unique index.
     public Guid QuoteId { get; set; }
     public Guid CustomerId { get; set; }
     public InvoiceStatus Status { get; set; }
     public DateOnly? IssuedOn { get; set; }
     public DateOnly? DueOn { get; set; }
     public decimal Subtotal { get; set; }
+
+    // The quote's discount percent, copied (0 to 100). The API calls it discountPercent.
     public decimal Discount { get; set; }
     public decimal Total { get; set; }
     public string? Notes { get; set; }

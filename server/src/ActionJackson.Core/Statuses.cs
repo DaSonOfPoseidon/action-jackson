@@ -89,6 +89,13 @@ public enum ErrorSource
     Browser,
 }
 
+public static class InvoiceStatuses
+{
+    // A quote has at most one live invoice: every status but Cancelled. The database's partial unique
+    // index (BusinessSchemaSql.LiveInvoiceCondition) and the conversion code both use this one rule.
+    public static bool IsLive(InvoiceStatus status) => status != InvoiceStatus.Cancelled;
+}
+
 public static class AppointmentStatuses
 {
     // The statuses that hold a time slot. The database exclusion constraint and the booking
