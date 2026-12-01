@@ -25,6 +25,10 @@
 //   192.0.2.16  2 sign-ins (axe, at two widths)
 //   192.0.2.17  1 sign-in of the shared account, then the consultation test: 1 public consultation (1 of the 3 per 15 minutes),
 //               about 25 admin calls (of 100): the home counts, the list and its search, the request, two saves, reloads, axe
+//   192.0.2.18  1 sign-in of the shared account, then the appointment test: 1 public lan quote (1 of the 3 per 15 minutes), 1 public
+//               booking (1 of the 5), 1 availability read (of 30 a minute), about 45 admin calls (of 100): the list, the week, the
+//               detail with its open starts, three saves, the availability page, one blackout date added and removed, axe. It
+//               never saves the opening rules: the lan booking specs run in parallel against the same rules.
 // Wrong passwords of the real account are 1 in the whole run: five in a row would lock it for 30 minutes, and any sign-in
 // resets the count. The 429 test uses an unknown email so it can never lock the account everyone else signs in with.
 import type { Page } from '@playwright/test';
@@ -303,6 +307,185 @@ test.describe('the admin sign-in against the real API', () => {
     await page.goto(url('/consultations'));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Consultations');
     await expect(page.locator('tbody tr').first()).toBeVisible();
+    expect(await axeViolations(page)).toEqual([]);
+    expect(await watched.problems(EXPECTED_FAILURES)).toEqual([]);
+  });
+
+  // A drops-only quote and a survey booked the way the website's forms send them (by the browser, same-origin, so they take the
+  // edge's tunnel listener like every other call of the page). The survey is booked on an open day far enough ahead not to meet
+  // the lan specs' bookings, which take the first open days; a second open day is returned for the reschedule. Dates are Chicago
+  // dates and starts are the API's own answer. The page must already be open on the admin's host.
+  async function bookSurvey(
+    page: Page,
+    name: string,
+    email: string,
+  ): Promise<{ number: string; first: { date: string; time: string }; second: { date: string; time: string } }> {
+    return page.evaluate(
+      async ({ customerName, customerEmail }) => {
+        const day = (offset: number): string => {
+          const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+          const [year, month, date] = today.split('-').map(Number);
+          return new Date(Date.UTC(year, month - 1, date + offset)).toISOString().slice(0, 10);
+        };
+        const post = async (path: string, data: unknown) => {
+          const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+          return { status: response.status, body: (await response.json()) as Record<string, string> };
+        };
+        const quote = await post('/api/lan/quotes', {
+          customer: { name: customerName, email: customerEmail, phone: '(555) 123-4567' },
+          kind: 'drops-only',
+          runs: { cat6: 2, coax: 1, fiber: 1 },
+          services: { apMounts: 1, ethernetRelocations: 2 },
+          centralization: 'media-panel',
+          homeInfo: {
+            liabilityAcknowledged: true,
+            homeAge: '1980-2000',
+            stories: 2,
+            atticAccess: 'Walk-in attic',
+            hasMediaPanel: false,
+            mediaPanelLocation: 'Garage',
+            hasCrawlspaceOrBasement: true,
+            address: { street: '12 Main St', city: 'Springfield', state: 'il', zip: '62704' },
+          },
+        });
+        if (quote.status !== 201) {
+          throw new Error(`the quote was answered ${quote.status}`);
+        }
+        const response = await fetch(`/api/lan/availability?from=${day(14)}&to=${day(44)}&kind=survey`);
+        const open = ((await response.json()) as { days: { date: string; starts: string[] }[] }).days.filter((entry) => entry.starts.length > 0);
+        const first = { date: open[3].date, time: open[3].starts[0] };
+        const second = { date: open[4].date, time: open[4].starts[0] };
+        const booked = await post('/api/lan/appointments', { quoteNumber: quote.body['quoteNumber'], email: customerEmail, kind: 'survey', date: first.date, time: first.time });
+        if (booked.status !== 201) {
+          throw new Error(`the booking was answered ${booked.status}`);
+        }
+        return { number: quote.body['quoteNumber'], first, second };
+      },
+      { customerName: name, customerEmail: email },
+    );
+  }
+
+  test('an appointment is found in the list and the week, opened, confirmed, moved to another open start and cancelled, with the history of each step @up', async ({ page, watched }) => {
+    test.setTimeout(120_000);
+    await asClient(page, '192.0.2.18');
+    const token = `Zr${Array.from(Date.now().toString(), (digit) => 'abcdefghij'[Number(digit)]).join('')}`;
+    const name = `${token} Jones`;
+    await openSignIn(page);
+    const { first, second } = await bookSurvey(page, name, `${token.toLowerCase()}@example.test`);
+
+    await page.goto(url('/appointments'));
+    await expect(page).toHaveURL(url('/login?next=%2Fappointments'));
+    await hydrated(page);
+    await fillAndSubmit(page, EMAIL, password());
+    await expect(page).toHaveURL(url('/appointments'));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Appointments');
+    await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Appointments' })).toHaveAttribute('aria-current', 'page');
+
+    // The list of the days from the booked day: the new appointment is in it, scheduled, on the lan site.
+    await page.goto(url(`/appointments?from=${first.date}&q=${token}`));
+    const row = page.locator('tbody tr', { hasText: name });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('Networking');
+    await expect(row).toContainText('Scheduled');
+    expect(await axeViolations(page)).toEqual([]);
+
+    // The week of that day shows it as a block with the customer's name, in the column of its day.
+    await page.getByRole('button', { name: 'Week', exact: true }).click();
+    await expect(page).toHaveURL(/view=week/);
+    const block = page.locator('.week .block', { hasText: name });
+    await expect(block).toHaveCount(1);
+    await expect(block).toContainText('Networking');
+    await expect(block).toContainText('Scheduled');
+    expect(await axeViolations(page)).toEqual([]);
+
+    await block.click();
+    await expect(page).toHaveURL(/\/appointments\/lan\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+    await expect(page.locator('.history li')).toHaveCount(1);
+    await expect(page.locator('.history li')).toContainText('Booked as Scheduled');
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(await axeViolations(page)).toEqual([]);
+
+    // Confirm it: the select offers the moves the API allows.
+    await page.getByLabel('Status').selectOption('Confirmed');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.locator('.save-status .confirm')).toHaveText('Saved: moved from Scheduled to Confirmed.');
+    await expect(page.locator('.identity')).toContainText('Confirmed');
+    await expect(page.locator('.history li')).toHaveCount(2);
+
+    // Give it another open start: the date asks the API which starts are open, and the saved time is the one chosen.
+    await page.getByLabel('New date').fill(second.date);
+    const times = page.getByLabel('New start time (Central Time)');
+    await expect(times.locator('option')).not.toHaveCount(1);
+    await times.selectOption({ index: 1 });
+    expect(await axeViolations(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.locator('.save-status .confirm')).toHaveText(/^Saved: rescheduled to \w{3}, \w{3} \d{1,2}, 20\d\d, \d{1,2}:\d{2}\s[AP]M\.$/);
+    await expect(page.locator('.history li')).toHaveCount(3);
+    await expect(page.locator('.history li').first()).toContainText('moved from');
+
+    // Cancel it; a cancelled appointment can only be reopened.
+    await page.getByLabel('Status').selectOption('Cancelled');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.locator('.save-status .confirm')).toHaveText('Saved: moved from Confirmed to Cancelled.');
+    await expect(page.getByLabel('Status').locator('option')).toHaveText(['Cancelled (current)', 'Scheduled']);
+    await expect(page.locator('.history li')).toHaveCount(4);
+    await expect(page.locator('.history li').first()).toContainText('status Confirmed to Cancelled');
+
+    // A reload shows the same history, and the mobile width is as clean.
+    await page.reload();
+    await expect(page.locator('.history li')).toHaveCount(4);
+    await page.setViewportSize({ width: 375, height: 700 });
+    expect(await axeViolations(page)).toEqual([]);
+    expect(await watched.problems(EXPECTED_FAILURES)).toEqual([]);
+  });
+
+  test('the availability page lists the hours and blackout dates, and a blackout date is added and removed, without the rules being saved @up', async ({ page, watched }) => {
+    await asClient(page, '192.0.2.18');
+    await page.goto(url('/availability'));
+    await expect(page).toHaveURL(url('/login?next=%2Favailability'));
+    await hydrated(page);
+    await fillAndSubmit(page, EMAIL, password());
+    await expect(page).toHaveURL(url('/availability'));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Availability');
+    await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Availability' })).toHaveAttribute('aria-current', 'page');
+
+    // Seven rows, one for each day, with the seeded hours. Saving them is not done here: the lan booking specs read these rules.
+    await expect(page.locator('fieldset.day')).toHaveCount(7);
+    await expect(page.getByLabel('Open on Monday')).toBeChecked();
+    await expect(page.locator('#opens-1')).toHaveValue('08:00');
+    await expect(page.locator('#closes-1')).toHaveValue('18:00');
+    await expect(page.getByRole('button', { name: 'Save opening hours' })).toBeDisabled();
+    expect(await axeViolations(page)).toEqual([]);
+
+    // A blackout date more than 60 days ahead, added with a reason and removed again.
+    const date = await page.evaluate(() => {
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      const [year, month, day] = today.split('-').map(Number);
+      return new Date(Date.UTC(year, month - 1, day + 75)).toISOString().slice(0, 10);
+    });
+    await page.getByLabel('Date', { exact: true }).fill(date);
+    await page.getByLabel('Reason (optional)').fill('Company retreat');
+    await page.getByRole('button', { name: 'Add blackout date' }).click();
+    const item = page.locator('.blackouts li', { hasText: 'Company retreat' });
+    await expect(item).toHaveCount(1);
+    await expect(page.locator('.confirm')).toContainText('is a blackout date.');
+    await page.reload();
+    await expect(item).toHaveCount(1);
+    expect(await axeViolations(page)).toEqual([]);
+
+    await item.getByRole('button', { name: /^Remove the blackout on/ }).click();
+    await expect(page.locator('.blackouts li', { hasText: 'Company retreat' })).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('.blackouts li', { hasText: 'Company retreat' })).toHaveCount(0);
+
+    // The car site has no hours yet, and says so.
+    await page.getByLabel('Site', { exact: true }).selectOption('car');
+    await expect(page).toHaveURL(url('/availability?site=car'));
+    await expect(page.locator('main')).toContainText('No opening hours yet.');
+    await expect(page.locator('fieldset.day.closed')).toHaveCount(7);
+    expect(await axeViolations(page)).toEqual([]);
+    await page.setViewportSize({ width: 375, height: 700 });
     expect(await axeViolations(page)).toEqual([]);
     expect(await watched.problems(EXPECTED_FAILURES)).toEqual([]);
   });
