@@ -236,6 +236,72 @@ describe('ConsultationDetailPage', () => {
       expect($('#detail-notes').getAttribute('maxlength')).toBe('4000');
     });
 
+    describe('an edit made while the save is out', () => {
+      const select = (root: HTMLElement) => root.querySelector<HTMLSelectElement>('#detail-status')!;
+
+      it('keeps the notes typed after the click, and the next save sends them against the new version', async () => {
+        const { open, type, save, root, settle, $ } = await setup();
+        await open();
+        await type('#detail-notes', 'one');
+        const first = await save();
+        await type('#detail-notes', 'one and two');
+        first.flush(detail({ adminNotes: 'one', updatedAt: '2026-11-23T12:00:00+00:00' }));
+        await settle();
+
+        expect($<HTMLTextAreaElement>('#detail-notes').value).toBe('one and two');
+        expect($('#notes-hint').textContent).toContain('11 of 4000');
+        expect($<HTMLButtonElement>('button[type="submit"]').disabled).toBe(false);
+        expect(root.querySelector('.confirm')!.textContent).toBe('Saved: notes saved.');
+
+        const second = await save();
+        expect(second.request.body).toEqual({ expectedStatus: 'New', expectedUpdatedAt: '2026-11-23T12:00:00+00:00', adminNotes: 'one and two' });
+        second.flush(detail({ adminNotes: 'one and two' }));
+        await settle();
+      });
+
+      it('keeps a move picked after the click when the new answer still allows it', async () => {
+        const { open, type, pick, save, root, settle, $ } = await setup();
+        await open();
+        await type('#detail-notes', 'note');
+        const first = await save();
+        await pick('Closed');
+        first.flush(detail({ adminNotes: 'note', updatedAt: '2026-11-23T12:00:00+00:00' }));
+        await settle();
+
+        expect(select(root).value).toBe('Closed');
+        expect($<HTMLButtonElement>('button[type="submit"]').disabled).toBe(false);
+        const second = await save();
+        expect(second.request.body).toEqual({ expectedStatus: 'New', expectedUpdatedAt: '2026-11-23T12:00:00+00:00', status: 'Closed' });
+        second.flush(detail({ status: 'Closed', adminNotes: 'note', allowedStatuses: ['New'] }));
+        await settle();
+      });
+
+      it('puts a move back to the saved status when the new answer no longer allows it', async () => {
+        const { open, pick, save, root, settle, $ } = await setup();
+        await open();
+        await pick('Booked');
+        const first = await save();
+        await pick('Contacted');
+        first.flush(detail({ status: 'Booked', allowedStatuses: ['Quoted', 'Completed', 'Closed'] }));
+        await settle();
+
+        expect(select(root).value).toBe('Booked');
+        expect($<HTMLButtonElement>('button[type="submit"]').disabled).toBe(true);
+      });
+
+      it('still brings the form back to the answer when nothing was edited during the save', async () => {
+        const { open, type, save, root, settle, $ } = await setup();
+        await open();
+        await type('#detail-notes', '  padded  ');
+        (await save()).flush(detail({ adminNotes: 'padded' }));
+        await settle();
+
+        expect($<HTMLTextAreaElement>('#detail-notes').value).toBe('padded');
+        expect(select(root).value).toBe('New');
+        expect($<HTMLButtonElement>('button[type="submit"]').disabled).toBe(true);
+      });
+    });
+
     it('sends nothing for a second click while the first save is out', async () => {
       const { open, type, http, root, settle } = await setup();
       await open();

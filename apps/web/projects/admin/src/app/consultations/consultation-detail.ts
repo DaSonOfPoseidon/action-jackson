@@ -275,6 +275,8 @@ export class ConsultationDetailPage {
       ...(this.notesChanged() ? { adminNotes: this.notesDraft() } : {}),
     };
     const run = this.run;
+    // What the form held when it was sent: an edit made while the save is out is not part of it, and is kept.
+    const sent = { status: this.statusDraft(), notes: this.notesDraft() };
     this.saving.set(true);
     this.fieldErrors.set({});
     this.saveStatus.set({ kind: 'working', text: 'Saving…' });
@@ -285,7 +287,7 @@ export class ConsultationDetailPage {
     this.saving.set(false);
     switch (result.kind) {
       case 'ok':
-        this.show(result.value);
+        this.show(result.value, sent);
         this.saveStatus.set({ kind: 'done', text: this.savedText(d, result.value, change) });
         return;
       case 'not-found':
@@ -336,11 +338,19 @@ export class ConsultationDetailPage {
     }
   }
 
-  // Puts an answer on the page and the form back to match it.
-  private show(detail: ConsultationDetail): void {
+  // Puts an answer on the page and the form back to match it. After a save, `sent` is what that save carried: a field the admin
+  // has edited since still holds their edit (the next save sends it against the version just answered), and only a field that
+  // still equals what was sent is brought back to the answer. A picked move that the answer no longer allows is dropped.
+  private show(detail: ConsultationDetail, sent?: { readonly status: ConsultationStatus; readonly notes: string }): void {
     this.detail.set(detail);
-    this.statusDraft.set(isStatus(detail.status) ? detail.status : 'New');
-    this.notesDraft.set(detail.adminNotes ?? '');
+    const draft = this.statusDraft();
+    const offered = draft === detail.status || detail.allowedStatuses.includes(draft);
+    if (!sent || draft === sent.status || !offered) {
+      this.statusDraft.set(isStatus(detail.status) ? detail.status : 'New');
+    }
+    if (!sent || this.notesDraft() === sent.notes) {
+      this.notesDraft.set(detail.adminNotes ?? '');
+    }
   }
 
   private savedText(before: ConsultationDetail, after: ConsultationDetail, change: ConsultationChange): string {
