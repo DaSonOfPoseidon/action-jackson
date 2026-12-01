@@ -4,10 +4,18 @@ using System.Text.RegularExpressions;
 
 namespace ActionJackson.Core.Validation;
 
+// Which numbers a list's cursor holds: 8 digits (a consultation request or a quote) or an invoice number. A list
+// reads only its own kind: an invoice cursor given to the quote list is refused, as the other way round.
+internal enum CursorNumber
+{
+    EightDigits,
+    Invoice,
+}
+
 // The text of a cursor of an admin list ordered newest first by (created at, site, number): the three values,
 // base64url. A site is told apart by its schema name, and the numbers are only unique within a site. The text is
 // opaque to the client and read back strictly, since it is untrusted input: anything that is not exactly what
-// Encode writes is refused. The consultation and quote lists share it, so their cursors cannot drift apart.
+// Encode writes is refused. The consultation, quote and invoice lists share it, so their cursors cannot drift apart.
 internal static partial class ListCursor
 {
     private const int MaxLength = 120;
@@ -18,7 +26,12 @@ internal static partial class ListCursor
         return Convert.ToBase64String(Encoding.UTF8.GetBytes(payload)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
-    public static bool TryDecode(string? text, out DateTimeOffset createdAt, out Site site, out string number)
+    public static bool TryDecode(
+        string? text,
+        out DateTimeOffset createdAt,
+        out Site site,
+        out string number,
+        CursorNumber kind = CursorNumber.EightDigits)
     {
         createdAt = default;
         site = default;
@@ -51,6 +64,10 @@ internal static partial class ListCursor
 
         var decodedAt = new DateTimeOffset(ticks, TimeSpan.Zero);
         var decodedNumber = match.Groups[3].Value;
+        if (kind == CursorNumber.Invoice ? !InvoiceRules.IsNumber(decodedNumber) : !EightDigits().IsMatch(decodedNumber))
+        {
+            return false;
+        }
 
         // Only the one spelling Encode writes: no leading zeros, no other way to say the same cursor.
         if (Encode(decodedAt, parsedSite, decodedNumber) != text)
@@ -67,8 +84,11 @@ internal static partial class ListCursor
     [GeneratedRegex("^[A-Za-z0-9_-]+$", RegexOptions.CultureInvariant)]
     private static partial Regex Base64Url();
 
-    [GeneratedRegex("^([0-9]{1,19})\\.([a-z]+)\\.([0-9]{8})$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^([0-9]{1,19})\\.([a-z]+)\\.([0-9A-Z-]{8,16})$", RegexOptions.CultureInvariant)]
     private static partial Regex Payload();
+
+    [GeneratedRegex("^[0-9]{8}$", RegexOptions.CultureInvariant)]
+    private static partial Regex EightDigits();
 }
 
 // The query-string parameters the admin lists have in common (site, q, limit). Each adds its fixed sentence to
