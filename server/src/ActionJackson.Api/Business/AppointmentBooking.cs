@@ -221,6 +221,13 @@ internal sealed class AppointmentBooking(
             return Idempotency.Answer(stored, site, endpoint, hash, response);
         }
 
+        // The quote's row is locked FOR SHARE before it is read, and the lock is held to the end of the booking. An
+        // admin rejecting the quote updates the same row, then looks for an active appointment, in a statement of its
+        // own: whichever of the two gets the row first, the other waits and then sees it (the booking finds the quote
+        // Rejected, or the rejection finds the new appointment). A read that waited for the lock sees the committed
+        // row, so the status below is the current one.
+        await LockQuoteAsync(db, site, request.QuoteNumber, cancellationToken);
+
         var now = clock.GetUtcNow();
         var quote = await db.Quotes
             .AsNoTracking()
@@ -374,6 +381,15 @@ internal sealed class AppointmentBooking(
 
         return Results.Text(json, "application/json", System.Text.Encoding.UTF8, StatusCodes.Status201Created);
     }
+
+    // Held until the transaction ends. The schema is one of two literal names, never text from the request.
+    private static Task LockQuoteAsync(BusinessDbContext db, Site site, string quoteNumber, CancellationToken cancellationToken) =>
+        site switch
+        {
+            Site.Lan => db.Database.ExecuteSqlAsync($"SELECT 1 FROM lan.quotes WHERE quote_number = {quoteNumber} FOR SHARE", cancellationToken),
+            Site.Car => db.Database.ExecuteSqlAsync($"SELECT 1 FROM car.quotes WHERE quote_number = {quoteNumber} FOR SHARE", cancellationToken),
+            _ => throw new ArgumentOutOfRangeException(nameof(site), site, "This site has no business tables."),
+        };
 
     // Held until the transaction ends: two requests with one idempotency key take turns.
     private static Task LockKeyAsync(BusinessDbContext db, Site site, string key, CancellationToken cancellationToken)

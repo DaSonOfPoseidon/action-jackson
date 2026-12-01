@@ -60,6 +60,7 @@ public static class AdminAuthExtensions
         services.AddScoped<AdminSignIn>();
         services.AddScoped<ConsultationAdmin>();
         services.AddScoped<AppointmentAdmin>();
+        services.AddScoped<QuoteAdmin>();
         services.AddScoped<AvailabilityAdmin>();
 
         // The framework reads the key ring when the host starts, which would tie startup to the database: a

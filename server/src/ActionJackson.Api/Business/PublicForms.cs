@@ -327,7 +327,7 @@ internal sealed class PublicForms(
 
     // The active catalog items the calculator knows. Read once per request, so the validator and the
     // calculator see the same prices.
-    private static async Task<PriceBook> LoadPriceBookAsync(BusinessDbContext db, CancellationToken cancellationToken)
+    internal static async Task<PriceBook> LoadPriceBookAsync(BusinessDbContext db, CancellationToken cancellationToken)
     {
         string[] codes = [.. PriceCodes.All];
         var rows = await db.CatalogItems
