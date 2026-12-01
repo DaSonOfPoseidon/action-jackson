@@ -404,7 +404,7 @@ public sealed partial class QuoteAdmin(
 
         if (!QuoteWorkflow.CanEditLines(current.Status))
         {
-            return Conflict($"A {Said(current.Status)} quote's lines can't be changed.");
+            return Conflict($"This quote is {Said(current.Status)}, so its lines can't be changed.");
         }
 
         var now = Stepped(clock.GetUtcNow(), current.UpdatedAt);
@@ -488,7 +488,7 @@ public sealed partial class QuoteAdmin(
 
         if (!QuoteWorkflow.IsAllowed(patch.Expected, patch.To))
         {
-            return Conflict($"A {Said(patch.Expected)} quote can't move to {Said(patch.To)}.");
+            return Conflict($"This quote is {Said(patch.Expected)}, so it can't move to {Said(patch.To)}.");
         }
 
         var now = Stepped(clock.GetUtcNow(), current.UpdatedAt);
