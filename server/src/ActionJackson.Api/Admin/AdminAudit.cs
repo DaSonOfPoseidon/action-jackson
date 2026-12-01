@@ -14,10 +14,19 @@ public static class AuditActions
     public const string Logout = "logout";
     public const string CreateAdmin = "create-admin";
     public const string ConsultationUpdate = "consultation-update";
+    public const string AppointmentUpdate = "appointment-update";
+    public const string AvailabilityRulesUpdate = "availability-rules-update";
+    public const string BlackoutAdd = "blackout-add";
+    public const string BlackoutRemove = "blackout-remove";
 
     // What the audit rows of a user are about (core.audit_log.entity_type).
     public const string UserEntity = "user";
     public const string ConsultationEntity = "consultation";
+    public const string AppointmentEntity = "appointment";
+    public const string AvailabilityEntity = "availability";
+
+    // The entity id of the audit row of a site's whole opening-rule set (a blackout's is its date).
+    public const string RulesId = "rules";
 
     // Who a row is about when nobody is signed in and the email is not known.
     public const string Anonymous = "anonymous";

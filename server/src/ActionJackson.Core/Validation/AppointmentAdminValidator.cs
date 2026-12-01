@@ -6,10 +6,11 @@ using ActionJackson.Core.Booking;
 
 namespace ActionJackson.Core.Validation;
 
-// The dates and times of the admin's appointment endpoints. Every one is untrusted text: a shape check first
-// (so "2026-1-5" and "2026-01-05T00:00" are refused, not guessed), then a calendar check, then a range, so the
-// arithmetic a handler builds around a date (a day of margin on each side, a window of days) can never overflow.
-internal static partial class AdminDates
+// The dates and times of the admin's appointment endpoints (public: the API reads a route's date with it too).
+// Every one is untrusted text: a shape check first (so "2026-1-5" and "2026-01-05T00:00" are refused, not
+// guessed), then a calendar check, then a range, so the arithmetic a handler builds around a date (a day of
+// margin on each side, a window of days) can never overflow.
+public static partial class AdminDates
 {
     // The first and last Chicago dates the admin endpoints take.
     public static readonly DateOnly Earliest = new(2000, 1, 1);

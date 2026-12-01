@@ -360,4 +360,20 @@ public class BookingRulesTests
             BusinessTime.ToInstant(Tuesday, new TimeOnly(18, 0)), BusinessTime.ToInstant(Tuesday.AddDays(1), new TimeOnly(6, 0)),
             BookingKinds.WholeHomeInstall, existing));
     }
+
+    [Fact]
+    public void ConflictsWith_asks_the_same_rule_of_the_appointments_the_rules_were_built_with()
+    {
+        var rules = Rules(booked: [Booked(Tuesday, 10, 2)]);
+
+        Assert.True(rules.ConflictsWith(
+            BusinessTime.ToInstant(Tuesday, new TimeOnly(11, 0)), BusinessTime.ToInstant(Tuesday, new TimeOnly(12, 0)),
+            BookingKinds.DropsOnlyInstall));
+        Assert.False(rules.ConflictsWith(
+            BusinessTime.ToInstant(Tuesday, new TimeOnly(12, 0)), BusinessTime.ToInstant(Tuesday, new TimeOnly(13, 0)),
+            BookingKinds.DropsOnlyInstall));
+        Assert.True(rules.ConflictsWith(
+            BusinessTime.ToInstant(Tuesday, new TimeOnly(18, 0)), BusinessTime.ToInstant(Tuesday.AddDays(1), new TimeOnly(6, 0)),
+            BookingKinds.WholeHomeInstall));
+    }
 }

@@ -42,7 +42,7 @@ public class BookingConstraintTests(TestDatabase database) : IClassFixture<TestD
 
         var error = await Assert.ThrowsAsync<DbUpdateException>(() => lan.SaveChangesAsync());
 
-        AssertConflict(AppointmentBooking.MapConstraintViolation(error), "That time isn't available.");
+        AssertConflict(BookingData.MapConstraintViolation(error), "That time isn't available.");
     }
 
     [DbFact]
@@ -58,7 +58,7 @@ public class BookingConstraintTests(TestDatabase database) : IClassFixture<TestD
 
         var error = await Assert.ThrowsAsync<DbUpdateException>(() => second.SaveChangesAsync());
 
-        AssertConflict(AppointmentBooking.MapConstraintViolation(error), "This quote already has an appointment.");
+        AssertConflict(BookingData.MapConstraintViolation(error), "This quote already has an appointment.");
     }
 
     [DbFact]
@@ -70,8 +70,8 @@ public class BookingConstraintTests(TestDatabase database) : IClassFixture<TestD
 
         var error = await Assert.ThrowsAsync<DbUpdateException>(() => lan.SaveChangesAsync());
 
-        Assert.Null(AppointmentBooking.MapConstraintViolation(error));
-        Assert.Null(AppointmentBooking.MapConstraintViolation(new InvalidOperationException("nope")));
+        Assert.Null(BookingData.MapConstraintViolation(error));
+        Assert.Null(BookingData.MapConstraintViolation(new InvalidOperationException("nope")));
     }
 
     [Fact]
@@ -80,11 +80,11 @@ public class BookingConstraintTests(TestDatabase database) : IClassFixture<TestD
         var deadlock = new Npgsql.PostgresException("deadlock detected", "ERROR", "ERROR", "40P01");
         var wrapped = new InvalidOperationException("transient", new DbUpdateException("save", deadlock));
 
-        Assert.True(AppointmentBooking.IsDeadlock(deadlock));
-        Assert.True(AppointmentBooking.IsDeadlock(wrapped));
-        Assert.True(AppointmentBooking.IsDeadlock(new DbUpdateException("save", new Npgsql.PostgresException("x", "ERROR", "ERROR", "40001"))));
-        Assert.False(AppointmentBooking.IsDeadlock(new DbUpdateException("save", new Npgsql.PostgresException("x", "ERROR", "ERROR", "23P01"))));
-        Assert.False(AppointmentBooking.IsDeadlock(new InvalidOperationException("nope")));
+        Assert.True(BookingData.IsDeadlock(deadlock));
+        Assert.True(BookingData.IsDeadlock(wrapped));
+        Assert.True(BookingData.IsDeadlock(new DbUpdateException("save", new Npgsql.PostgresException("x", "ERROR", "ERROR", "40001"))));
+        Assert.False(BookingData.IsDeadlock(new DbUpdateException("save", new Npgsql.PostgresException("x", "ERROR", "ERROR", "23P01"))));
+        Assert.False(BookingData.IsDeadlock(new InvalidOperationException("nope")));
     }
 
     // 18:00 for twelve hours runs to 06:00 the next day. With a rule that opens at 04:00 on that next day,

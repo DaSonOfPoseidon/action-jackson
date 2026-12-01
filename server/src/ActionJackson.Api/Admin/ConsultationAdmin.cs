@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ActionJackson.Api.Business;
@@ -174,7 +173,7 @@ public sealed partial class ConsultationAdmin(IServiceProvider services, CoreDbC
                 var moves = patch.To is { } target && target != patch.Expected;
                 if (moves && !ConsultationWorkflow.IsAllowed(patch.Expected, patch.To!.Value))
                 {
-                    refusal = Conflict($"A {Label(patch.Expected)} request can't move to {Label(patch.To.Value)}.");
+                    refusal = Conflict($"A {AdminText.Label(patch.Expected)} request can't move to {AdminText.Label(patch.To.Value)}.");
                     return;
                 }
 
@@ -257,7 +256,7 @@ public sealed partial class ConsultationAdmin(IServiceProvider services, CoreDbC
         if (query.Search is { } text)
         {
             // The search is text, not a pattern: %, _ and \ are escaped and so match themselves.
-            var pattern = $"%{EscapeLike(text)}%";
+            var pattern = $"%{AdminText.EscapeLike(text)}%";
             rows = rows.Where(row =>
                 EF.Functions.ILike(row.Name, pattern, "\\")
                 || EF.Functions.ILike(row.Email, pattern, "\\")
@@ -349,29 +348,6 @@ public sealed partial class ConsultationAdmin(IServiceProvider services, CoreDbC
 
     private static bool TryRoute(string site, string requestNumber, out Site parsed) =>
         BusinessSites.TryParse(site, out parsed) && RequestNumberShape().IsMatch(requestNumber);
-
-    // % _ and \ are the pattern characters of LIKE; the escape character is the backslash.
-    private static string EscapeLike(string text) =>
-        text.Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("%", "\\%", StringComparison.Ordinal)
-            .Replace("_", "\\_", StringComparison.Ordinal);
-
-    // "ConsultationScheduled" as the admin's page says it: "consultation scheduled".
-    private static string Label(ConsultationStatus status)
-    {
-        var text = new StringBuilder();
-        foreach (var c in status.ToString())
-        {
-            if (char.IsUpper(c) && text.Length > 0)
-            {
-                text.Append(' ');
-            }
-
-            text.Append(text.Length == 0 ? c : char.ToLowerInvariant(c));
-        }
-
-        return text.ToString();
-    }
 
     private static IResult NotFound() =>
         Results.Problem(statusCode: StatusCodes.Status404NotFound, detail: NotFoundSentence);
