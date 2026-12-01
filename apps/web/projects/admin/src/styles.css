@@ -205,6 +205,20 @@ h3 {
   font-weight: 600;
 }
 
+/* The global link colour is declared against the page and the surfaces, not the banner: a link inside a notice (the error
+   summary's) takes the banner's text colour, a declared AAA pair, and stays underlined. Its focus ring does too, since the
+   page's ring colour is not declared on the banner. */
+.notice a {
+  color: var(--aj-banner-text);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.notice a:focus-visible {
+  outline: 3px solid var(--aj-banner-text);
+  outline-offset: 2px;
+}
+
 .confirm {
   margin: 0 0 1rem;
   padding: 0.625rem 1rem;
