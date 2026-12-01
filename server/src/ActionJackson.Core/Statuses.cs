@@ -94,6 +94,9 @@ public static class InvoiceStatuses
     // A quote has at most one live invoice: every status but Cancelled. The database's partial unique
     // index (BusinessSchemaSql.LiveInvoiceCondition) and the conversion code both use this one rule.
     public static bool IsLive(InvoiceStatus status) => status != InvoiceStatus.Cancelled;
+
+    // The same rule as a list, for a query (Contains translates to IN).
+    public static readonly IReadOnlyList<InvoiceStatus> Live = [.. Enum.GetValues<InvoiceStatus>().Where(IsLive)];
 }
 
 public static class AppointmentStatuses

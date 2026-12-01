@@ -17,6 +17,10 @@ public static class AuditActions
     public const string AppointmentUpdate = "appointment-update";
     public const string QuoteUpdate = "quote-update";
     public const string QuotePrice = "quote-price";
+    public const string InvoiceCreate = "invoice-create";
+    public const string InvoiceUpdate = "invoice-update";
+    public const string PaymentAdd = "payment-add";
+    public const string PaymentRemove = "payment-remove";
     public const string AvailabilityRulesUpdate = "availability-rules-update";
     public const string BlackoutAdd = "blackout-add";
     public const string BlackoutRemove = "blackout-remove";
@@ -26,6 +30,7 @@ public static class AuditActions
     public const string ConsultationEntity = "consultation";
     public const string AppointmentEntity = "appointment";
     public const string QuoteEntity = "quote";
+    public const string InvoiceEntity = "invoice";
     public const string AvailabilityEntity = "availability";
 
     // The entity id of the audit row of a site's whole opening-rule set (a blackout's is its date).

@@ -9,6 +9,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Most test classes build a whole application, and xunit runs as many at once as there are cores (24 here): that
+         peaked at the 1 GiB the checks run in, and the next admin test class crashed the host. Four at a
+         time is what a CI runner has anyway. -->
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The data tests' fixture, shared so both test projects get a database the same way. -->
     <Compile Include="..\ActionJackson.Data.Tests\TestDatabase.cs" Link="TestDatabase.cs" />
   </ItemGroup>
