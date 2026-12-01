@@ -223,7 +223,13 @@ interface Sent {
                   <dt>Length</dt>
                   <dd>{{ lengthText(d) }}</dd>
                   <dt>Quote</dt>
-                  <dd class="num">{{ d.quoteNumber ?? 'None' }}</dd>
+                  <dd class="num">
+                    @if (d.quoteNumber) {
+                      <a [routerLink]="['/quotes', d.site, d.quoteNumber]">{{ d.quoteNumber }}</a>
+                    } @else {
+                      None
+                    }
+                  </dd>
                   <dt>Booked</dt>
                   <dd class="num">{{ when(d.createdAt) }}</dd>
                   <dt>Last changed</dt>

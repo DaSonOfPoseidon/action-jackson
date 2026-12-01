@@ -879,6 +879,75 @@ public class AppointmentAdminTests(TestDatabase database) : IClassFixture<TestDa
         Assert.Equal(2, (await HistoryOf(Site.Lan, review.Id)).Count);
     }
 
+    private async Task SetQuoteStatus(Guid quoteId, QuoteStatus status)
+    {
+        await using var db = database.Lan();
+        await db.Quotes.Where(q => q.Id == quoteId).ExecuteUpdateAsync(set => set.SetProperty(q => q.Status, status));
+    }
+
+    [DbFact]
+    public async Task An_appointment_of_a_rejected_quote_does_not_take_a_holding_status_again_but_can_be_settled_otherwise()
+    {
+        var (session, _) = await SignedIn();
+        var review = await Seed(Site.Lan, FarDay(), status: AppointmentStatus.NeedsReview, withQuote: true);
+        await SetQuoteStatus(review.QuoteId!.Value, QuoteStatus.Rejected);
+
+        using var refused = await Patch(session, "lan", review.Id, Change("NeedsReview", "Scheduled"));
+        using var cancelled = await Patch(session, "lan", review.Id, Change("NeedsReview", "Cancelled"));
+
+        Assert.Equal("This appointment's quote is rejected. Reopen the quote first.", await Detail(refused));
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("Cancelled", (await Body(cancelled)).GetProperty("status").GetString());
+    }
+
+    [DbFact]
+    public async Task A_refused_move_for_a_rejected_quote_writes_nothing()
+    {
+        var (session, _) = await SignedIn();
+        var review = await Seed(Site.Lan, FarDay(), status: AppointmentStatus.NeedsReview, withQuote: true);
+        await SetQuoteStatus(review.QuoteId!.Value, QuoteStatus.Rejected);
+
+        using var response = await Patch(session, "lan", review.Id, Change("NeedsReview", "Confirmed"));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(AppointmentStatus.NeedsReview, (await Stored(Site.Lan, review.Id)).Status);
+        Assert.Empty(await HistoryOf(Site.Lan, review.Id));
+        Assert.Empty(await AuditFor(review.Id));
+    }
+
+    [DbFact]
+    public async Task An_appointment_of_an_approved_quote_takes_a_holding_status_again()
+    {
+        var (session, _) = await SignedIn();
+        var review = await Seed(Site.Lan, FarDay(), status: AppointmentStatus.NeedsReview, withQuote: true);
+
+        using var response = await Patch(session, "lan", review.Id, Change("NeedsReview", "Scheduled"));
+
+        Assert.Equal("Scheduled", (await Body(response)).GetProperty("status").GetString());
+    }
+
+    [DbFact]
+    public async Task A_move_into_a_holding_status_waits_for_a_rejection_that_has_the_quote_row_and_is_then_refused()
+    {
+        var (session, _) = await SignedIn();
+        var review = await Seed(Site.Lan, FarDay(), status: AppointmentStatus.NeedsReview, withQuote: true);
+
+        // The rejection's transaction, held open: its conditional update has the quote row.
+        await using var rejection = database.Lan();
+        await using var transaction = await rejection.Database.BeginTransactionAsync();
+        await rejection.Quotes.Where(q => q.Id == review.QuoteId).ExecuteUpdateAsync(set => set.SetProperty(q => q.Status, QuoteStatus.Rejected));
+
+        var move = Patch(session, "lan", review.Id, Change("NeedsReview", "Scheduled"));
+        await Task.Delay(1500);
+        Assert.False(move.IsCompleted, "the move must wait for the rejection's lock on the quote");
+
+        await transaction.CommitAsync();
+        using var response = await move;
+
+        Assert.Equal("This appointment's quote is rejected. Reopen the quote first.", await Detail(response));
+        Assert.Equal(AppointmentStatus.NeedsReview, (await Stored(Site.Lan, review.Id)).Status);
+    }
+
     // ---- the update: a new time ----
 
     [DbFact]

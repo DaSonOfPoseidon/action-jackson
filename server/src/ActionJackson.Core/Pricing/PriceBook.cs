@@ -39,6 +39,10 @@ public static class PriceCodes
         _ => throw new ArgumentException($"'{runType}' is not a run type", nameof(runType)),
     };
 
+    // The one item a customer may already have: a media panel. A quote line for it may be listed at no charge, on the
+    // public quote and in the admin's builder alike.
+    public static bool CanBeExistingPanel(string code) => string.Equals(code, MediaPanel, StringComparison.Ordinal);
+
     // The item for a centralization option of the contract ("media-panel").
     public static string CentralizationCode(string centralization) => centralization switch
     {

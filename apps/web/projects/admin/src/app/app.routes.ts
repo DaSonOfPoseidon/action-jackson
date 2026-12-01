@@ -31,6 +31,16 @@ export const routes: Routes = [
         title: `Consultation request · ${SUFFIX}`,
       },
       {
+        path: 'quotes',
+        loadComponent: () => import('./quotes/quote-list').then((m) => m.QuoteList),
+        title: `Quotes · ${SUFFIX}`,
+      },
+      {
+        path: 'quotes/:site/:quoteNumber',
+        loadComponent: () => import('./quotes/quote-detail').then((m) => m.QuoteDetailPage),
+        title: `Quote · ${SUFFIX}`,
+      },
+      {
         path: 'appointments',
         loadComponent: () => import('./appointments/appointment-list').then((m) => m.AppointmentList),
         title: `Appointments · ${SUFFIX}`,

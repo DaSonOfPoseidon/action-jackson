@@ -103,6 +103,28 @@ internal static class BookingData
         return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
     }
 
+    // The quote's row, locked FOR SHARE until the transaction ends, so that whoever puts an appointment on the quote (the public
+    // booking, or an admin giving an appointment a holding status again) and an admin rejecting the quote take turns. The
+    // rejection updates the same row and then looks for an active appointment in a statement of its own: whichever gets the row
+    // first, the other waits and then sees it (the booking, or the move, finds the quote Rejected; the rejection finds the
+    // appointment). A read made after the wait sees the committed row. In the order of every writer: the email's lock, the key's,
+    // this one, the days'. The schema is one of two literal names, never text from a request.
+    internal static Task LockQuoteAsync(BusinessDbContext db, Site site, string quoteNumber, CancellationToken cancellationToken) =>
+        site switch
+        {
+            Site.Lan => db.Database.ExecuteSqlAsync($"SELECT 1 FROM lan.quotes WHERE quote_number = {quoteNumber} FOR SHARE", cancellationToken),
+            Site.Car => db.Database.ExecuteSqlAsync($"SELECT 1 FROM car.quotes WHERE quote_number = {quoteNumber} FOR SHARE", cancellationToken),
+            _ => throw new ArgumentOutOfRangeException(nameof(site), site, "This site has no business tables."),
+        };
+
+    internal static Task LockQuoteAsync(BusinessDbContext db, Site site, Guid quoteId, CancellationToken cancellationToken) =>
+        site switch
+        {
+            Site.Lan => db.Database.ExecuteSqlAsync($"SELECT 1 FROM lan.quotes WHERE id = {quoteId} FOR SHARE", cancellationToken),
+            Site.Car => db.Database.ExecuteSqlAsync($"SELECT 1 FROM car.quotes WHERE id = {quoteId} FOR SHARE", cancellationToken),
+            _ => throw new ArgumentOutOfRangeException(nameof(site), site, "This site has no business tables."),
+        };
+
     internal static IResult TimeTaken() =>
         Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: "That time isn't available.");
 

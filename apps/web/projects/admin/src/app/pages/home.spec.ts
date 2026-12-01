@@ -11,6 +11,7 @@ import { Home } from './home';
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 const LIST = (r: { url: string }) => r.url === '/api/admin/consultations';
 const APPOINTMENTS = (r: { url: string }) => r.url === '/api/admin/appointments';
+const QUOTES = (r: { url: string }) => r.url === '/api/admin/quotes';
 const ME = { email: 'admin@example.test', roles: ['superadmin'] };
 
 // The page as the router opens it: the guard has already asked who is signed in, so `signedIn` makes the session know the
@@ -35,9 +36,12 @@ async function setup(signedIn = false) {
     await turn();
     await fixture.whenStable();
   };
-  // The appointment counts are their own component, loaded when the page is shown: two list calls, answered with nothing.
+  // The quote and appointment counts are their own components, loaded when the page is shown: each makes its list calls, answered
+  // with nothing.
   const queues = async () => {
     await settle();
+    http.expectOne((r) => QUOTES(r) && r.params.get('site') === 'lan').flush({ items: [], next: null });
+    http.expectOne((r) => QUOTES(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
     http.expectOne((r) => APPOINTMENTS(r) && !r.params.has('status')).flush({ items: [], truncated: false });
     http.expectOne((r) => APPOINTMENTS(r) && r.params.get('status') === 'NeedsReview').flush({ items: [], truncated: false });
     await settle();
@@ -120,6 +124,7 @@ describe('Home', () => {
     expect(root.textContent).not.toContain('Signed in as');
     expect(root.querySelector('.queues')).toBeNull();
     expect(root.querySelector('aj-appointment-queues')).toBeNull();
+    expect(root.querySelector('aj-quote-queues')).toBeNull();
 
     root.querySelector<HTMLButtonElement>('.retry')!.click();
     await settle();

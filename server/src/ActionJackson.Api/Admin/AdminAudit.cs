@@ -15,6 +15,8 @@ public static class AuditActions
     public const string CreateAdmin = "create-admin";
     public const string ConsultationUpdate = "consultation-update";
     public const string AppointmentUpdate = "appointment-update";
+    public const string QuoteUpdate = "quote-update";
+    public const string QuotePrice = "quote-price";
     public const string AvailabilityRulesUpdate = "availability-rules-update";
     public const string BlackoutAdd = "blackout-add";
     public const string BlackoutRemove = "blackout-remove";
@@ -23,6 +25,7 @@ public static class AuditActions
     public const string UserEntity = "user";
     public const string ConsultationEntity = "consultation";
     public const string AppointmentEntity = "appointment";
+    public const string QuoteEntity = "quote";
     public const string AvailabilityEntity = "availability";
 
     // The entity id of the audit row of a site's whole opening-rule set (a blackout's is its date).

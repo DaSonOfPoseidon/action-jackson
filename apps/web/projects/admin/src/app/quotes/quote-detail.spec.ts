@@ -1,0 +1,375 @@
+import { withInterceptors } from '@angular/common/http';
+import { HttpTestingController, type TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { provideSite } from '@aj/shared';
+import { BehaviorSubject } from 'rxjs';
+import { adminUnauthorizedInterceptor } from '../session/unauthorized.interceptor';
+import { CALCULATE_DELAY } from './quote-builder';
+import { QuoteListMemory } from './quote-filters';
+import { UPDATED, builder, detail, line, problem, unpriced } from './quote-fixtures';
+import { QuoteDetailPage } from './quote-detail';
+
+const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+const URL = (site: string, number: string) => `/api/admin/${site}/quotes/${number}`;
+const BUILDER = (site: string) => `/api/admin/${site}/quotes/builder`;
+const NEXT = '2026-11-21T10:00:00+00:00';
+
+async function setup(site = 'lan', number = '12345678') {
+  const params$ = new BehaviorSubject(convertToParamMap({ site, quoteNumber: number }));
+  TestBed.configureTestingModule({
+    providers: [
+      provideSite('admin', withInterceptors([adminUnauthorizedInterceptor])),
+      provideHttpClientTesting(),
+      provideRouter([]),
+      { provide: ActivatedRoute, useValue: { snapshot: { paramMap: params$.value }, paramMap: params$ } },
+      { provide: CALCULATE_DELAY, useValue: 0 },
+    ],
+  });
+  const http = TestBed.inject(HttpTestingController);
+  const fixture = TestBed.createComponent(QuoteDetailPage);
+  document.body.appendChild(fixture.nativeElement);
+  await fixture.whenStable();
+  const root = fixture.nativeElement as HTMLElement;
+  const settle = async () => {
+    for (let pass = 0; pass < 2; pass++) {
+      await turn();
+      await fixture.whenStable();
+    }
+  };
+  // Answers the quote, and the builder's catalog when the quote is one the page lets the admin edit.
+  const open = async (body: { editable?: boolean; site?: string } = detail()) => {
+    http.expectOne(URL(site, number)).flush(body);
+    await settle();
+    if (body.editable) {
+      http.expectOne(BUILDER(body.site ?? site)).flush(builder());
+      await settle();
+    }
+  };
+  const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+  const pick = async (value: string) => {
+    const select = $<HTMLSelectElement>('#detail-status');
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+  };
+  const save = async (): Promise<TestRequest> => {
+    $<HTMLButtonElement>('form button[type="submit"]').click();
+    await settle();
+    return http.expectOne({ method: 'PATCH', url: URL(site, number) });
+  };
+  const options = () => [...root.querySelectorAll<HTMLOptionElement>('#detail-status option')].map((o) => o.value);
+  return { fixture, root, http, params$, settle, open, $, pick, save, options };
+}
+
+describe('QuoteDetailPage', () => {
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  describe('the quote', () => {
+    it('loads the quote named by the address and says who, which number, which site and which status', async () => {
+      const { http, root, settle } = await setup('car', '87654321');
+      expect(root.textContent).toContain('Loading the quote…');
+      http.expectOne(URL('car', '87654321')).flush(detail({ site: 'car', quoteNumber: '87654321', status: 'Approved', editable: false, allowedStatuses: ['Reviewed', 'Rejected', 'Completed'] }));
+      await settle();
+
+      expect(root.querySelector('h1')!.textContent).toBe('Jane Smith');
+      const identity = root.querySelector('.identity')!.textContent!;
+      expect(identity).toContain('Quote 87654321');
+      expect(identity).toContain('Car audio');
+      expect(identity).toContain('Approved');
+    });
+
+    it('shows the customer, with a mailto link and a link that dials, and what they asked for', async () => {
+      const { open, root } = await setup();
+      await open(detail({ editable: false }));
+
+      expect(root.querySelector('a[href="mailto:jane@example.test"]')).not.toBeNull();
+      expect(root.querySelector('a[href="tel:5551234567"]')!.textContent).toBe('(555) 123-4567');
+      const text = root.textContent!;
+      expect(text).toContain('12 Main St · Springfield, IL · 62704');
+      expect(text).toContain('Walk-in attic');
+      expect(text).toContain('Media Panel');
+      expect(text).toContain('Nov 20, 2026, 3:30 PM');
+    });
+
+    it('says a whole-home customer\'s answers, only the ones given', async () => {
+      const wholeHome = {
+        scope: { networking: true, security: false, voip: true },
+        internetSpeed: '1 Gbps',
+        hasOwnEquipment: false,
+        equipmentDescription: null,
+        networkingBrand: 'Ubiquiti',
+        securityBrand: null,
+        surveyPreference: null,
+        networkingDetails: null,
+        securityDetails: null,
+        voipDetails: null,
+        notes: 'Call before coming',
+      };
+      const { open, root } = await setup();
+      await open(unpriced({ editable: false, status: 'Rejected', request: { address: null, homeInfo: null, centralization: null, wholeHome } }));
+
+      const text = root.textContent!;
+      expect(text).toContain('Networking, VoIP');
+      expect(text).toContain('1 Gbps');
+      expect(text).toContain('Ubiquiti');
+      expect(text).toContain('Call before coming');
+      expect(text).not.toContain('Security brand');
+    });
+
+    it('is not found, with no call, for a site or number that cannot name a quote', async () => {
+      for (const [site, number] of [['main', '12345678'], ['lan', '1234567'], ['lan', 'builder'], ['LAN', '12345678']]) {
+        TestBed.resetTestingModule();
+        const { root, http, settle } = await setup(site, number);
+        await settle();
+
+        expect(root.textContent).toContain('Quote not found');
+        http.expectNone(() => true);
+      }
+    });
+
+    it('is not found for a 404', async () => {
+      const { http, root, settle } = await setup();
+      http.expectOne(URL('lan', '12345678')).flush(problem(404), { status: 404, statusText: 'Not Found' });
+      await settle();
+
+      expect(root.textContent).toContain('Quote not found');
+    });
+
+    it('says it could not load, with Try again, for a 503, and shows the quote after the retry', async () => {
+      const { http, root, settle } = await setup();
+      http.expectOne(URL('lan', '12345678')).flush(problem(503), { status: 503, statusText: 'Unavailable' });
+      await settle();
+
+      expect(root.querySelector('[role="alert"]')!.textContent).toContain("can't reach its server");
+      root.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+      await settle();
+      http.expectOne(URL('lan', '12345678')).flush(detail({ editable: false }));
+      await settle();
+
+      expect(root.querySelector('h1')!.textContent).toBe('Jane Smith');
+    });
+
+    it('links back to the list the admin came from', async () => {
+      const { open, root } = await setup();
+      TestBed.inject(QuoteListMemory).params.set({ site: 'lan', status: 'Pending' });
+      await open(detail({ editable: false }));
+
+      expect(root.querySelector('.back a')!.getAttribute('href')).toBe('/quotes?site=lan&status=Pending');
+    });
+
+    it('lists the appointments booked against it as links to them, newest first as the API sent them', async () => {
+      const { open, root } = await setup();
+      await open(
+        detail({
+          editable: false,
+          appointments: [
+            { id: '0198f3a0-0000-7000-8000-00000000b002', startsAt: '2026-12-02T15:00:00+00:00', status: 'Scheduled' },
+            { id: '0198f3a0-0000-7000-8000-00000000b001', startsAt: '2026-11-25T15:00:00+00:00', status: 'Cancelled' },
+          ],
+        }),
+      );
+
+      const links = [...root.querySelectorAll('.appointments a')];
+      expect(links.map((a) => a.getAttribute('href'))).toEqual(['/appointments/lan/0198f3a0-0000-7000-8000-00000000b002', '/appointments/lan/0198f3a0-0000-7000-8000-00000000b001']);
+      expect(root.querySelector('.appointments')!.textContent).toContain('Scheduled');
+      expect(root.querySelector('.appointments')!.textContent).toContain('Cancelled');
+    });
+
+    it('says no appointment is booked when there is none', async () => {
+      const { open, root } = await setup();
+      await open(detail({ editable: false }));
+
+      expect(root.textContent).toContain('No appointment is booked against this quote.');
+    });
+  });
+
+  describe('the lines and the amounts', () => {
+    it('shows the builder, and not the fixed lines, when the API says the quote is editable', async () => {
+      const { open, root } = await setup();
+      await open(detail());
+
+      expect(root.querySelector('aj-quote-builder')).not.toBeNull();
+      expect(root.querySelector('.fixed-note')).toBeNull();
+    });
+
+    it('shows the fixed lines and amounts, and says why they cannot be changed, when it is not editable', async () => {
+      const { open, root, http } = await setup();
+      await open(
+        detail({
+          status: 'Approved',
+          editable: false,
+          allowedStatuses: ['Reviewed', 'Rejected', 'Completed'],
+          lines: [line({ description: 'Camera install', quantity: 2.5, unitPrice: 50, lineTotal: 125 }), line({ id: 'l2', description: 'Survey', isLabor: true, laborHours: 1.5, quantity: 1.5, unitPrice: 47.33, lineTotal: 71 })],
+          subtotal: 196,
+          discountPercent: 10,
+          total: 176.4,
+          deposit: 20,
+        }),
+      );
+
+      expect(root.querySelector('aj-quote-builder')).toBeNull();
+      http.expectNone(BUILDER('lan'));
+      expect(root.querySelector('.fixed-note')!.textContent).toBe("This quote is approved, so its lines and price can't be changed.");
+      const rows = [...root.querySelectorAll('tbody tr')].map((tr) => tr.textContent!.replace(/\s+/g, ' ').trim());
+      expect(rows[0]).toBe('Camera install 2.5$50.00$125.00');
+      expect(rows[1]).toContain('Survey (labor)');
+      const amounts = root.querySelector('.amounts')!.textContent!;
+      expect(amounts).toContain('Subtotal$196.00');
+      expect(amounts).toContain('Discount10%');
+      expect(amounts).toContain('Total$176.40');
+      expect(amounts).toContain('Deposit$20.00');
+    });
+
+    it('says Not priced, never $0.00, for a quote with no lines, and still shows its deposit', async () => {
+      const { open, root } = await setup();
+      await open(unpriced({ status: 'Rejected', editable: false, allowedStatuses: ['Pending'] }));
+
+      const amounts = root.querySelector('.amounts')!.textContent!;
+      expect(amounts).toContain('Subtotal');
+      expect(amounts).toContain('Not priced');
+      expect(amounts).not.toContain('$0.00');
+      expect(amounts).toContain('Deposit$200.00');
+      expect(root.textContent).toContain('This quote has no lines, so it has no price.');
+    });
+
+    it('takes the API\'s new detail from the builder when it saves', async () => {
+      const { open, root, http, settle, fixture } = await setup();
+      await open(detail());
+      const builderComponent = fixture.debugElement.query((el) => el.name === 'aj-quote-builder');
+      const saved = detail({ lines: [line({ id: 'fresh', quantity: 5, lineTotal: 250 })], subtotal: 250, total: 250, updatedAt: NEXT });
+
+      builderComponent.componentInstance.saved.emit(saved);
+      await settle();
+
+      expect(root.querySelector<HTMLInputElement>('input[id$="-quantity"]')!.value).toBe('5');
+      expect(root.textContent).toContain('Total$250.00');
+      http.expectNone(() => true);
+    });
+
+    it('reloads the quote when the builder asks to after a 409', async () => {
+      const { open, http, settle, fixture, root } = await setup();
+      await open(detail());
+      const builderComponent = fixture.debugElement.query((el) => el.name === 'aj-quote-builder');
+
+      builderComponent.componentInstance.stale.emit();
+      await settle();
+
+      http.expectOne(URL('lan', '12345678')).flush(detail({ updatedAt: NEXT, status: 'Reviewed' }));
+      await settle();
+      http.expectOne(BUILDER('lan')).flush(builder());
+      await settle();
+      expect(root.querySelector('.identity')!.textContent).toContain('Reviewed');
+    });
+  });
+
+  describe('the status', () => {
+    it('offers the current status and exactly the moves the API listed', async () => {
+      const { open, options, root } = await setup();
+      await open(detail({ allowedStatuses: ['Approved', 'Rejected'] }));
+
+      expect(options()).toEqual(['Pending', 'Approved', 'Rejected']);
+      expect(root.querySelector('#detail-status option')!.textContent).toContain('Pending (current)');
+      expect(root.querySelector<HTMLButtonElement>('form button[type="submit"]')!.disabled).toBe(true);
+    });
+
+    it('has nothing to pick for a completed quote, and says it is final', async () => {
+      const { open, root } = await setup();
+      await open(detail({ status: 'Completed', editable: false, allowedStatuses: [] }));
+
+      expect(root.querySelector<HTMLSelectElement>('#detail-status')!.disabled).toBe(true);
+      expect(root.querySelector('#status-hint')!.textContent).toContain('A completed quote is final');
+    });
+
+    it('sends the status and version the admin saw with the pick, and shows the API\'s answer', async () => {
+      const { open, pick, save, http, settle, root, $ } = await setup();
+      await open(detail());
+      await pick('Reviewed');
+      expect($<HTMLButtonElement>('form button[type="submit"]').disabled).toBe(false);
+
+      const request = await save();
+
+      expect(request.request.body).toEqual({ expectedStatus: 'Pending', expectedUpdatedAt: UPDATED, status: 'Reviewed' });
+      expect($<HTMLButtonElement>('form button[type="submit"]').textContent).toContain('Saving…');
+      request.flush(detail({ status: 'Reviewed', updatedAt: NEXT, allowedStatuses: ['Pending', 'Approved', 'Rejected', 'Completed'] }));
+      await settle();
+
+      expect(root.querySelector('.identity')!.textContent).toContain('Reviewed');
+      expect(root.querySelector('.confirm')!.textContent).toBe('Saved: moved from Pending to Reviewed.');
+      expect(root.querySelector<HTMLSelectElement>('#detail-status')!.value).toBe('Reviewed');
+      expect($<HTMLButtonElement>('form button[type="submit"]').disabled).toBe(true);
+    });
+
+    it('hides the builder and shows the fixed lines once the quote is approved', async () => {
+      const { open, pick, save, settle, root, http } = await setup();
+      await open(detail({ status: 'Reviewed', allowedStatuses: ['Pending', 'Approved', 'Rejected', 'Completed'] }));
+      await pick('Approved');
+
+      const request = await save();
+      request.flush(detail({ status: 'Approved', editable: false, updatedAt: NEXT, allowedStatuses: ['Reviewed', 'Rejected', 'Completed'] }));
+      await settle();
+
+      expect(root.querySelector('aj-quote-builder')).toBeNull();
+      expect(root.querySelector('.fixed-note')!.textContent).toContain('This quote is approved');
+      http.expectNone(() => true);
+    });
+
+    it('shows the API\'s sentence with a Reload button for a 409, and Reload loads the quote again', async () => {
+      const { open, pick, save, settle, root, http } = await setup();
+      await open(detail({ allowedStatuses: ['Approved', 'Rejected'] }));
+      await pick('Rejected');
+
+      const request = await save();
+      request.flush(problem(409, { detail: 'This quote has a booked appointment. Cancel the appointment first.' }), { status: 409, statusText: 'Conflict' });
+      await settle();
+
+      expect(root.querySelector('[role="alert"]')!.textContent).toContain('This quote has a booked appointment. Cancel the appointment first.');
+      root.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+      await settle();
+      http.expectOne(URL('lan', '12345678')).flush(detail({ updatedAt: NEXT }));
+      await settle();
+      http.expectOne(BUILDER('lan')).flush(builder());
+      await settle();
+      expect(root.querySelector('[role="alert"] .notice')).toBeNull();
+    });
+
+    it('puts the API\'s message for the status on the select for a 400', async () => {
+      const { open, pick, save, settle, root } = await setup();
+      await open(detail());
+      await pick('Reviewed');
+
+      const request = await save();
+      request.flush(problem(400, { errors: { status: ['Choose a status from the list.'] } }), { status: 400, statusText: 'Bad Request' });
+      await settle();
+
+      expect(root.querySelector('#status-error')!.textContent).toContain('Choose a status from the list.');
+      expect(root.querySelector('#detail-status')!.getAttribute('aria-invalid')).toBe('true');
+      expect(root.querySelector('.notice h2')!.textContent).toBe('1 problem to fix');
+    });
+
+    it('says it could not save, and keeps the pick, when the API cannot be reached', async () => {
+      const { open, pick, save, settle, root } = await setup();
+      await open(detail());
+      await pick('Reviewed');
+
+      const request = await save();
+      request.flush(problem(503), { status: 503, statusText: 'Unavailable' });
+      await settle();
+
+      expect(root.querySelector('[role="alert"]')!.textContent).toContain("can't reach its server");
+      expect(root.querySelector<HTMLSelectElement>('#detail-status')!.value).toBe('Reviewed');
+    });
+
+    it('is not found when the API says the quote is gone as it is saved', async () => {
+      const { open, pick, save, settle, root } = await setup();
+      await open(detail());
+      await pick('Reviewed');
+
+      const request = await save();
+      request.flush(problem(404), { status: 404, statusText: 'Not Found' });
+      await settle();
+
+      expect(root.textContent).toContain('Quote not found');
+    });
+  });
+});

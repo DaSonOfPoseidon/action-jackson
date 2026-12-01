@@ -221,6 +221,10 @@ internal sealed class AppointmentBooking(
             return Idempotency.Answer(stored, site, endpoint, hash, response);
         }
 
+        // The quote's row is locked FOR SHARE before it is read (BookingData.LockQuoteAsync says why), and the lock is held to
+        // the end of the booking: the status read below is the current one, and a rejection waits for this booking.
+        await BookingData.LockQuoteAsync(db, site, request.QuoteNumber, cancellationToken);
+
         var now = clock.GetUtcNow();
         var quote = await db.Quotes
             .AsNoTracking()

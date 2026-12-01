@@ -45,6 +45,37 @@ public static class AdminEndpoints
             (ConsultationAdmin consultations, string site, string requestNumber, HttpContext http, CancellationToken cancellationToken) =>
                 consultations.PatchAsync(site, requestNumber, http, cancellationToken));
 
+        // Quotes of both business sites. The list reads each site through its own context; everything else names one
+        // site in the route, and the handler checks it is lan or car. The number is 8 digits, checked in the handler.
+        // `builder` is a literal segment, so it is never taken for a quote number.
+        admin.MapGet("/quotes", (QuoteAdmin quotes, HttpContext http, CancellationToken cancellationToken) =>
+            quotes.ListAsync(http, cancellationToken));
+
+        admin.MapGet(
+            "/{site}/quotes/builder",
+            (QuoteAdmin quotes, string site, HttpContext http, CancellationToken cancellationToken) =>
+                quotes.BuilderAsync(site, http, cancellationToken));
+
+        admin.MapGet(
+            "/{site}/quotes/{quoteNumber}",
+            (QuoteAdmin quotes, string site, string quoteNumber, HttpContext http, CancellationToken cancellationToken) =>
+                quotes.GetAsync(site, quoteNumber, http, cancellationToken));
+
+        admin.MapPatch(
+            "/{site}/quotes/{quoteNumber}",
+            (QuoteAdmin quotes, string site, string quoteNumber, HttpContext http, CancellationToken cancellationToken) =>
+                quotes.PatchAsync(site, quoteNumber, http, cancellationToken));
+
+        admin.MapPost(
+            "/{site}/quotes/{quoteNumber}/calculate",
+            (QuoteAdmin quotes, string site, string quoteNumber, HttpContext http, CancellationToken cancellationToken) =>
+                quotes.CalculateAsync(site, quoteNumber, http, cancellationToken));
+
+        admin.MapPut(
+            "/{site}/quotes/{quoteNumber}/lines",
+            (QuoteAdmin quotes, string site, string quoteNumber, HttpContext http, CancellationToken cancellationToken) =>
+                quotes.PutLinesAsync(site, quoteNumber, http, cancellationToken));
+
         // Appointments of both business sites, and each site's opening hours. The list reads each site through its
         // own context; everything else names one site in the route, and the handler checks it is lan or car. The
         // id is a GUID and the date a YYYY-MM-DD, both checked in the handler.

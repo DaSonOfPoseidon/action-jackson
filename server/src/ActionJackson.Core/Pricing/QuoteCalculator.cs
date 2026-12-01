@@ -32,11 +32,42 @@ public sealed record CalculatedLine(
 
 public sealed record QuoteCalculation(IReadOnlyList<CalculatedLine> Lines, decimal Subtotal, decimal Total, decimal Deposit);
 
+// A line an admin asks for when pricing a quote by hand: a catalog item (at its current price) and a quantity, or
+// labor (a description and the hours, at the site's rate). The quantities are checked already.
+public abstract record CustomLine;
+
+// ExistingPanel is for a panel the customer already has: it is listed at no charge, as on the public quote. Only an item
+// PriceCodes.CanBeExistingPanel accepts may carry it.
+public sealed record CustomCatalogLine(CatalogEntry Item, decimal Quantity, bool ExistingPanel = false) : CustomLine;
+
+public sealed record CustomLaborLine(string Description, decimal Hours) : CustomLine;
+
+// A priced line, as it is stored: a labor line has no catalog item, its hours are its quantity, and its unit price is
+// the rate.
+public sealed record CustomCalculatedLine(
+    Guid? CatalogItemId,
+    string Description,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal LineTotal,
+    bool IsLabor,
+    decimal? LaborHours);
+
+public sealed record CustomQuoteCalculation(
+    IReadOnlyList<CustomCalculatedLine> Lines,
+    decimal DiscountPercent,
+    decimal Subtotal,
+    decimal Total,
+    decimal Deposit);
+
+// A line or the subtotal is more than a numeric(12,2) column holds.
+public sealed class QuoteAmountTooLargeException() : Exception("A quote amount is too large.");
+
 // The only price calculation in the repo. The public quote endpoints and the admin (a later unit) both call
 // it; a second implementation is how the legacy API's two calculators drifted apart.
 //
 // Money is decimal, and a line is quantity x price, exact because prices are cents and quantities are whole.
-// The total is rounded once, to cents, away from zero.
+// The total is rounded once, to cents, away from zero (Money.Round, the one rounding of every calculation here).
 public static class QuoteCalculator
 {
     // Drops-only: a line for each selected option, the subtotal as their sum, the total after the discount,
@@ -70,13 +101,96 @@ public static class QuoteCalculator
         if (selection.Centralization is { } centralization)
         {
             var code = PriceCodes.CentralizationCode(centralization);
-            AddLine(lines, book, code, 1, existing: code == PriceCodes.MediaPanel && selection.HasExistingPanel);
+            AddLine(lines, book, code, 1, existing: PriceCodes.CanBeExistingPanel(code) && selection.HasExistingPanel);
         }
 
-        var deposit = book.DropsDeposit ?? throw new PricingUnavailableException(PriceCodes.DepositDrops);
         var subtotal = lines.Sum(line => line.LineTotal);
-        var total = Math.Round(subtotal * (100m - discountPercent) / 100m, 2, MidpointRounding.AwayFromZero);
-        return new QuoteCalculation(lines, subtotal, total, total > deposit.Threshold ? deposit.Amount : 0m);
+        var total = Discounted(subtotal, discountPercent);
+        return new QuoteCalculation(lines, subtotal, total, DropsDepositFor(book, total));
+    }
+
+    // Lines of an existing quote that an admin priced by hand: catalog items at their current price and labor at the
+    // site's rate, in the order given. Each line is rounded once (quantity x unit price, to cents), the subtotal is the
+    // exact sum of the line totals, and the total is the subtotal less the discount, rounded once. The deposit is the
+    // kind's, from the same book the public path uses. Money.Round is the only rounding.
+    // Throws ArgumentOutOfRangeException for a discount outside 0 to 100 and ArgumentException for a kind that is not
+    // one of QuoteKinds. A labor line without a rate is an InvalidOperationException (the caller checks first).
+    // A catalog line marked ExistingPanel is priced at 0 (see PriceCodes.CanBeExistingPanel; another item is an
+    // ArgumentException). Throws PricingUnavailableException when the kind's deposit item is missing, and QuoteAmountTooLargeException when
+    // a line or the subtotal does not fit a numeric(12,2) column.
+    public static CustomQuoteCalculation CalculateCustom(
+        PriceBook book,
+        string kind,
+        IReadOnlyList<CustomLine> lines,
+        decimal discountPercent,
+        decimal? laborRate)
+    {
+        ArgumentNullException.ThrowIfNull(book);
+        ArgumentNullException.ThrowIfNull(lines);
+        if (discountPercent is < 0m or > 100m)
+        {
+            throw new ArgumentOutOfRangeException(nameof(discountPercent), discountPercent, "The discount is 0 to 100 percent.");
+        }
+
+        if (!QuoteKinds.All.Contains(kind))
+        {
+            throw new ArgumentException($"'{kind}' is not a quote kind", nameof(kind));
+        }
+
+        var calculated = new List<CustomCalculatedLine>(lines.Count);
+        var subtotal = 0m;
+        foreach (var line in lines)
+        {
+            var next = line switch
+            {
+                CustomCatalogLine { ExistingPanel: true, Item: var panel } when !PriceCodes.CanBeExistingPanel(panel.Code) =>
+                    throw new ArgumentException($"'{panel.Code}' cannot be an existing panel.", nameof(lines)),
+                CustomCatalogLine { ExistingPanel: true } catalog => new CustomCalculatedLine(
+                    catalog.Item.Id,
+                    ExistingPanelDescription(catalog.Item.Name),
+                    catalog.Quantity,
+                    0m,
+                    0m,
+                    IsLabor: false,
+                    LaborHours: null),
+                CustomCatalogLine catalog => new CustomCalculatedLine(
+                    catalog.Item.Id,
+                    catalog.Item.Name,
+                    catalog.Quantity,
+                    catalog.Item.Price,
+                    Money.Round(catalog.Quantity * catalog.Item.Price),
+                    IsLabor: false,
+                    LaborHours: null),
+                CustomLaborLine labor => new CustomCalculatedLine(
+                    null,
+                    labor.Description,
+                    labor.Hours,
+                    laborRate ?? throw new InvalidOperationException("The labor rate is not set."),
+                    Money.Round(labor.Hours * laborRate.Value),
+                    IsLabor: true,
+                    LaborHours: labor.Hours),
+                _ => throw new ArgumentException("Unknown line type.", nameof(lines)),
+            };
+
+            if (next.LineTotal > Money.Max)
+            {
+                throw new QuoteAmountTooLargeException();
+            }
+
+            subtotal += next.LineTotal;
+            if (subtotal > Money.Max)
+            {
+                throw new QuoteAmountTooLargeException();
+            }
+
+            calculated.Add(next);
+        }
+
+        var total = Discounted(subtotal, discountPercent);
+        var deposit = kind == QuoteKinds.DropsOnly
+            ? DropsDepositFor(book, total)
+            : (book.WholeHomeDeposit ?? throw new PricingUnavailableException(PriceCodes.DepositWhole)).Price;
+        return new CustomQuoteCalculation(calculated, discountPercent, subtotal, total, deposit);
     }
 
     // Whole-home: no lines, and a total of zero ON PURPOSE. The scope is priced by hand after a survey, and
@@ -89,6 +203,24 @@ public static class QuoteCalculator
         return new QuoteCalculation([], 0m, 0m, deposit.Price);
     }
 
+    // A stored line is a panel the customer already has when it is for the media panel and costs nothing: how a quote
+    // saved by the public form (or by the builder) says so, since the quote lines have no column for it.
+    public static bool IsExistingPanelLine(string? code, decimal unitPrice) =>
+        code is not null && PriceCodes.CanBeExistingPanel(code) && unitPrice == 0m;
+
+    private static string ExistingPanelDescription(string name) => $"{name} (existing panel)";
+
+    // The subtotal less the discount, rounded once.
+    private static decimal Discounted(decimal subtotal, decimal discountPercent) =>
+        Money.Round(subtotal * (100m - discountPercent) / 100m);
+
+    // The drops-only deposit: owed when the total is over the threshold (a total exactly at it owes none).
+    private static decimal DropsDepositFor(PriceBook book, decimal total)
+    {
+        var deposit = book.DropsDeposit ?? throw new PricingUnavailableException(PriceCodes.DepositDrops);
+        return total > deposit.Threshold ? deposit.Amount : 0m;
+    }
+
     private static void AddLine(List<CalculatedLine> lines, PriceBook book, string code, int quantity, bool existing)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(quantity);
@@ -99,7 +231,7 @@ public static class QuoteCalculator
 
         var item = book.Require(code);
         var unitPrice = existing ? 0m : item.Price;
-        var description = existing ? $"{item.Name} (existing panel)" : item.Name;
+        var description = existing ? ExistingPanelDescription(item.Name) : item.Name;
         lines.Add(new CalculatedLine(code, item.Id, description, quantity, unitPrice, quantity * unitPrice));
     }
 }

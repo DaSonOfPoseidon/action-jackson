@@ -3,7 +3,8 @@ using System.Text.RegularExpressions;
 
 namespace ActionJackson.Api.Business;
 
-// Reads a request body as JSON the way the public endpoints need: at most 32 KB, whatever the server and
+// Reads a request body as JSON the way the public endpoints need: at most 32 KB (an endpoint with a larger honest
+// body names its own limit, bounded all the same), whatever the server and
 // the client's headers say, and every failure is a 4xx problem document, never an exception. A body
 // the model binder would reject (and, in Development, throw on) is answered here instead, the same in
 // every environment.
@@ -18,19 +19,24 @@ internal static partial class JsonBody
         PropertyNameCaseInsensitive = true,
     };
 
-    public static async Task<(T? Value, IResult? Failure)> ReadAsync<T>(HttpRequest request, CancellationToken cancellationToken)
+    public static async Task<(T? Value, IResult? Failure)> ReadAsync<T>(
+        HttpRequest request,
+        CancellationToken cancellationToken,
+        int maxBytes = MaxBytes)
         where T : class
     {
-        var (body, failure) = await ReadBytesAsync(request, cancellationToken);
+        var (body, failure) = await ReadBytesAsync(request, cancellationToken, maxBytes);
         return failure is not null ? (null, failure) : Parse<T>(body);
     }
 
-    // The raw body, at most 32 KB, for an endpoint that also needs the exact bytes (to hash them). Parse
-    // reads the same bytes as JSON.
+    // The raw body, at most 32 KB (or maxBytes), for an endpoint that also needs the exact bytes (to hash them).
+    // Parse reads the same bytes as JSON.
     public static async Task<(ReadOnlyMemory<byte> Body, IResult? Failure)> ReadBytesAsync(
         HttpRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int maxBytes = MaxBytes)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
         if (!request.HasJsonContentType())
         {
             return (default, Results.Problem(
@@ -38,14 +44,14 @@ internal static partial class JsonBody
                 detail: "Send the request as application/json."));
         }
 
-        if (request.ContentLength > MaxBytes)
+        if (request.ContentLength > maxBytes)
         {
-            return (default, TooLarge());
+            return (default, TooLarge(maxBytes));
         }
 
         // One byte more than the limit is enough to know it is exceeded, whatever the length header said
         // (a chunked body has none).
-        var buffer = new byte[MaxBytes + 1];
+        var buffer = new byte[maxBytes + 1];
         var length = 0;
         while (length < buffer.Length)
         {
@@ -58,7 +64,7 @@ internal static partial class JsonBody
             length += read;
         }
 
-        return length > MaxBytes ? (default, TooLarge()) : (buffer.AsMemory(0, length), null);
+        return length > maxBytes ? (default, TooLarge(maxBytes)) : (buffer.AsMemory(0, length), null);
     }
 
     public static (T? Value, IResult? Failure) Parse<T>(ReadOnlyMemory<byte> body)
@@ -95,10 +101,10 @@ internal static partial class JsonBody
     private static IResult Invalid(string path, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [path] = [message] });
 
-    private static IResult TooLarge() =>
+    private static IResult TooLarge(int maxBytes) =>
         Results.Problem(
             statusCode: StatusCodes.Status413PayloadTooLarge,
-            detail: $"The request body is larger than {MaxBytes / 1024} KB.");
+            detail: $"The request body is larger than {maxBytes / 1024} KB.");
 
     // "$.runs.cat6" becomes "runs.cat6", "$.a.b[1]" "a.b[1]". Anything else, the bare root included, is "body".
     private static string SafePath(string? path) =>
