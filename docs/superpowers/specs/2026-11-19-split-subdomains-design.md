@@ -127,7 +127,8 @@ Cloudflare tunnel (cloudflared on the Pi): apex · www · lan · car · dev · a
   property details.
 - **No double bookings:** a Postgres exclusion constraint on each schema's appointment time range (a plain range
   `&&`, which needs no `btree_gist`), covering active statuses.
-- **Invoice numbers:** `INV-YYYY-NNNN`, from a per-schema sequence.
+- **Invoice numbers:** `INV-YYYY-NNNN`, from `NumberAllocator`: an atomic upsert on `core.number_counters` per site, kind and year
+  (the year is Chicago's), inside the transaction that makes the invoice.
 - **`dev` and `main`:** `contact_messages`. Portfolio data, resume and blog posts stay as files in the repo.
 - **Status values:** one PascalCase string enum per entity, shared by the API and the admin.
   - Appointment: Scheduled, Confirmed, InProgress, Completed, Cancelled, NoShow, NeedsReview
@@ -176,7 +177,9 @@ Cloudflare tunnel (cloudflared on the Pi): apex · www · lan · car · dev · a
   - Customer prices are catalog prices. The labor rate drives the admin's cost/margin column
     (material + hours × rate) and custom labor lines.
   - Rate limits: create 3 per 15 min, calculate 30 per min.
-- **Invoices:** created only from an Approved quote, one per quote, with the quote's lines copied over.
+- **Invoices:** created only from an Approved or Completed quote (a Completed quote was approved, and its lines are the agreed
+  ones), one live invoice per quote (a cancelled invoice frees its quote for a new one), with the quote's lines and amounts copied
+  over and never priced again.
 - **Files:**
   - Allowed types: PDF, JPEG, PNG, GIF, plain text, DOC, DOCX, decided by magic bytes.
   - Limits: 50 MB per file, 5 per request.
