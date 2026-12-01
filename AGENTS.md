@@ -148,10 +148,10 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
 - `scripts/test-db.sh up` — start the throwaway Postgres (`aj-testdb`) that the data tests use; `scripts/test-db.sh down`
   removes it. `scripts/check.sh` starts it, and `scripts/dotnet.sh` joins its network and sets `TEST_DATABASE_URL`. Without
   it the database tests are skipped locally. In CI (`CI=true`) a missing database fails them.
-- `Api.Tests` builds a whole application per test class, and the checks run in a 1 GiB container (docker-mem-guard): it peaks near
-  that, so `xunit.runner.json` runs four classes at a time (xunit's default is one per core, 24 on the home server, which crashed the
-  test host once a few more admin classes existed), and a new admin test class goes on `SharedAdminHost`. The invoice classes are one
-  xunit collection (`InvoiceCollection`) sharing one host, because a host per class does not fit.
+- `Api.Tests` builds a whole application per test class, and docker-mem-guard's default 1 GiB cap was no longer enough for it (it
+  peaked near 1 GiB with 830 tests, and the host crashed once the invoice classes were added), so `scripts/dotnet.sh` gives its
+  container 2g, no swap (`AJ_DOTNET_MEMORY` overrides it). Keep a new admin test class on `SharedAdminHost`; the invoice classes are
+  one xunit collection (`InvoiceCollection`) sharing one host.
 - `Edge__Key` (`EDGE_KEY` in `deploy/pc/.env`) is a secret of at least 32 characters, shared with the edge. The API trusts
   `X-Client-IP` only on a request carrying it in `X-Edge-Key`. Unset, nothing forwarded is trusted; set but shorter than 32,
   startup fails. It has no default: generate it with `openssl rand -hex 32`, and never commit it.
