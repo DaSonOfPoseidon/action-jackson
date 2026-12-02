@@ -102,7 +102,7 @@ main:focus {
 .wrap {
   max-width: 76rem;
   margin: 0 auto;
-  padding: 0 2rem;
+  padding-inline: 2rem;
 }
 
 .print-only {
@@ -576,7 +576,7 @@ h2 {
 /* ---- Narrow screens ---- */
 @media (max-width: 48rem) {
   .wrap {
-    padding: 0 1.25rem;
+    padding-inline: 1.25rem;
   }
 
   .top nav {
@@ -687,7 +687,7 @@ h2 {
 
   .wrap {
     max-width: none;
-    padding: 0;
+    padding-inline: 0;
   }
 
   .resume-head {
