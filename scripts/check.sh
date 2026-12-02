@@ -34,6 +34,8 @@ if [ -f server/ActionJackson.slnx ]; then
   scripts/dotnet.sh format server/ActionJackson.slnx --verify-no-changes --no-restore
   # The data tests need a Postgres: start the throwaway one (scripts/dotnet.sh then joins its network).
   scripts/test-db.sh up >/dev/null
+  # The storage tests need a Garage: start the throwaway one (scripts/dotnet.sh passes its TEST_S3_* values on).
+  scripts/test-s3.sh up
   scripts/dotnet.sh test server/ActionJackson.slnx --no-build -m:1
 fi
 

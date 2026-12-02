@@ -2,7 +2,8 @@
 # Runs the .NET SDK in a container so the host needs only Docker. NuGet packages are cached in
 # a named volume. Paths are given from the repo root, which is mounted at /src (server/...).
 # The labels keep these throwaway containers out of monitoring alerts (ContainerGone) and WUD.
-# When scripts/test-db.sh is up, the container joins its network and the data tests use it.
+# When scripts/test-db.sh is up, the container joins its network and the data tests use it. The same for
+# scripts/test-s3.sh (a throwaway Garage): the storage tests get its TEST_S3_* values.
 #   scripts/dotnet.sh ef <args>   runs the dotnet-ef local tool (.config/dotnet-tools.json), e.g.
 #   scripts/dotnet.sh ef migrations add <Name> --context LanDbContext -o Migrations/Lan \
 #     --project server/src/ActionJackson.Data --startup-project server/src/ActionJackson.Data
@@ -13,6 +14,15 @@ if docker inspect aj-testdb >/dev/null 2>&1; then
 	network=aj-test
 	: "${TEST_DATABASE_URL:=Host=aj-testdb;Username=postgres;Password=test}"
 	export TEST_DATABASE_URL
+fi
+if docker inspect aj-tests3 >/dev/null 2>&1; then
+	network=aj-test
+	# KEY=VALUE lines; the secret is read from Garage here and goes only into the environment of this run.
+	while IFS== read -r key value; do
+		export "$key=$value"
+	done <<ENVLINES
+$(scripts/test-s3.sh env)
+ENVLINES
 fi
 # Each run is a fresh container, so the local tool is restored first.
 if [ "$1" = ef ]; then
@@ -31,4 +41,5 @@ exec docker run --rm -i \
 	-v aj-nuget:/root/.nuget/packages \
 	-e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 \
 	-e TEST_DATABASE_URL --network "$network" \
+	-e TEST_S3_SERVICE_URL -e TEST_S3_REGION -e TEST_S3_BUCKET -e TEST_S3_ACCESS_KEY_ID -e TEST_S3_SECRET_ACCESS_KEY \
 	mcr.microsoft.com/dotnet/sdk:10.0 "$@"

@@ -25,6 +25,16 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: server/global.json
+      # A throwaway Garage, made by the script the local check uses. The tests run on the runner, so they get the container's
+      # address (`env host`). A missing one fails the storage tests in CI (the test fixture only skips locally). The key is
+      # random and made with the container; it is masked in the log.
+      - name: Start a throwaway Garage
+        run: |
+          scripts/test-s3.sh up
+          scripts/test-s3.sh env host > "$RUNNER_TEMP/s3.env"
+          echo "::add-mask::$(sed -n 's/^TEST_S3_SECRET_ACCESS_KEY=//p' "$RUNNER_TEMP/s3.env")"
+          cat "$RUNNER_TEMP/s3.env" >> "$GITHUB_ENV"
+          rm "$RUNNER_TEMP/s3.env"
       - run: dotnet build server/ActionJackson.slnx
       - run: dotnet format server/ActionJackson.slnx --verify-no-changes --no-restore
       - run: dotnet test server/ActionJackson.slnx --no-build
