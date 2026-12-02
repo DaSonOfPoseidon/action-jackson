@@ -266,7 +266,7 @@ describe('ApiClient', () => {
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toBe(data);
       expect(req.request.headers.has('Content-Type')).toBe(false);
-      expect(req.request.reportProgress).toBe(true);
+      expect(req.request.reportUploadProgress).toBe(true);
       req.event({ type: HttpEventType.Sent });
       req.event({ type: HttpEventType.UploadProgress, loaded: 50, total: 100 });
       req.flush({ id: 'x' });

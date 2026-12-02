@@ -59,6 +59,8 @@ export class ApiClient {
   // Sends a form (a file and its fields) as multipart. The body is a FormData, so no Content-Type is set here: the browser writes
   // it, with the boundary. Angular's own XSRF handling adds the antiforgery header to this POST like it does to the JSON writes.
   // The observable reports progress while the bytes go, then the answer; a failure is an ApiProblem, as for every call.
+  // Upload progress needs the XHR backend (`withXhr()`, which `provideSite('admin')` sets): the fetch backend throws for it,
+  // so only the admin app may call this.
   upload<T>(path: string, form: FormData): Observable<ApiUploadEvent<T>> {
     if (!PATH.test(path)) {
       throw new Error(`Invalid API path "${path}": use plain segments, such as "quotes/pricing".`);
@@ -67,7 +69,7 @@ export class ApiClient {
       const problem: ApiProblem = { status: 0, title: 'Not available while the page is prerendered' };
       return throwError(() => problem);
     }
-    return this.http.post<T>(`/api/${this.site}/${path}`, form, { observe: 'events', reportProgress: true }).pipe(
+    return this.http.post<T>(`/api/${this.site}/${path}`, form, { observe: 'events', reportUploadProgress: true }).pipe(
       map((event): ApiUploadEvent<T> | null => {
         if (event.type === HttpEventType.UploadProgress) {
           return { kind: 'progress', loaded: event.loaded, total: event.total };
