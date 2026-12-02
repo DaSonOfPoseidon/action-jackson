@@ -1,3 +1,4 @@
+using ActionJackson.Api.Admin;
 using ActionJackson.Api.Business;
 using ActionJackson.Api.Platform;
 using ActionJackson.Core;
@@ -38,7 +39,9 @@ public static class BeaconEndpoint
     // is a 404). It is mapped for all four sites whatever MapPublicForms maps.
     public static IEndpointRouteBuilder MapBeacon(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/{site}/beacon", PostAsync).RequireRateLimiting(RateLimitPolicies.Beacon);
+        app.MapPost("/api/{site}/beacon", PostAsync)
+            .RequireRateLimiting(RateLimitPolicies.Beacon)
+            .WithMetadata(NoCookieAuthentication.Instance);
         return app;
     }
 

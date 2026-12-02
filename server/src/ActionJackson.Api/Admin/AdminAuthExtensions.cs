@@ -91,10 +91,25 @@ public static class AdminAuthExtensions
             .AddPasswordValidator<MaxLengthPasswordValidator>();
 
     // Authentication, then authorization, after routing and the rate limiter (UseApiPlatform) and before the endpoints.
+    // An endpoint that carries NoCookieAuthentication (the telemetry beacon) skips both: the endpoint is known here,
+    // since routing has run, and nothing of the admin's cookie is read, renewed or cleared for it.
     public static WebApplication UseAdminAuth(this WebApplication app)
     {
-        app.UseAuthentication();
-        app.UseAuthorization();
+        app.UseWhen(
+            context => !NoCookieAuthentication.AppliesTo(context),
+            branch =>
+            {
+                branch.UseAuthentication();
+                branch.UseAuthorization();
+            });
+
+        // A branch has its own copy of the properties, so the framework does not see that authentication was
+        // added, and WebApplication would add its own at the very start of the pipeline, before routing, for every
+        // request, the beacon's included. These are the keys UseAuthentication and UseAuthorization set; the beacon
+        // tests with a cookie fail if the framework ever reads others.
+        var properties = ((IApplicationBuilder)app).Properties;
+        properties["__AuthenticationMiddlewareSet"] = true;
+        properties["__AuthorizationMiddlewareSet"] = true;
         return app;
     }
 

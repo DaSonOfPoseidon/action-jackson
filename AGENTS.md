@@ -169,7 +169,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   letters `A-Z` that are not `XX`; the header is removed from every request afterwards.
 - The telemetry beacon (`Telemetry/BeaconEndpoint.cs`; the rules are Core's `Telemetry/`): `POST /api/{site}/beacon` for the sites `main`,
   `lan`, `car` and `dev`, exactly and in lower case (anything else is a 404), mapped for all four whatever `MapPublicForms` maps. It is public
-  and only writes: a valid request is a **204 with no body, no `Set-Cookie` and `Cache-Control: no-store`**, and no answer carries a cookie.
+  and only writes: a valid request is a **204 with no body, no `Set-Cookie` and `Cache-Control: no-store`**, and no answer carries a cookie: the admin's cookie authentication never runs for it (`NoCookieAuthentication` endpoint metadata, read by `UseAdminAuth`),
+  so a beacon that carries `__Host-aj-admin` does not renew, clear or read it.
   The rate limit is `beacon`, 60 a minute per client IP. The body is at most 16 KiB (a 413), `application/json` or `text/plain` (what
   `navigator.sendBeacon` sends with a string; anything else is a 415) and is `{ "events": [ ... ] }` of 1 to 20 events, each one of
   `{ "type": "view", "path", "referrer"? }`, `{ "type": "vital", "path", "metric", "value" }` or `{ "type": "error", "path", "name",
