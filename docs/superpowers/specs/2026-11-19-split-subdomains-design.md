@@ -195,7 +195,11 @@ Cloudflare tunnel (cloudflared on the Pi): apex · www · lan · car · dev · a
   notes and history.
 - **Business records:** consultations, quotes (catalog plus labor lines), invoices from quotes with payments and
   Garage attachments.
-- **Per-site settings:** catalog, labor rate, business hours, blackout dates, deposit thresholds.
+- **Per-site settings:** the labor rate (Settings page) and the catalog (Catalog page: create, edit, turn on or off, the parts
+  list of an item; only a superadmin deletes, and never an item the public quote needs or one the site was seeded with);
+  business hours and blackout dates (Availability page). The deposit thresholds are the deposit items' own price and threshold
+  amount in the catalog, so they are edited there. A price change applies at once to the public calculator and to new quotes; a
+  saved quote keeps its prices until it is saved again in the builder.
 - **Site visits:** cookieless page views per site: top pages, referrers, country (from the CF header), device
   class.
 - **Errors:** API, edge and browser errors, grouped by fingerprint.

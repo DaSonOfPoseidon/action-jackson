@@ -312,6 +312,39 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   start that Chicago date ("N appointments are booked on <date>; move or cancel them first.") or the date is already a blackout date;
   `DELETE .../blackouts/{date}` is a 404 for a date that is not one. Every write is an audit row (`availability` entity; never the
   reason's text).
+- Admin settings and catalog (`Admin/SettingsAdmin.cs`, `Admin/CatalogAdmin.cs`; the rules are Core's `CatalogRules` and the validators
+  in `Validation/CatalogAdminValidator.cs` and `SettingsAdminValidator.cs`). Every call names one site that is exactly `lan` or `car`
+  (and, for an item, a hyphenated GUID), else a 404, and reads that site's own context. `GET /api/admin/{site}/settings` is `{ site,
+  laborRate, updatedAt }` (`laborRate` null when the stored value is not usable: `LaborRate.FromSettings`, the one copy the quote
+  builder reads too); `PUT { laborRate, expectedUpdatedAt }` takes a rate over 0 and at most 9999.99 with at most 2 decimals, writes
+  only that key with `jsonb_set` (the row's other keys stay) `WHERE site AND updated_at = expected` (a 409 "reload them"), and
+  audits `settings-update` `{ fromLaborRate, toLaborRate }`; the same rate again is a 200 with no write and no audit row. Any admin
+  may save. `GET .../catalog` (`q` over name and code, `active` = `all|on|off`, `category`) is `{ site, items, categories,
+  unitTypes }`, each item with `protected`, `seeded`, `canDelete` (for the signed-in user) and its parts count; `GET .../catalog/{id}`
+  is the item, its `components` and the items that use it (`usedBy`), the reason it cannot be deleted (`deleteBlockedReason`) and
+  its version `updatedAt`, read in one snapshot. `POST .../catalog` makes an item (a 201 with the detail); `PUT .../catalog/{id}`
+  replaces every editable field; `PATCH .../catalog/{id}/active { isActive, expectedUpdatedAt }`; `PUT
+  .../catalog/{id}/components { components: [{ componentId, quantity }], expectedUpdatedAt }` replaces the whole parts list;
+  `DELETE .../catalog/{id} { expectedUpdatedAt }` is **superadmin only** (the route carries `AdminPolicies.SuperAdmin` on top of the
+  group's, and `AdminRouteInvariantTests` lists it: an admin gets a 403). Every write is one transaction with its audit row
+  (`catalog-create`, `catalog-update` with the names of the changed fields and the price before and after, `catalog-active`,
+  `catalog-components` with the count, `catalog-delete`; entity `catalog-item`, id the code; never a field's text beyond the code and
+  the name) and lands only while the item is still the one the admin saw (`WHERE id AND updated_at = expected`, a 409 "reload it";
+  a write that changes nothing is a 200 with no write). **The public quote needs the items of `PriceCodes` (a missing or inactive
+  one is a 503 for every customer), so those cannot be turned off, deleted, or given another code or unit type (a 409 with the
+  reason), and the deposit threshold item always keeps a threshold amount; their prices may change.** An item the seeder would
+  bring back at the next start (`DatabaseSeed.IsSeededCatalogCode`, read from the embedded file the seeder uses) cannot be deleted
+  (a 409: turn it off instead), nor can an item that is a part of another (a 409 naming the item that uses it); its own parts go with
+  it, and quote and invoice lines that used it keep their text and prices (`catalog_item_id` is set to null). A code is chosen at
+  create, `^[A-Z0-9][A-Z0-9-]{1,39}$`, unique per site (the index decides a race: the same 400 on `code`), never starting with
+  `DEPOSIT-`, and never changes; a new item is never a `Threshold`; a unit type is the enum's name, exactly. Money is at most
+  1000000.00 with 2 decimals (a larger price could overflow a public quote's total), labor hours and a part's quantity at most
+  9999.99; the purchase link is an absolute http or https address (it is shown as a link). A parts list has 0 to 50 parts of this
+  site, none twice, none the item itself, and **no loop** (an item that already needs this one, directly or through others, is a 400
+  on `components[i].componentId`); a save takes the site's parts lock first and reads the other lists after it, so two saves cannot
+  each pass against the other's old list. The table keeps no order, so parts are listed by code. **Effects:** a price change applies
+  at once to the public calculator and to new quotes; a quote already saved keeps its prices until an admin saves it again in the
+  builder, and an invoice never changes; **no email** is queued for any of it.
 - The first admin, and any other, is made from the command line. It prompts twice for the password (12 to 128 characters, not
   echoed), and `--role admin` makes an admin where `superadmin` is the default:
   `! docker compose -f deploy/pc/compose.yml exec api dotnet /app/ActionJackson.Api.dll --create-admin --email <you>`.
@@ -376,7 +409,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   service container, and both edges.
 - The admin app (`projects/admin`, client-rendered, noindex) has these routes behind the edge's SPA fallback: `/login` (public),
   `/` (the home page), `/consultations` and `/consultations/:site/:requestNumber`, `/quotes` and `/quotes/:site/:quoteNumber`,
-  `/invoices` and `/invoices/:site/:invoiceNumber`, `/appointments`, `/appointments/:site/:id` and `/availability`, and a `**` wildcard that is the shared not-found page. All sit in `AdminFrame` (skip link, header with the site name, the sections nav (`ADMIN_NAV`) and, when signed in, the email
+  `/invoices` and `/invoices/:site/:invoiceNumber`, `/appointments`, `/appointments/:site/:id`, `/availability`, `/catalog`, `/catalog/:site/new`, `/catalog/:site/:id` and `/settings`, and a `**` wildcard that is the shared not-found page. All sit in `AdminFrame` (skip link, header with the site name, the sections nav (`ADMIN_NAV`) and, when signed in, the email
   and a Sign out button, an offline notice in the admin's own words, `<main>`, footer). `signedInGuard` asks `GET auth/me` once, keeps `{ email, roles }` in `AdminSession` (a signal), and sends a 401 to
   `/login?next=<path+query+fragment>`; an answer it cannot get (the edge's 503, no connection, a 5xx) opens the page and says
   it cannot tell, never a redirect loop. `signedOutGuard` sends a signed-in admin from `/login` to `/`. An admin call that is
@@ -463,6 +496,20 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   home page counts each site's Draft and Overdue invoices, each linking to the list filtered to it. Nothing says an invoice was
   emailed or sent to the customer: Sent is a status the admin sets. The site and the number in the address are untrusted: a site
   that is not `lan` or `car`, or a number that is not `INV-YYYY-NNNN`, is "not found" without a call.
+- Admin (web), the settings and the catalog (`settings/`, `catalog/`). `/settings?site=` has the site's labor rate in one field, formatted
+  from the API's answer, saved with the version (`expectedUpdatedAt`; a 409 offers Reload, a 400 puts the API's sentence under the
+  field); the page checks only that the text is a number. `/catalog?site=&active=&q=&category=` lists a site's items (name and code, category,
+  unit, price, and On or Off in words; an item the public quote needs carries "Needed by the public quote"); the filters live in the address,
+  the categories and unit types come from the API. `/catalog/:site/new` and `/catalog/:site/:id` are one page: the item's fields, an
+  **Active** checkbox on the same line as its label (it applies at once, and is disabled with the API's reason while an item the public quote
+  needs is on), the parts editor (pick an item, a quantity, Remove; **no up or down buttons, because the table keeps no order**; saved whole
+  with the version, each 400 said under the part's code), the items that use this one, and Delete, offered only when the API says
+  `canDelete` (with its reason when it does not) and confirmed in the page, never with `window.confirm`. The unit type of an item the
+  public quote needs is disabled with the API's reason. What the admin types is kept through a failed save, and a 409 offers Reload. Both
+  pages say what a change does (a price applies at once to the public calculator and to new quotes; a saved quote keeps its prices until
+  it is saved again in the builder; invoices never change; no email). Every amount shown comes from the API and is only formatted. The site, the
+  id and the filters in the address are untrusted: an id that is not a hyphenated GUID, or a site that is not `lan` or `car`, is "not found" without
+  a call.
 - `e2e/admin.spec.ts` signs in for real: its `@up` tests run in the Playwright project `admin-api-up`, whose browser maps
   `*.localhost` to `EDGE_API_TUNNEL_ORIGIN`, the tunnel listener (8081 in `scripts/web-e2e.sh`, 8091 in CI) of the edge with the
   API, because only that listener tells the API the request is https (Chromium treats `http://*.localhost` as a secure context and
