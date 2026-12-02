@@ -74,3 +74,9 @@ export function apiEdgeTunnelOrigin(): string | undefined {
 
 // The URL a browser opens for a site: its Host name, port 80, which Chromium maps to the edge.
 export const pageUrl = (host: string, path = '/'): string => `http://${host}${path}`;
+
+// The telemetry beacon, POST /api/<site>/beacon of a public site (apps/web/projects/shared/src/lib/telemetry). It is the one
+// API call a public page makes without a user's action, and it is sent when the page is hidden or left, or 10 seconds after
+// a view, never to render the page. The specs that count a page's API calls leave it out and say so; lan-beacon.spec.ts
+// is where it is checked.
+export const isBeacon = (pathname: string): boolean => /^\/api\/(main|lan|car|dev)\/beacon$/.test(pathname);

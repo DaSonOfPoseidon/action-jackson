@@ -2,7 +2,7 @@
 // What each page must show is written out here on purpose, not imported from the app.
 import type { Page } from '@playwright/test';
 import { contrastFailures, settled } from './contrast-audit';
-import { edgeOrigin, pageUrl } from './sites';
+import { edgeOrigin, isBeacon, pageUrl } from './sites';
 import { expect, test } from './fixtures';
 import { axeViolations, hydrated } from './lan-helpers';
 
@@ -60,7 +60,7 @@ test.describe('lan pages', () => {
       test('makes no request to /api/ while it loads', async ({ page }) => {
         const api: string[] = [];
         page.on('request', (request) => {
-          if (new URL(request.url()).pathname.startsWith('/api/')) {
+          if (new URL(request.url()).pathname.startsWith('/api/') && !isBeacon(new URL(request.url()).pathname)) {
             api.push(request.url());
           }
         });

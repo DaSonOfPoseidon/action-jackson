@@ -9,7 +9,7 @@ import type { Page } from '@playwright/test';
 import { contrastFailures, settled } from './contrast-audit';
 import { expect, test } from './fixtures';
 import { axeViolations, hydrated } from './lan-helpers';
-import { pageUrl } from './sites';
+import { isBeacon, pageUrl } from './sites';
 
 const HOST = 'lan.localhost';
 const FORM_URL = pageUrl(HOST, '/get-started');
@@ -22,7 +22,7 @@ function trackApi(page: Page): string[] {
   const calls: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
-    if (url.pathname.startsWith('/api/')) {
+    if (url.pathname.startsWith('/api/') && !isBeacon(url.pathname)) {
       calls.push(`${request.method()} ${url.pathname}`);
     }
   });
