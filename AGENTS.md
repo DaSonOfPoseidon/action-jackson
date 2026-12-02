@@ -504,9 +504,9 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   a pinned Node 24 container, in `apps/web`, e.g. `scripts/node.sh npm ci --ignore-scripts`, `scripts/node.sh npm test`.
 - Every version is pinned exactly (`.npmrc` has `save-exact=true`); install with `npm ci --ignore-scripts`, then
   `npm audit signatures`. Runtime dependencies are Angular (`@angular/forms` included: the lan form uses Signal Forms, a stable API in 22.3, so its own `@standard-schema/spec` and `zod` come with it), rxjs and tslib only. No zone.js, no external fonts, icon kits or CDNs (a site may self-host its own fonts: Syne and Figtree are main's, Unbounded
-  and Outfit are lan's; they live in `apps/web/projects/shared/src/fonts/` as woff2 with their OFL licences, wired in by
-  `shared/src/styles/fonts.css` and `fonts-lan.css`, and served from the site's own origin; lan sets no monospace type at all).
-- npm scripts: `npm test` (Vitest for `shared` and for `lan`, then `node --test` for the build scripts), `npm run build` (every app, then
+  and Outfit are lan's, Bricolage Grotesque and Instrument Sans are dev's; they live in `apps/web/projects/shared/src/fonts/` as woff2 with their OFL licences, wired in by
+  `shared/src/styles/fonts.css`, `fonts-lan.css` and `fonts-dev.css`, and served from the site's own origin; lan sets no monospace type at all).
+- npm scripts: `npm test` (Vitest for `shared`, `lan`, `dev` and `admin`, then `node --test` for the build scripts), `npm run build` (every app, then
   `scripts/csp.mjs`, then `scripts/seo.mjs`), `npm run test:dist` (checks the build output). The output is
   `apps/web/dist/<key>/browser`, which `scripts/stage-sites.sh` stages for the edge (the Pi deploy and the e2e run use it). The admin's
   unit tests run six files at a time (`projects/admin/vitest.config.mts`): vitest starts a jsdom worker per core, and with the
@@ -712,6 +712,16 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   that fails a sign-in on purpose uses an email nobody has unless it is the one wrong password of the run (five on the real
   account lock it for 30 minutes).
 - Each site stands alone: there is no cross-site navigation, and only the main hub's tiles link to the other sites.
+- The dev app is Jackson's portfolio, at the legacy paths: `/`, `/projects`, `/projects/<slug>` (prerendered once per project through
+  `getPrerenderParams` in `app.routes.server.ts`; a slug that is not a project falls through to the not-found route), `/about` and
+  `/resume`. Its look is purple on near-black, one colour, with Bricolage Grotesque and Instrument Sans self-hosted
+  (`fonts-dev.css`, tokens in `tokens-dev.ts`, the look in `projects/dev/src/styles.css`). The content is in `projects/dev/src/app/data/`:
+  `projects.json` and `resume.json` (copied from the frozen `frontend/data/`) with typed accessors (`projects.ts`, `resume.ts`; a project's kind
+  word comes from its one kind tag, a private project has no GitHub link at all) and the typed copy in `copy.ts`. The resume page has a
+  print stylesheet, and `/resume.pdf` is that page printed: **`scripts/resume-pdf.sh`** (after `npm run build`) prints it in the Playwright
+  image into `projects/dev/public/resume.pdf` and writes the SHA-256 of `resume.json` to `projects/dev/resume-pdf.sha256`; both are
+  committed and the build only copies the PDF. `npm test` fails with "resume.json changed: run scripts/resume-pdf.sh" when the data no
+  longer matches the hash; run the script again after a change to the resume page or its print styles too (the hash cannot see those).
 - The lan app is the ported business site (`/`, `/about`, `/services/{networking,smart-home,cameras,wiring}`, and the
   consultation request form at `/get-started`, the quote builder at `/quote` and the booking page at `/book`). Its look is "Signal Path", green only: Unbounded headlines and Outfit text over deep-green glows, a
   pill-button header with a Services dropdown (a menu button below 62rem), a slim footer, and on the home page the network-path diagram
