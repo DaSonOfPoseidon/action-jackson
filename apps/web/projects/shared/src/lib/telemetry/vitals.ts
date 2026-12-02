@@ -55,7 +55,20 @@ export function startVitals(): Vitals {
   let done = false;
 
   const observers: { type: string; observer: PerformanceObserver }[] = [];
+  // The first input ends the LCP, but an entry the browser queued before it (its callback has not run yet) still
+  // counts: take what is queued first, then close.
   const closeLcp = () => {
+    if (lcpClosed) {
+      return;
+    }
+    try {
+      const lcpObserver = observers.find((item) => item.type === 'largest-contentful-paint');
+      for (const entry of (lcpObserver?.observer.takeRecords() ?? []) as unknown as Entry[]) {
+        onLcp(entry);
+      }
+    } catch {
+      // Telemetry never throws into the page.
+    }
     lcpClosed = true;
   };
 

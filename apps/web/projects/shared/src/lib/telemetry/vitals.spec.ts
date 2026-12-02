@@ -105,6 +105,24 @@ describe('startVitals', () => {
     expect(read(vitals.collect())['LCP']).toBe(300);
   });
 
+  it('keeps an LCP entry still queued in the observer when the first key press comes', () => {
+    const vitals = startVitals();
+    observerOf('largest-contentful-paint').deliver([{ startTime: 300 }]);
+    observerOf('largest-contentful-paint').pending = [{ startTime: 400 }];
+    window.dispatchEvent(new Event('keydown'));
+    // Painted after the input: not the LCP.
+    observerOf('largest-contentful-paint').pending = [{ startTime: 5000 }];
+    expect(read(vitals.collect())['LCP']).toBe(400);
+  });
+
+  it('keeps an LCP entry still queued in the observer when the first click comes, with no earlier entry', () => {
+    const vitals = startVitals();
+    observerOf('largest-contentful-paint').pending = [{ startTime: 400 }];
+    window.dispatchEvent(new Event('click'));
+    observerOf('largest-contentful-paint').deliver([{ startTime: 5000 }]);
+    expect(read(vitals.collect())['LCP']).toBe(400);
+  });
+
   it('takes the entries still queued in the observer when it collects', () => {
     const vitals = startVitals();
     observerOf('largest-contentful-paint').pending = [{ startTime: 777 }];
