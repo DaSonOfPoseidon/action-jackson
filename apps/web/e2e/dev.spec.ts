@@ -207,7 +207,7 @@ test.describe('dev pages', () => {
     expect(await current('/resume')).toEqual(['Resume']);
   });
 
-  test('the home page: the name in two lines, the intro, the two buttons, the facts, and a row for each highlighted project', async ({ page }) => {
+  test('the home page: the name in two lines, the intro, the two buttons, the facts, a row for each highlighted project and a link to all', async ({ page }) => {
     await page.goto(pageUrl(HOST));
     const h1 = page.getByRole('heading', { level: 1 });
     await expect(h1.locator('span')).toHaveText('Keithley');
@@ -227,13 +227,12 @@ test.describe('dev pages', () => {
     }
     await expect(page.locator('article.feat')).toHaveCount(4);
     await expect(page.locator('article.feat.flip')).toHaveCount(2);
-    // The other eight are index rows, each a link to its page.
-    const rows = page.locator('ul.index li.row a');
-    await expect(rows).toHaveCount(8);
-    for (const href of await rows.evaluateAll((els) => els.map((el) => el.getAttribute('href')))) {
-      expect(HIGHLIGHTED.map((slug) => `/projects/${slug}`)).not.toContain(href);
-      expect(PROJECTS.map(([slug]) => `/projects/${slug}`)).toContain(href);
-    }
+    // Only the highlighted projects are on the home page: no index of the others, and a link to all of them.
+    await expect(page.locator('ul.index')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'More projects' })).toHaveCount(0);
+    const projectLinks = await page.locator('main a[href^="/projects/"]').evaluateAll((els) => els.map((el) => el.getAttribute('href')));
+    expect(projectLinks.sort()).toEqual(HIGHLIGHTED.map((slug) => `/projects/${slug}`).sort());
+    await expect(page.getByRole('link', { name: `See all ${PROJECTS.length} projects` })).toHaveAttribute('href', '/projects');
     // The contact block.
     await expect(page.getByRole('heading', { level: 2, name: 'Hiring for automation or full-stack work?' })).toBeVisible();
     await expect(page.locator('.contact').getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/DaSonOfPoseidon');

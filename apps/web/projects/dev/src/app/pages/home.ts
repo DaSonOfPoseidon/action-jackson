@@ -2,21 +2,20 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { SOCIALS, useJsonLd } from '@aj/shared';
 import { INTRO, RESUME_PDF } from '../data/copy';
-import { highlighted, others } from '../data/projects';
+import { PROJECTS, highlighted } from '../data/projects';
 import { RESUME, currentRole, formatMonth, graduating, homeSkills } from '../data/resume';
 import { person } from '../data/structured-data';
 import { ProjectMeta } from '../ui/project-meta';
-import { ProjectRow } from '../ui/project-row';
 
 const DEGREES: Readonly<Record<string, string>> = { 'Bachelor of Science': 'B.S.', 'Associate of Science': 'A.S.' };
 
 // The home page: the name set huge in two lines, one sentence, the two buttons and the two facts (the current role and the
-// degree being finished, written from resume.json); the four highlighted projects as alternating two-column rows; the other
-// projects as an index; the skills; and who to write to. Prerendered, makes no API call.
+// degree being finished, written from resume.json); the four highlighted projects as alternating two-column rows and a link to all of
+// them (the rest are only on /projects); the skills; and who to write to. Prerendered, makes no API call.
 @Component({
   selector: 'aj-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ProjectMeta, ProjectRow, RouterLink],
+  imports: [ProjectMeta, RouterLink],
   template: `
     <section class="wrap hero">
       <h1>{{ firstName }} <span>{{ lastName }}</span></h1>
@@ -63,16 +62,7 @@ const DEGREES: Readonly<Record<string, string>> = { 'Bachelor of Science': 'B.S.
           </div>
         </article>
       }
-    </section>
-
-    <section class="wrap" aria-labelledby="more-projects">
-      <h2 id="more-projects">More projects</h2>
-      <ul class="index">
-        @for (project of rest; track project.slug) {
-          <li ajProjectRow [project]="project"></li>
-        }
-      </ul>
-      <a class="more" routerLink="/projects">All projects</a>
+      <a class="more" routerLink="/projects">See all {{ total }} projects</a>
     </section>
 
     <section class="wrap" aria-labelledby="skills">
@@ -101,7 +91,7 @@ export class Home {
   protected readonly intro = INTRO;
   protected readonly pdf = RESUME_PDF;
   protected readonly featured = highlighted();
-  protected readonly rest = others();
+  protected readonly total = PROJECTS.length;
   protected readonly skills = homeSkills();
   protected readonly mailto = `mailto:${RESUME.contact.email}`;
   protected readonly github = SOCIALS.find((s) => s.key === 'github')!.href;
