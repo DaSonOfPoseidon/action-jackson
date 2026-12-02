@@ -473,18 +473,35 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `<meta http-equiv="Content-Security-Policy">` with `script-src 'self'` and the SHA-256 of each inline script, and fails
   the build on an inline event handler or `javascript:` URL. The edge adds the rest as a header (no `script-src`): both
   policies are enforced, so scripts are controlled by the meta and everything else by the header.
+- The telemetry beacon (`projects/shared/src/lib/telemetry/`, wired by `provideSite` for `main`, `lan`, `car` and `dev`; the admin sends
+  nothing) reports to `POST /api/<site>/beacon` (the API side is the "telemetry beacon" bullet above, whose limits the browser builds to:
+  a bad event would make the API refuse its whole batch). **What is sent:** a view per completed navigation (the first included: the
+  router's `urlAfterRedirects`, never the query or the fragment, with the trailing slash dropped), the first one with the referrer's
+  **origin** only (never its path or query); the five web vitals once per page load, when the page is first hidden, for the path it was
+  loaded at (hand-rolled on `PerformanceObserver`, no `web-vitals` package: FCP, LCP up to the first key press or click, CLS as session
+  windows without recent input, TTFB from the navigation entry, and INP as a **simplified p98**: the longest of the interactions of 40 ms
+  or more, one step down per 50 interactions; a metric the browser cannot measure is left out); and uncaught errors (`BeaconErrorHandler`
+  extends Angular's handler, so the console still gets them): name, message and stack cut to 100, 500 and 4000 characters, control
+  characters removed, the query and fragment of an http(s) address in the text dropped, at most 10 different messages per page load.
+  **When:** a batch of at most 20 events and 16 KiB goes at 20 events, when the page is hidden, on `pagehide`, or 10 seconds after the
+  first queued event, by `navigator.sendBeacon` (a string body: `text/plain`), or a `keepalive` `fetch` with no credentials where there is
+  none or it refuses the data. It never retries, logs, shows or throws anything, and a failure loses only that batch. **Never:** a cookie,
+  `localStorage`, `sessionStorage` or an identifier; nothing runs while a page is prerendered; nothing is sent when the browser sends
+  Global Privacy Control (`navigator.globalPrivacyControl`) or Do Not Track (`doNotTrack` of `"1"`); the page's look and the offline banner
+  never depend on it (invariants 6 and 7). A spec that counts a page's API calls leaves the beacon out (`isBeacon` in `e2e/sites.ts`),
+  and `e2e/lan-beacon.spec.ts` checks it: its `@up` test sends 2 of the 60 a minute that every `@up` test shares.
 - `scripts/web-e2e.sh` (after a build) publishes the edge and the API, stages `build/e2e/sites`, and starts in containers, with a
   random key: an edge whose API is down, a real API on a fresh database of the throwaway Postgres (`scripts/test-db.sh`; the throwaway Garage, `scripts/test-s3.sh`,
   gives it its `S3__*` values, read from its `env` and handed over by name, never printed; CI's `web` job does the same with the
   container's address; the script waits for `/healthz` to say `"db":"ok"`, the database is dropped on exit, and the deployed stack is never
   touched) and a second edge in front of it. It runs Playwright (Chromium, image `playwright:v<version>-noble`) by Host
   name, with axe `wcag2aaa`, and removes its containers and network on exit. `EDGE_ORIGIN` is the API-down edge, which every
-  spec uses; `EDGE_API_ORIGIN` is the edge with the API, used by `e2e/lan-forms.spec.ts`, `lan-quote.spec.ts` and
-  `lan-book.spec.ts` (Playwright projects `forms-api-down` and `forms-api-up`, chosen by the `@down` and `@up` tags in the test
+  spec uses; `EDGE_API_ORIGIN` is the edge with the API, used by `e2e/lan-forms.spec.ts`, `lan-quote.spec.ts`,
+  `lan-book.spec.ts` and `lan-beacon.spec.ts` (Playwright projects `forms-api-down` and `forms-api-up`, chosen by the `@down` and `@up` tags in the test
   titles). The API rate-limits per client IP and all e2e traffic shares one, so each `@up` block is one serial block with a
   budget written in a comment: consultations 3 of 3 (`lan-forms.spec.ts`), quote creates 2 of 3 and booking POSTs 3 of 5
   (`lan-quote.spec.ts`, which also holds the booking steps, because they need its quote), calculate and availability calls a
-  handful of 30 a minute. A new `@up` test that posts must be added to that budget. CI's `web` job runs the same specs against plain `dotnet` processes: the API on a Postgres
+  handful of 30 a minute, beacons 2 of 60 a minute (`lan-beacon.spec.ts`; every page left sends one more, which the others' budgets leave room for). A new `@up` test that posts must be added to that budget. CI's `web` job runs the same specs against plain `dotnet` processes: the API on a Postgres
   service container, and both edges.
 - The admin app (`projects/admin`, client-rendered, noindex) has these routes behind the edge's SPA fallback: `/login` (public),
   `/` (the home page), `/consultations` and `/consultations/:site/:requestNumber`, `/quotes` and `/quotes/:site/:quoteNumber`,
