@@ -11,7 +11,7 @@ namespace ActionJackson.Data;
 public static class ReadSnapshot
 {
     public static async Task<T> ExecuteAsync<T>(
-        BusinessDbContext db,
+        DbContext db,
         Func<CancellationToken, Task<T>> read,
         CancellationToken cancellationToken = default)
     {

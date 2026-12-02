@@ -1,3 +1,5 @@
+using ActionJackson.Core;
+using ActionJackson.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace ActionJackson.Data.Tests;
@@ -86,5 +88,32 @@ public class ReadSnapshotTests(TestDatabase database) : IClassFixture<TestDataba
             ReadSnapshot.ExecuteAsync<int>(lan, _ => throw new InvalidOperationException("boom")));
 
         Assert.Null(lan.Database.CurrentTransaction);
+    }
+
+    [DbFact]
+    public async Task The_core_context_reads_in_a_snapshot_too_though_another_connection_commits_between()
+    {
+        // The admin's telemetry pages are built from several queries of core tables.
+        var mark = $"/snapshot-{Guid.NewGuid():N}";
+        var at = new DateTimeOffset(2090, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+        await using var reader = database.Core();
+        var (before, after) = await ReadSnapshot.ExecuteAsync(reader, async ct =>
+        {
+            var before = await reader.PageViews.AsNoTracking().CountAsync(v => v.Path == mark, ct);
+            await using (var other = database.Core())
+            {
+                other.PageViews.Add(new PageView { Site = Site.Main, Path = mark, DeviceClass = "other", At = at });
+                await other.SaveChangesAsync(ct);
+            }
+
+            var after = await reader.PageViews.AsNoTracking().CountAsync(v => v.Path == mark, ct);
+            return (before, after);
+        });
+
+        Assert.Equal(0, before);
+        Assert.Equal(0, after);
+        Assert.Null(reader.Database.CurrentTransaction);
+        Assert.Equal(1, await reader.PageViews.AsNoTracking().CountAsync(v => v.Path == mark));
     }
 }
