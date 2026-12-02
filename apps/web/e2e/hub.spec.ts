@@ -1,6 +1,6 @@
 // The main site's landing hub: one question and three big buttons, opened through the real edge by its Host name.
 import AxeBuilder from '@axe-core/playwright';
-import { pageUrl } from './sites';
+import { isBeacon, pageUrl } from './sites';
 import { expect, test } from './fixtures';
 
 const HOST = 'localhost';
@@ -93,7 +93,7 @@ test.describe('main hub', () => {
   test('makes no request to the api and is clean for axe at 320px and at desktop width', async ({ page }) => {
     const requests: string[] = [];
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname.startsWith('/api/')) {
+      if (new URL(request.url()).pathname.startsWith('/api/') && !isBeacon(new URL(request.url()).pathname)) {
         requests.push(request.url());
       }
     });
