@@ -272,6 +272,53 @@ describe('InvoiceDetailPage', () => {
       await settle();
     });
 
+    it('takes the notes the API stored (trimmed) when the box still holds what was sent, so the page is not left unsaved', async () => {
+      const { open, type, save, settle, $ } = await setup();
+      await open(detail({ notes: 'old' }));
+      await type('#detail-notes', 'Call first\n');
+
+      const request = await save();
+      expect(request.request.body).toEqual({ expectedStatus: 'Sent', expectedUpdatedAt: UPDATED, notes: 'Call first\n' });
+      request.flush(detail({ notes: 'Call first', updatedAt: NEXT }));
+      await settle();
+
+      expect($<HTMLTextAreaElement>('#detail-notes').value).toBe('Call first');
+      expect($<HTMLButtonElement>('.manage button[type="submit"]').disabled).toBe(true);
+    });
+
+    it('shows no notes after whitespace-only notes replaced the old ones (the API stores none)', async () => {
+      const { open, type, save, settle, $ } = await setup();
+      await open(detail({ notes: 'old' }));
+      await type('#detail-notes', '   ');
+
+      (await save()).flush(detail({ notes: null, updatedAt: NEXT }));
+      await settle();
+
+      expect($<HTMLTextAreaElement>('#detail-notes').value).toBe('');
+      expect($<HTMLButtonElement>('.manage button[type="submit"]').disabled).toBe(true);
+    });
+
+    it('keeps notes typed while the save was out', async () => {
+      const { open, type, save, settle, $ } = await setup();
+      await open(detail({ notes: 'old' }));
+      await type('#detail-notes', 'sent text\n');
+
+      const request = await save();
+      await type('#detail-notes', 'typed after sending');
+      request.flush(detail({ notes: 'sent text', updatedAt: NEXT }));
+      await settle();
+
+      expect($<HTMLTextAreaElement>('#detail-notes').value).toBe('typed after sending');
+    });
+
+    it('is not unsaved after only trailing whitespace was typed: the API would store the same text', async () => {
+      const { open, type, $ } = await setup();
+      await open(detail({ notes: 'Net 14.' }));
+      await type('#detail-notes', 'Net 14.  \n');
+
+      expect($<HTMLButtonElement>('.manage button[type="submit"]').disabled).toBe(true);
+    });
+
     it('does not send a cleared due date: a due date is changed, not removed', async () => {
       const { open, type, $ } = await setup();
       await open(detail({ dueOn: '2026-12-04' }));

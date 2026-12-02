@@ -671,9 +671,16 @@ public sealed partial class QuoteAdmin(
         ];
     }
 
+    // The detail is several queries (the quote, its lines, its appointments, its live invoice): one snapshot, so a change
+    // meanwhile cannot show a quote that never was (an invoice that is not there for a status that says it is).
     private async Task<QuoteDetail?> FindAsync(Site site, string quoteNumber, CancellationToken cancellationToken)
     {
         var db = SiteDbContexts.For(services, site);
+        return await ReadSnapshot.ExecuteAsync(db, ct => ReadDetailAsync(db, site, quoteNumber, ct), cancellationToken);
+    }
+
+    private static async Task<QuoteDetail?> ReadDetailAsync(BusinessDbContext db, Site site, string quoteNumber, CancellationToken cancellationToken)
+    {
         var row = await db.Quotes.AsNoTracking().Where(quote => quote.QuoteNumber == quoteNumber).SingleOrDefaultAsync(cancellationToken);
         if (row is null)
         {

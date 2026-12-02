@@ -124,7 +124,10 @@ public sealed class InvoiceAdmin(
         foreach (var site in BusinessSites.All.Where(site => parsed!.Site is null || parsed.Site == site))
         {
             var db = SiteDbContexts.For(services, site);
-            foreach (var item in await ReadSiteAsync(db, parsed!, today, cancellationToken))
+            // The page's rows and their paid sums come from one snapshot, so a payment meanwhile cannot make a row's balance and
+            // status disagree.
+            var siteItems = await ReadSnapshot.ExecuteAsync(db, ct => ReadSiteAsync(db, parsed!, today, ct), cancellationToken);
+            foreach (var item in siteItems)
             {
                 rows.Add((site, item));
             }
@@ -828,9 +831,16 @@ public sealed class InvoiceAdmin(
         ];
     }
 
+    // The detail is several queries (the invoice, its lines, its payments, their sum): one snapshot, so a payment recorded or
+    // removed meanwhile cannot give a Paid invoice with a balance, or a ledger that is not what the paid amount adds up.
     private async Task<InvoiceDetail?> FindAsync(Site site, string invoiceNumber, CancellationToken cancellationToken)
     {
         var db = SiteDbContexts.For(services, site);
+        return await ReadSnapshot.ExecuteAsync(db, ct => ReadDetailAsync(db, site, invoiceNumber, ct), cancellationToken);
+    }
+
+    private async Task<InvoiceDetail?> ReadDetailAsync(BusinessDbContext db, Site site, string invoiceNumber, CancellationToken cancellationToken)
+    {
         var row = await db.Invoices.AsNoTracking().Where(invoice => invoice.InvoiceNumber == invoiceNumber).SingleOrDefaultAsync(cancellationToken);
         if (row is null)
         {

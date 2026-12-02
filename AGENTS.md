@@ -279,7 +279,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   amounts (`discountPercent` is the quote's), `paid` and `balance` (**summed by one query, `InvoiceData.PaidAsync`, which the detail,
   the list and a payment under the lock all use; the balance is `InvoiceRules.Balance`**), the dates, the notes, the payments oldest
   first, `allowedStatuses`, `canRecordPayment`, `canEditDueDate` and `pastDue` (Sent or Overdue, a balance, the due date before Chicago's
-  today), and the version `updatedAt`. **The workflow is `InvoiceWorkflow` (Core), the only copy**: Draft goes to Sent (which needs a due
+  today), and the version `updatedAt`; **the detail and each site's page of the list are read in one repeatable-read snapshot
+  (`ReadSnapshot` in Data), so a payment committed meanwhile never gives a page that never existed**. **The workflow is `InvoiceWorkflow` (Core), the only copy**: Draft goes to Sent (which needs a due
   date: the request's or the stored one; the invoice is issued on Chicago's today) or Cancelled; Sent goes to Overdue only once its due
   date has passed, and Overdue back to Sent only once it is today or later; Sent and Overdue may be Cancelled only with no payments
   ("This invoice has payments. Remove them first."); **Paid is never chosen by hand** (a payment that settles the balance sets it, and

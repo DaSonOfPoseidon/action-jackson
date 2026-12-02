@@ -291,7 +291,7 @@ export class InvoiceDetailPage {
     return {
       status: status !== d.status ? status : null,
       dueOn: d.canEditDueDate && due !== '' && due !== (d.dueOn ?? '') ? due : null,
-      notes: notes !== (d.notes ?? '') ? notes : null,
+      notes: notes.trim() !== (d.notes ?? '') ? notes : null,
     };
   });
 
@@ -416,6 +416,7 @@ export class InvoiceDetailPage {
       ...(change.dueOn ? { dueOn: change.dueOn } : {}),
       ...(change.notes !== null ? { notes: change.notes } : {}),
     };
+    const sentNotes = change.notes;
     this.saving.set(true);
     this.errors.set({});
     this.saveStatus.set({ kind: 'working', text: 'Saving…' });
@@ -428,6 +429,11 @@ export class InvoiceDetailPage {
       case 'ok': {
         this.detail.set(result.value);
         this.rebase(d, result.value);
+        // The API trims the notes it stores: a box that still holds what was sent takes the stored text, so the page is not
+        // left unsaved. Text typed while the save was out stays.
+        if (sentNotes !== null && this.notesDraft() === sentNotes) {
+          this.notesDraft.set(result.value.notes ?? '');
+        }
         this.saveStatus.set({ kind: 'done', text: this.savedText(d, result.value) });
         return;
       }
