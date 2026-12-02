@@ -8,6 +8,7 @@ import { adminUnauthorizedInterceptor } from '../session/unauthorized.intercepto
 import { ID, UPDATED, detail, problem } from './appointment-fixtures';
 import { AppointmentDetailPage } from './appointment-detail';
 import { AppointmentMemory } from './appointment-filters';
+import { answerFiles } from '../attachments/attachment-fixtures';
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 const URL = (site: string, id: string) => `/api/admin/${site}/appointments/${id}`;
@@ -74,7 +75,11 @@ async function setup(site = 'lan', id = ID) {
 }
 
 describe('AppointmentDetailPage', () => {
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    answerFiles(http);
+    http.verify();
+  });
 
   describe('the appointment', () => {
     it('loads the appointment named by the address and says who, what and when, in Central Time', async () => {

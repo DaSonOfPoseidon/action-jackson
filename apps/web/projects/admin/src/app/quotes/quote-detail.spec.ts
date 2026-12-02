@@ -9,6 +9,7 @@ import { CALCULATE_DELAY } from './quote-builder';
 import { QuoteListMemory } from './quote-filters';
 import { UPDATED, builder, detail, line, problem, unpriced } from './quote-fixtures';
 import { QuoteDetailPage } from './quote-detail';
+import { answerFiles } from '../attachments/attachment-fixtures';
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 const URL = (site: string, number: string) => `/api/admin/${site}/quotes/${number}`;
@@ -63,7 +64,11 @@ async function setup(site = 'lan', number = '12345678') {
 }
 
 describe('QuoteDetailPage', () => {
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    answerFiles(http);
+    http.verify();
+  });
 
   describe('the quote', () => {
     it('loads the quote named by the address and says who, which number, which site and which status', async () => {
@@ -244,6 +249,7 @@ describe('QuoteDetailPage', () => {
 
       expect(root.querySelector<HTMLInputElement>('input[id$="-quantity"]')!.value).toBe('5');
       expect(root.textContent).toContain('Total$250.00');
+      answerFiles(http);
       http.expectNone(() => true);
     });
 
@@ -311,6 +317,7 @@ describe('QuoteDetailPage', () => {
 
       expect(root.querySelector('aj-quote-builder')).toBeNull();
       expect(root.querySelector('.fixed-note')!.textContent).toContain('This quote is approved');
+      answerFiles(http);
       http.expectNone(() => true);
     });
 
