@@ -163,6 +163,40 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   The edge also sends `X-Client-Proto` (`https` on the tunnel listener, `http` on the LAN one, never copied from the client),
   because the hop to the API is plain http and the framework refuses to issue a Secure antiforgery cookie on an http request.
   The API sets the request's scheme to https only on a request with a valid key and exactly the value `https`.
+  The edge sends `X-Client-Country` too, from Cloudflare's `CF-IPCountry`, and only on the tunnel listener (the LAN one never has a
+  country): exactly one value of two ASCII letters, upper-cased, and not `XX` (unknown) or `T1` (Tor). A client's own `CF-IPCountry` and
+  `X-Client-Country` are dropped. The API reads it (`context.GetClientCountry()`) only on a request with a valid key, and only two
+  letters `A-Z` that are not `XX`; the header is removed from every request afterwards.
+- The telemetry beacon (`Telemetry/BeaconEndpoint.cs`; the rules are Core's `Telemetry/`): `POST /api/{site}/beacon` for the sites `main`,
+  `lan`, `car` and `dev`, exactly and in lower case (anything else is a 404), mapped for all four whatever `MapPublicForms` maps. It is public
+  and only writes: a valid request is a **204 with no body, no `Set-Cookie` and `Cache-Control: no-store`**, and no answer carries a cookie.
+  The rate limit is `beacon`, 60 a minute per client IP. The body is at most 16 KiB (a 413), `application/json` or `text/plain` (what
+  `navigator.sendBeacon` sends with a string; anything else is a 415) and is `{ "events": [ ... ] }` of 1 to 20 events, each one of
+  `{ "type": "view", "path", "referrer"? }`, `{ "type": "vital", "path", "metric", "value" }` or `{ "type": "error", "path", "name",
+  "message", "stack"? }`. A `path` starts with exactly one `/`, has no `?` or `#`, no control character, and is at most 512 characters.
+  `metric` is exactly `LCP`, `INP`, `CLS`, `FCP` or `TTFB`; `value` is 0 or more and at most 600000 (100 for `CLS`), stored rounded once to
+  3 decimals, away from zero. An error's `name` (100), `message` (500) and `stack` (4000) are **cut, not refused**, with control characters
+  other than newline and tab removed. A bad event makes the whole request a 400 `ValidationProblem` keyed by JSON path (`events[3].metric`).
+  **What is stored:** a view keeps the site, the path, the referrer's **host only** (lower case, http or https, and nothing for one that
+  does not parse, is another scheme or is one of the site's own hosts from `contracts/sites.json`), the country (the edge's, or null), a
+  **device class** (`bot`, `mobile`, `tablet`, `desktop` or `other`, from the `User-Agent` on the server; `DeviceClass`) and the time; a
+  vital keeps the site, path, metric and value. **Never stored or set:** an IP address, a cookie, a client id, the raw `User-Agent` of a view
+  or vital, a query string. A `bot` gets the 204 and nothing is written for any event. Views and vitals go through a bounded channel and a
+  background writer (`TelemetryQueue`, `TelemetryWriter`, on the same `BatchQueue`/`BatchWriter` as the request metrics): a full queue
+  drops rows and never slows a request. A browser error is an upsert into `core.client_errors` (source `Browser`, `url` the path, the
+  `User-Agent` cut to 512) written at once under the server error recorder's 2 second limit, grouped by `BrowserErrorFingerprint` (the
+  site, the name, the message with digits, hex runs of 8 or more and UUIDs masked, and the first stack frame's function and file without
+  line, column or query); a failure is logged and the answer is still 204. No page depends on the beacon (invariant 6). A server error's
+  `site` is now set from the route value `site`, or from the route's own `/api/{site}/` text, when it is one of the four keys.
+- Retention (`Telemetry/RetentionService.cs`, a hosted service): 30 seconds after the API starts (`Telemetry:RetentionStartDelay`, after the
+  migrations) and then every 24 hours it deletes, in batches of 5000 rows (`Telemetry:DeleteBatchSize`) per statement, rows **older than**
+  (a boundary row is kept): `page_views`, `web_vitals` and `request_metrics` with `at` before now less `Telemetry:RetentionDays` (default
+  **183**, six months; 7 to 3650, else startup fails); `client_errors` and `server_errors` whose `last_seen` is that old; `email_outbox`
+  rows that are `Sent` with `sent_at` older than `Telemetry:SentEmailDays` (30); and `edge_receipts` older than `Telemetry:ReceiptDays`
+  (30; a client retries within minutes). **Never** `audit_log`, and never a `Pending` or `Failed` email. Each table is its own step, so a
+  failure in one is logged and the rest still run, and it is tried again at the next run; it never stops the API. The time is the app's
+  `TimeProvider`. The indexes it uses are `ix_page_views_site_at`, `ix_web_vitals_site_at`, `ix_request_metrics_at`,
+  `ix_client_errors_last_seen`, `ix_server_errors_last_seen`, `ix_email_outbox_status_sent_at` and `ix_edge_receipts_created_at`.
 - Admin auth (`/api/admin/*`): ASP.NET Core Identity on the `core` tables, roles `admin` and `superadmin` (`AdminRoles`). The
   session is the cookie `__Host-aj-admin` (HttpOnly, Secure, SameSite=Strict, no Expires, 8 hours sliding). It is Secure only,
   so the admin works only over https, i.e. through the tunnel; the LAN edge on plain http cannot sign in, by design. Every
@@ -641,7 +675,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
 ### Deploy (edge, Pi)
 - The edge (`server/src/ActionJackson.Edge`) is the web tier: it picks the site from the `Host` header (`contracts/sites.json`),
   serves that site's prerendered files from `Edge:WebRoot`, answers the `www` and legacy-path redirects with a 301 that keeps
-  the path and query, and proxies `/api/*` to the API with its own `X-Edge-Key`, `X-Client-IP` and `X-Client-Proto`. `/healthz` is the edge's own
+  the path and query, and proxies `/api/*` to the API with its own `X-Edge-Key`, `X-Client-IP`, `X-Client-Proto` and, on the tunnel listener, `X-Client-Country`. `/healthz` is the edge's own
   answer and never calls the API. With the API unreachable `/api/*` answers `503` (problem+json, `Retry-After: 30`).
   It needs `Edge__Key` (at least 32 characters, no default) and `Edge__ApiUrl` (no default); either missing stops startup.
 - `scripts/deploy.sh pi` runs on the PC (.195) and is idempotent. It reads `EDGE_KEY` from `deploy/pc/.env`, so the Pi and
