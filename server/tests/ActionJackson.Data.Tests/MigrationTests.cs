@@ -33,8 +33,23 @@ public class MigrationTests(EmptyTestDatabase database) : IClassFixture<EmptyTes
         foreach (var schema in Schemas)
         {
             var rows = await Rows.ScalarAsync<long>(database, $"SELECT count(*) FROM {schema}.__ef_migrations");
-            // core has had a second migration, and the two business schemas a second and a third, since the schemas were first made.
-            Assert.Equal(schema is "lan" or "car" ? 3 : schema is "core" ? 2 : 1, rows);
+            // core has had a second and a third migration, and the two business schemas a second and a third, since the schemas were first made.
+            Assert.Equal(schema is "lan" or "car" or "core" ? 3 : 1, rows);
+        }
+    }
+
+    [DbFact]
+    public async Task The_retention_indexes_exist()
+    {
+        await database.MigrateAndSeedAsync();
+
+        foreach (var index in new[]
+        {
+            "ix_page_views_site_at", "ix_web_vitals_site_at", "ix_request_metrics_at", "ix_client_errors_last_seen",
+            "ix_server_errors_last_seen", "ix_email_outbox_status_sent_at", "ix_edge_receipts_created_at",
+        })
+        {
+            Assert.Equal(1, await Rows.ScalarAsync<long>(database, $"SELECT count(*) FROM pg_indexes WHERE schemaname = 'core' AND indexname = '{index}'"));
         }
     }
 

@@ -19,7 +19,7 @@ namespace ActionJackson.Api.Telemetry;
 // User-Agent cut to 512 characters, as a server error does. The page never depends on this endpoint (invariant 6).
 public static class BeaconEndpoint
 {
-    public static IServiceCollection AddBeacon(this IServiceCollection services)
+    public static IServiceCollection AddTelemetry(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddOptions<TelemetryOptions>()
@@ -29,6 +29,8 @@ public static class BeaconEndpoint
         services.AddSingleton<TelemetryQueue>();
         services.AddSingleton<TelemetryWriter>();
         services.AddHostedService(provider => provider.GetRequiredService<TelemetryWriter>());
+        services.AddSingleton<RetentionService>();
+        services.AddHostedService(provider => provider.GetRequiredService<RetentionService>());
         return services;
     }
 

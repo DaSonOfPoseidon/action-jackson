@@ -18,13 +18,21 @@ public sealed class TelemetryOptions
 
     // Page views, web vitals and request metrics older than this are deleted, and so are the browser and server errors
     // not seen for this long.
-    public int RetentionDays { get; set; } = 90;
+    public int RetentionDays { get; set; } = 183;
 
     // Sent emails older than this are deleted. A Pending or Failed email is never deleted.
     public int SentEmailDays { get; set; } = 30;
 
     // Idempotency receipts older than this are deleted. A client retries within minutes, never after weeks.
     public int ReceiptDays { get; set; } = 30;
+
+    // How long after the API starts the first retention run waits, so it never competes with the start-up burst
+    // (the first requests, the sender, the writers). Then it runs every 24 hours.
+    public TimeSpan RetentionStartDelay { get; set; } = TimeSpan.FromSeconds(30);
+
+    // Rows one DELETE statement of the retention run may remove. A big delete holds locks and writes a lot of log at
+    // once; a loop of small ones does not.
+    public int DeleteBatchSize { get; set; } = 5000;
 
     // The first problem with these settings, or null. Shown at startup, so it names the setting.
     public string? Problem()
@@ -44,9 +52,14 @@ public sealed class TelemetryOptions
             return $"Telemetry:ReceiptDays must be 1 to {MaxDays}.";
         }
 
-        if (ChannelCapacity < 1 || BatchSize < 1)
+        if (ChannelCapacity < 1 || BatchSize < 1 || DeleteBatchSize < 1)
         {
-            return "Telemetry:ChannelCapacity and Telemetry:BatchSize must be at least 1.";
+            return "Telemetry:ChannelCapacity, Telemetry:BatchSize and Telemetry:DeleteBatchSize must be at least 1.";
+        }
+
+        if (RetentionStartDelay < TimeSpan.Zero)
+        {
+            return "Telemetry:RetentionStartDelay must not be negative.";
         }
 
         return FlushInterval <= TimeSpan.Zero ? "Telemetry:FlushInterval must be more than zero." : null;

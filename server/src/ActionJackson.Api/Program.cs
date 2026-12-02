@@ -31,7 +31,7 @@ builder.Services.AddActionJacksonData(services =>
 
 builder.AddApiPlatform();
 builder.Services.AddPublicForms();
-builder.Services.AddBeacon();
+builder.Services.AddTelemetry();
 builder.Services.AddAdminAuth();
 
 var app = builder.Build();

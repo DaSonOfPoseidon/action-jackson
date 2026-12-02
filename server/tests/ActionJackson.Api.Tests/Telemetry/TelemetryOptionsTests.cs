@@ -13,7 +13,7 @@ public class TelemetryOptionsTests(TestDatabase database) : IClassFixture<TestDa
         var options = new TelemetryOptions();
 
         Assert.Null(options.Problem());
-        Assert.Equal(90, options.RetentionDays);
+        Assert.Equal(183, options.RetentionDays);
         Assert.Equal(30, options.SentEmailDays);
         Assert.Equal(30, options.ReceiptDays);
     }
@@ -46,6 +46,13 @@ public class TelemetryOptionsTests(TestDatabase database) : IClassFixture<TestDa
     {
         Assert.NotNull(new TelemetryOptions { ChannelCapacity = size }.Problem());
         Assert.NotNull(new TelemetryOptions { BatchSize = size }.Problem());
+    }
+
+    [Fact]
+    public void A_negative_start_delay_is_a_problem()
+    {
+        Assert.Null(new TelemetryOptions { RetentionStartDelay = TimeSpan.Zero }.Problem());
+        Assert.NotNull(new TelemetryOptions { RetentionStartDelay = TimeSpan.FromSeconds(-1) }.Problem());
     }
 
     [DbFact]
