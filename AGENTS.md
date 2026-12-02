@@ -423,6 +423,30 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   each pass against the other's old list. The table keeps no order, so parts are listed by code. **Effects:** a price change applies
   at once to the public calculator and to new quotes; a quote already saved keeps its prices until an admin saves it again in the
   builder, and an invoice never changes; **no email** is queued for any of it.
+- Admin telemetry (`Admin/TelemetryAdmin.cs`; read-only, on `MapAdmin()`, no audit row: nothing is written). `GET
+  /api/admin/telemetry/visits?from=&to=&site=` takes Chicago dates `YYYY-MM-DD`, both required, from 2000 to 2099 (`AdminDates`, the
+  appointments' check), `to` not before `from` and **at most 183 days after it** (`VisitsQueryValidator.MaxRangeDays`, the retention: a longer
+  window could only ask for rows that are deleted) and an optional `site`, exactly `main`, `lan`, `car` or `dev`; a bad one is a 400
+  `ValidationProblem` keyed by its name (`from`, `to`, `site`), **checked before the window is built** (the window is Chicago midnight of
+  `from` up to Chicago midnight after `to`, so a day with a change of clocks is 23 or 25 hours long and `0001-01-01` never reaches
+  the arithmetic). The answer is `{ total, direct, days, pages, referrers, countries, devices }`: `days` is **every day of the range**,
+  zeros included, bucketed by the Chicago day the database computes (`at AT TIME ZONE 'America/Chicago'`); `pages` (`site`, `path`,
+  `views`) and `referrers` (`host`, `views`) are the **top 20** by views, ties by site and name bytewise (`COLLATE "C"`), so the cut never
+  depends on the database's collation; `direct` is the number of views with no referrer (kept out of `referrers`); `countries` and
+  `devices` are all of them, most first, with a view with no country as `"unknown"`; `total` counts every view of the window. **All of it
+  is read in one repeatable-read snapshot** (`ReadSnapshot`, which takes any `DbContext`), so the parts add up whatever is written
+  meanwhile. Bots are never stored, so they are never in it. `GET /api/admin/telemetry/errors?source=&site=&q=&limit=&before=` merges
+  `core.server_errors` (source `Api`) and `core.client_errors` (source `Browser`) newest first by **last seen, then the source's name,
+  then the id high to low**, as `{ items, next }`; `source` is exactly `Api` or `Browser` (any other, `Edge` included, is a 400),
+  `site` as above, `q` is the message or the type (case-insensitive, `%`, `_` and `\` escaped), `limit` 1 to 100 (default 50) and `before`
+  the opaque cursor (`ErrorCursor` in Core: last seen, source, id, read back strictly; it is not `ListCursor`, which is the business
+  lists' copy and holds a business site and a number); each table gives up to `limit + 1` rows from its own query, in one snapshot, and a
+  `next` exists only when more than `limit` rows remain, so equal last-seen times across the two tables miss and repeat nothing. An item
+  is `{ source, id, site, type, message, count, firstSeen, lastSeen, pathOrUrl }` with the message cut to 200 characters (never between a
+  surrogate pair); the stack and the user agent are only in the detail. `GET /api/admin/telemetry/errors/{source}/{id}` takes a source that is
+  exactly `api` or `browser` and an id of 1 to 18 digits with no sign and no leading zero, else a 404; it is the full record plus
+  `fingerprint`, `stack` and `userAgent`. Every answer is `Cache-Control: no-store`, and **every text is the stored text**: the API never
+  tries to make it safe to put in a page, so a page shows it as text.
 - The first admin, and any other, is made from the command line. It prompts twice for the password (12 to 128 characters, not
   echoed), and `--role admin` makes an admin where `superadmin` is the default:
   `! docker compose -f deploy/pc/compose.yml exec api dotnet /app/ActionJackson.Api.dll --create-admin --email <you>`.
@@ -507,7 +531,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   service container, and both edges.
 - The admin app (`projects/admin`, client-rendered, noindex) has these routes behind the edge's SPA fallback: `/login` (public),
   `/` (the home page), `/consultations` and `/consultations/:site/:requestNumber`, `/quotes` and `/quotes/:site/:quoteNumber`,
-  `/invoices` and `/invoices/:site/:invoiceNumber`, `/appointments`, `/appointments/:site/:id`, `/availability`, `/catalog`, `/catalog/:site/new`, `/catalog/:site/:id` and `/settings`, and a `**` wildcard that is the shared not-found page. All sit in `AdminFrame` (skip link, header with the site name, the sections nav (`ADMIN_NAV`) and, when signed in, the email
+  `/invoices` and `/invoices/:site/:invoiceNumber`, `/appointments`, `/appointments/:site/:id`, `/availability`, `/catalog`, `/catalog/:site/new`, `/catalog/:site/:id`, `/visits`, `/errors`, `/errors/:source/:id` and `/settings`, and a `**` wildcard that is the shared not-found page. All sit in `AdminFrame` (skip link, header with the site name, the sections nav (`ADMIN_NAV`) and, when signed in, the email
   and a Sign out button, an offline notice in the admin's own words, `<main>`, footer). `signedInGuard` asks `GET auth/me` once, keeps `{ email, roles }` in `AdminSession` (a signal), and sends a 401 to
   `/login?next=<path+query+fragment>`; an answer it cannot get (the edge's 503, no connection, a 5xx) opens the page and says
   it cannot tell, never a redirect loop. `signedOutGuard` sends a signed-in admin from `/login` to `/`. An admin call that is
@@ -617,6 +641,22 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   each, in turn** (`ApiClient.upload`, `HttpClient` with `reportProgress`, the antiforgery header like every write), each with its progress
   and its result in words, the API's own sentence for a 400, 409, 413 or 503; the list is read again after each change. The route values are
   the detail page's own and are untrusted. The panel promises nothing the API does not do: no email, no preview.
+- Admin (web), the visits and the errors (`telemetry/`). The nav has **Visits** (`/visits`) and **Errors** (`/errors`). `/visits?site=&from=&to=` asks
+  `GET /api/admin/telemetry/visits` for the days in the address, and for the 30 Chicago days ending today when it has none (an address
+  with a window the API would refuse, a site that is not one of the four or a bad day shows that default, never a 400). The site select
+  applies when changed and the two day fields (`<input type="date">`) when Search is pressed; the page checks a window itself first
+  (`rangeProblem`: the first and last day, 2000 to 2099, not backwards, at most 183 days after the first) and says why in words. It shows
+  the totals (views, and the views with no referrer), then **tables first**: views per Chicago day, the top pages, the referrers, the
+  countries (by name from `Intl.DisplayNames`, "Unknown" for the API's `unknown`) and the device classes. **Every number is the API's, only
+  formatted** (`Intl.NumberFormat`). A bar beside a number is decoration (a CSS width as a share of the table's largest number, `aria-hidden`,
+  no text on it, hidden on a phone) and never the only sign, and an answer with a total of 0 is "No visits in these days.", never a
+  blank chart. `/errors?source=&site=&q=` is the consultations' list again for the error groups (the filters in the address, "Load more"
+  through the cursor, an answer for filters the admin has since changed dropped): the type, the message (as text), the source in words
+  (API or Browser), the site, how many times, and the first and last seen in Chicago time. `/errors/:source/:id` has what the last report of the
+  group said (message, page or request path, browser, the group's fingerprint) and its stack in a `<pre>` that wraps. Every value is text:
+  an error message with HTML in it is shown as typed. The source and the id in the address are untrusted: a source that is not exactly
+  `api` or `browser`, or an id that is not a positive whole number of at most 18 digits, is "not found" without a call. The pages
+  promise nothing the API does not do: no export, no alert, and nothing about visitors beyond what the beacon stores.
 - `e2e/admin.spec.ts` signs in for real: its `@up` tests run in the Playwright project `admin-api-up`, whose browser maps
   `*.localhost` to `EDGE_API_TUNNEL_ORIGIN`, the tunnel listener (8081 in `scripts/web-e2e.sh`, 8091 in CI) of the edge with the
   API, because only that listener tells the API the request is https (Chromium treats `http://*.localhost` as a secure context and
