@@ -665,8 +665,8 @@ h2 {
   }
 
   html {
-    font-size: 10pt;
-    line-height: 1.35;
+    font-size: 9.5pt;
+    line-height: 1.3;
   }
 
   body {
@@ -710,7 +710,7 @@ h2 {
   }
 
   .resume h2 {
-    margin: 1.1rem 0 0.35rem;
+    margin: 0.8rem 0 0.3rem;
     padding-bottom: 0.15rem;
     border-bottom: 1px solid var(--aj-text);
     font-size: 1.1rem;
@@ -719,7 +719,6 @@ h2 {
   .resume .job {
     padding-block: 0.4rem;
     border-top: 0;
-    break-inside: avoid;
   }
 
   .resume .job h3 {
@@ -745,8 +744,15 @@ h2 {
     break-after: avoid;
   }
 
-  .resume .job .plain li {
+  /* The lists (a role's highlights, the certifications) are plain lines on paper, with no rules between them. */
+  .resume .plain {
+    border-top: 0;
+  }
+
+  .resume .plain li {
     padding: 0.05rem 0;
+    border-bottom: 0;
+    break-inside: avoid;
   }
 
   a {

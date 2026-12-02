@@ -215,7 +215,13 @@
               "autoCsp": false
             },
             "server": "projects/dev/src/main.server.ts",
-            "outputMode": "static"
+            "outputMode": "static",
+            "assets": [
+              {
+                "glob": "resume.pdf",
+                "input": "projects/dev/public"
+              }
+            ]
           },
           "configurations": {
             "production": {
