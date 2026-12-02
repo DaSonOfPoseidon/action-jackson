@@ -1,6 +1,7 @@
 using ActionJackson.Api.Admin;
 using ActionJackson.Api.Business;
 using ActionJackson.Api.Platform;
+using ActionJackson.Api.Telemetry;
 using ActionJackson.Core;
 using ActionJackson.Data;
 using Microsoft.EntityFrameworkCore;
@@ -30,6 +31,7 @@ builder.Services.AddActionJacksonData(services =>
 
 builder.AddApiPlatform();
 builder.Services.AddPublicForms();
+builder.Services.AddTelemetry();
 builder.Services.AddAdminAuth();
 
 var app = builder.Build();
@@ -82,6 +84,9 @@ app.MapGet("/healthz", async (IConfiguration configuration, ILoggerFactory logge
 // The public forms of the lan site: /api/lan/consultations and /api/lan/quotes/*. /api/car/* stays a 404
 // until the car site arrives.
 app.MapPublicForms(Site.Lan);
+
+// The telemetry beacon of every public site, /api/{site}/beacon: page views, web vitals and browser errors.
+app.MapBeacon();
 
 // The admin API, /api/admin: sign-in, sign-out and the guard every later admin endpoint is mapped under.
 app.MapAdmin();

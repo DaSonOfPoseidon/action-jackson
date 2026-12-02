@@ -62,19 +62,35 @@ public sealed class CoreDbContext(DbContextOptions<CoreDbContext> options)
             e.ToTable(t => t.HasCheckConstraint("ck_settings_data", ModelRules.JsonObjectCheck("data")));
         });
 
-        modelBuilder.Entity<PageView>(e => e.Property(x => x.Country).HasColumnType("char(2)"));
+        // The indexes below on a time column serve the retention deletes (Api/Telemetry/RetentionService.cs) and the
+        // reports that read a window of time.
+        modelBuilder.Entity<PageView>(e =>
+        {
+            e.Property(x => x.Country).HasColumnType("char(2)");
+            e.HasIndex(x => new { x.Site, x.At });
+        });
 
-        modelBuilder.Entity<ClientError>(e => e.HasIndex(x => new { x.Source, x.Fingerprint }).IsUnique());
-        modelBuilder.Entity<ServerError>(e => e.HasIndex(x => new { x.Source, x.Fingerprint }).IsUnique());
+        modelBuilder.Entity<ClientError>(e =>
+        {
+            e.HasIndex(x => new { x.Source, x.Fingerprint }).IsUnique();
+            e.HasIndex(x => x.LastSeen);
+        });
+        modelBuilder.Entity<ServerError>(e =>
+        {
+            e.HasIndex(x => new { x.Source, x.Fingerprint }).IsUnique();
+            e.HasIndex(x => x.LastSeen);
+        });
 
         modelBuilder.Entity<WebVital>(e =>
         {
+            e.HasIndex(x => new { x.Site, x.At });
             e.Property(x => x.Value).HasPrecision(12, 3);
             e.ToTable(t => t.HasCheckConstraint("ck_web_vitals_metric", "metric IN ('LCP', 'INP', 'CLS', 'FCP', 'TTFB')"));
         });
 
         modelBuilder.Entity<RequestMetric>(e =>
         {
+            e.HasIndex(x => x.At);
             e.Property(x => x.DurationMs).HasPrecision(10, 2);
             e.ToTable(t => t.HasCheckConstraint("ck_request_metrics_status", "status BETWEEN 100 AND 599"));
         });
@@ -84,6 +100,7 @@ public sealed class CoreDbContext(DbContextOptions<CoreDbContext> options)
         modelBuilder.Entity<EmailOutboxMessage>(e =>
         {
             e.HasIndex(x => new { x.Status, x.NextAttemptAt });
+            e.HasIndex(x => new { x.Status, x.SentAt });
             e.ToTable(t => t.HasCheckConstraint("ck_email_outbox_attempts", "attempts >= 0"));
         });
 
@@ -91,6 +108,7 @@ public sealed class CoreDbContext(DbContextOptions<CoreDbContext> options)
         {
             e.HasKey(x => x.IdempotencyKey);
             e.Property(x => x.ResponseBody).HasColumnType("jsonb");
+            e.HasIndex(x => x.CreatedAt);
             e.ToTable(t => t.HasCheckConstraint("ck_edge_receipts_response_status", "response_status BETWEEN 100 AND 599"));
         });
 

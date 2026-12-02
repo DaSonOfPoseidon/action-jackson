@@ -102,6 +102,31 @@ public class ServerErrorRecorderTests(TestDatabase database) : IClassFixture<Tes
             Fail(message);
             return "unreachable";
         });
+        app.MapGet("/api/{site}/site-fail", (string site) =>
+        {
+            Fail("site " + site);
+            return "unreachable";
+        });
+        app.MapGet("/api/{site}/odd-fail", (string site) =>
+        {
+            Fail("odd " + site);
+            return "unreachable";
+        });
+        app.MapGet("/api/{site}/odder-fail", (string site) =>
+        {
+            Fail("odder " + site);
+            return "unreachable";
+        });
+        app.MapGet("/api/car/literal-fail", () =>
+        {
+            Fail("literal site");
+            return "unreachable";
+        });
+        app.MapGet("/api/admin/{site}/admin-fail", (string site) =>
+        {
+            Fail("admin " + site);
+            return "unreachable";
+        });
         app.MapGet("/long", () =>
         {
             Fail(new string('x', 20_000));
@@ -145,6 +170,34 @@ public class ServerErrorRecorderTests(TestDatabase database) : IClassFixture<Tes
         Assert.Null(group.Site);
         Assert.Matches("^[0-9a-f]{64}$", group.Fingerprint);
         Assert.Equal("same-b", group.Message);
+    }
+
+    [DbFact]
+    public async Task The_site_is_the_routes_site_when_it_is_one_of_the_four()
+    {
+        await using var host = await StartAsync();
+
+        using var one = await host.Client.GetAsync("/api/dev/site-fail");
+        using var two = await host.Client.GetAsync("/api/car/literal-fail");
+        using var three = await host.Client.GetAsync("/api/admin/lan/admin-fail");
+
+        Assert.Equal(Site.Dev, Assert.Single(await RowsAsync("/api/dev/site-fail")).Site);
+        Assert.Equal(Site.Car, Assert.Single(await RowsAsync("/api/car/literal-fail")).Site);
+        Assert.Equal(Site.Lan, Assert.Single(await RowsAsync("/api/admin/lan/admin-fail")).Site);
+    }
+
+    [DbFact]
+    public async Task A_site_that_is_not_one_of_the_four_is_no_site()
+    {
+        await using var host = await StartAsync();
+
+        // The value is client input: only exact keys count. (Each has a route of its own, since a group keeps the
+        // site of its first error.)
+        using var upper = await host.Client.GetAsync("/api/Lan/odd-fail");
+        using var other = await host.Client.GetAsync("/api/nonsense/odder-fail");
+
+        Assert.Null(Assert.Single(await RowsAsync("/api/Lan/odd-fail")).Site);
+        Assert.Null(Assert.Single(await RowsAsync("/api/nonsense/odder-fail")).Site);
     }
 
     [DbFact]

@@ -12,7 +12,7 @@ namespace ActionJackson.Api.Tests.Platform;
 
 public class RateLimitPolicyTests
 {
-    // The Express API's numbers, spelled out here so a change to either side is noticed.
+    // The Express API's numbers, spelled out here so a change to either side is noticed (the beacon is new: 60 a minute).
     public static TheoryData<string, int, int, string> Legacy => new()
     {
         { "consultation-create", 3, 15 * 60, "Too many consultation requests from this IP, please try again in 15 minutes." },
@@ -23,6 +23,7 @@ public class RateLimitPolicyTests
         { "upload", 20, 15 * 60, "Too many file uploads. Please try again later." },
         { "download", 100, 5 * 60, "Too many download requests. Please try again later." },
         { "admin", 100, 15 * 60, "Too many admin requests. Please try again later." },
+        { "beacon", 60, 60, "Too many requests, please slow down." },
     };
 
     [Theory]
@@ -37,10 +38,10 @@ public class RateLimitPolicyTests
     }
 
     [Fact]
-    public void There_are_exactly_the_eight_policies()
+    public void There_are_exactly_the_nine_policies()
     {
         Assert.Equal(
-            ["admin", "booking", "catalog-read", "consultation-create", "download", "quote-calculate", "quote-create", "upload"],
+            ["admin", "beacon", "booking", "catalog-read", "consultation-create", "download", "quote-calculate", "quote-create", "upload"],
             RateLimitPolicies.All.Select(p => p.Name).Order().ToArray());
     }
 

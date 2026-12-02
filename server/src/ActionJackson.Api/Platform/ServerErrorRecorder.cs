@@ -55,6 +55,23 @@ public sealed class ServerErrorRecorder(IServiceScopeFactory scopes, ILogger<Ser
         return false;
     }
 
+    // The public site the request was for, or null. Two places name it: the route value "site" (the beacon's
+    // /api/{site}/beacon and the admin's /api/admin/{site}/...), and a route whose own text has it as its second segment
+    // (the lan forms' /api/lan/...). The route value is client input, so only the exact keys main, lan, car and dev count.
+    private static Site? SiteOf(IExceptionHandlerPathFeature? handled, Endpoint? endpoint)
+    {
+        if (handled?.RouteValues is { } values
+            && values.TryGetValue("site", out var value)
+            && value is string text
+            && PublicSites.TryParse(text, out var named))
+        {
+            return named;
+        }
+
+        var segments = (endpoint as RouteEndpoint)?.RoutePattern.RawText?.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments is ["api", var second, ..] && PublicSites.TryParse(second, out var literal) ? literal : null;
+    }
+
     // A fresh scope and context: the request's own context may be broken by the very exception handled.
     private async Task WriteAsync(ServerError error)
     {
@@ -74,7 +91,7 @@ public sealed class ServerErrorRecorder(IServiceScopeFactory scopes, ILogger<Ser
         return new ServerError
         {
             Source = ErrorSource.Api,
-            Site = null,
+            Site = SiteOf(handled, endpoint),
             Fingerprint = ErrorFingerprint.Of(exception, ErrorFingerprint.RouteOf(endpoint)),
             Type = exception.GetType().FullName ?? exception.GetType().Name,
             Message = exception.Message,

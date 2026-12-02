@@ -10,9 +10,13 @@ public interface IClientIpFeature
 
     // True when the address came from X-Client-IP on a request that carried the valid edge key.
     bool FromEdge { get; }
+
+    // The visitor's country, two upper-case letters, only from X-Client-Country on a request with a valid edge key.
+    // Null when there is none, and always null for a request that did not come through the edge.
+    string? Country { get; }
 }
 
-internal sealed record ClientIpFeature(IPAddress Address, bool FromEdge) : IClientIpFeature;
+internal sealed record ClientIpFeature(IPAddress Address, bool FromEdge, string? Country) : IClientIpFeature;
 
 public static class ClientIp
 {
@@ -82,4 +86,9 @@ public static class ClientIp
         context.Features.Get<IClientIpFeature>()?.Address
         ?? context.Connection.RemoteIpAddress
         ?? IPAddress.None;
+
+    // The visitor's country, or null (a request with no valid edge key, no header, or one that is not a known
+    // two-letter code). It is an approximation from the CDN, never a stored address.
+    public static string? GetClientCountry(this HttpContext context) =>
+        context.Features.Get<IClientIpFeature>()?.Country;
 }

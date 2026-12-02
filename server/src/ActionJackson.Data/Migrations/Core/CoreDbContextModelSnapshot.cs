@@ -227,6 +227,9 @@ namespace ActionJackson.Data.Migrations.Core
                     b.HasKey("Id")
                         .HasName("pk_client_errors");
 
+                    b.HasIndex("LastSeen")
+                        .HasDatabaseName("ix_client_errors_last_seen");
+
                     b.HasIndex("Source", "Fingerprint")
                         .IsUnique()
                         .HasDatabaseName("ix_client_errors_source_fingerprint");
@@ -275,6 +278,9 @@ namespace ActionJackson.Data.Migrations.Core
 
                     b.HasKey("IdempotencyKey")
                         .HasName("pk_edge_receipts");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_edge_receipts_created_at");
 
                     b.ToTable("edge_receipts", "core", t =>
                         {
@@ -346,6 +352,9 @@ namespace ActionJackson.Data.Migrations.Core
 
                     b.HasIndex("Status", "NextAttemptAt")
                         .HasDatabaseName("ix_email_outbox_status_next_attempt_at");
+
+                    b.HasIndex("Status", "SentAt")
+                        .HasDatabaseName("ix_email_outbox_status_sent_at");
 
                     b.ToTable("email_outbox", "core", t =>
                         {
@@ -423,6 +432,9 @@ namespace ActionJackson.Data.Migrations.Core
                     b.HasKey("Id")
                         .HasName("pk_page_views");
 
+                    b.HasIndex("Site", "At")
+                        .HasDatabaseName("ix_page_views_site_at");
+
                     b.ToTable("page_views", "core", t =>
                         {
                             t.HasCheckConstraint("ck_page_views_site", "\"site\" IN ('main', 'lan', 'car', 'dev')");
@@ -463,6 +475,9 @@ namespace ActionJackson.Data.Migrations.Core
 
                     b.HasKey("Id")
                         .HasName("pk_request_metrics");
+
+                    b.HasIndex("At")
+                        .HasDatabaseName("ix_request_metrics_at");
 
                     b.ToTable("request_metrics", "core", t =>
                         {
@@ -531,6 +546,9 @@ namespace ActionJackson.Data.Migrations.Core
 
                     b.HasKey("Id")
                         .HasName("pk_server_errors");
+
+                    b.HasIndex("LastSeen")
+                        .HasDatabaseName("ix_server_errors_last_seen");
 
                     b.HasIndex("Source", "Fingerprint")
                         .IsUnique()
@@ -605,6 +623,9 @@ namespace ActionJackson.Data.Migrations.Core
 
                     b.HasKey("Id")
                         .HasName("pk_web_vitals");
+
+                    b.HasIndex("Site", "At")
+                        .HasDatabaseName("ix_web_vitals_site_at");
 
                     b.ToTable("web_vitals", "core", t =>
                         {

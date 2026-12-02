@@ -18,6 +18,7 @@ public static class RateLimitPolicies
     public const string Upload = "upload";
     public const string Download = "download";
     public const string Admin = "admin";
+    public const string Beacon = "beacon";
 
     public sealed record Policy(string Name, int PermitLimit, TimeSpan Window, string Detail);
 
@@ -31,6 +32,7 @@ public static class RateLimitPolicies
         new(Upload, 20, TimeSpan.FromMinutes(15), "Too many file uploads. Please try again later."),
         new(Download, 100, TimeSpan.FromMinutes(5), "Too many download requests. Please try again later."),
         new(Admin, 100, TimeSpan.FromMinutes(15), "Too many admin requests. Please try again later."),
+        new(Beacon, 60, TimeSpan.FromMinutes(1), "Too many requests, please slow down."),
     ];
 
     private const string UnknownPolicyDetail = "Too many requests. Please try again later.";
