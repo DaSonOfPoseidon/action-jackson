@@ -1,0 +1,66 @@
+:host {
+  display: block;
+}
+
+.back {
+  margin: 0 0 1rem;
+}
+
+.identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+/* A phone gets the form first (it is what the admin came to do), then the facts. From 64rem the form sits beside the facts and
+   stays in view while they are read. The lines, the amounts and the payments come under both. */
+.layout {
+  display: grid;
+  gap: 0;
+}
+
+.save-status {
+  display: block;
+  margin-top: 1rem;
+}
+
+.past-due {
+  font-weight: 700;
+}
+
+.notice-soft {
+  margin: 0.5rem 0 0;
+  padding: 0.625rem 1rem;
+  border-left: 4px solid var(--aj-accent);
+  background: var(--aj-surface-raised);
+  color: var(--aj-text);
+  font-weight: 600;
+}
+
+.amounts {
+  margin-top: 1rem;
+}
+
+.total {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 64rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    gap: 0 1.5rem;
+    align-items: start;
+  }
+
+  .manage {
+    position: sticky;
+    top: 1rem;
+  }
+}

@@ -122,11 +122,20 @@ public abstract class BusinessDbContext : DbContext
         modelBuilder.Entity<Invoice>(e =>
         {
             e.HasIndex(x => x.InvoiceNumber).IsUnique();
-            e.HasIndex(x => x.QuoteId).IsUnique();
+
+            // One live invoice per quote: a cancelled one frees the quote for a new invoice.
+            e.HasIndex(x => x.QuoteId).IsUnique().HasFilter(BusinessSchemaSql.LiveInvoiceCondition());
             e.HasOne<Quote>().WithMany().HasForeignKey(x => x.QuoteId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.InvoiceId).OnDelete(DeleteBehavior.Cascade);
-            e.ToTable(t => t.HasCheckConstraint("ck_invoices_amounts", "subtotal >= 0 AND discount >= 0 AND total >= 0"));
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_invoices_amounts", "subtotal >= 0 AND discount >= 0 AND total >= 0");
+
+                // The discount column holds the quote's discount percent, copied.
+                t.HasCheckConstraint("ck_invoices_discount", "discount <= 100");
+                t.HasCheckConstraint("ck_invoices_notes", "char_length(notes) <= 4000");
+            });
         });
 
         modelBuilder.Entity<InvoiceLine>(e =>

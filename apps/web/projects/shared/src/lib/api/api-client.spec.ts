@@ -68,6 +68,25 @@ describe('ApiClient', () => {
     expect(await result).toEqual({ status: 'Contacted' });
   });
 
+  it('sends a delete with no body as before, and a delete body as json', async () => {
+    const { api, http } = setup();
+    const bare = firstValueFrom(api.delete('lan/availability/blackouts/2026-12-25'));
+    const first = http.expectOne('/api/lan/lan/availability/blackouts/2026-12-25');
+    expect(first.request.method).toBe('DELETE');
+    expect(first.request.body).toBeNull();
+    expect(first.request.headers.has('Content-Type')).toBe(false);
+    first.flush({});
+    await bare;
+
+    const versioned = firstValueFrom(api.delete('lan/invoices/INV-2026-0001/payments/abc', { expectedUpdatedAt: '2026-12-01T10:00:00Z' }));
+    const second = http.expectOne('/api/lan/lan/invoices/INV-2026-0001/payments/abc');
+    expect(second.request.method).toBe('DELETE');
+    expect(second.request.body).toEqual({ expectedUpdatedAt: '2026-12-01T10:00:00Z' });
+    expect(second.request.headers.get('Content-Type')).toBe('application/json');
+    second.flush({});
+    await versioned;
+  });
+
   it('always sends Content-Type: application/json with a body', async () => {
     const { api, http } = setup();
     const result = firstValueFrom(api.post('consultations', { name: 'A' }));

@@ -102,8 +102,20 @@ describe('parseQuoteDetail', () => {
     expect(parseQuoteDetail({ ...detail(), request: 'junk' })!.request).toEqual({ address: null, homeInfo: null, centralization: null, wholeHome: null });
   });
 
+  it('reads the live invoice and whether an invoice may be made, and no invoice is null', () => {
+    const made = detail({ status: 'Approved', invoice: { invoiceNumber: 'INV-2026-0003', status: 'Sent' }, canInvoice: false });
+
+    expect(parseQuoteDetail(made)!.invoice).toEqual({ invoiceNumber: 'INV-2026-0003', status: 'Sent' });
+    expect(parseQuoteDetail(made)!.canInvoice).toBe(false);
+    expect(parseQuoteDetail(detail({ canInvoice: true }))!.canInvoice).toBe(true);
+    expect(parseQuoteDetail(detail())!.invoice).toBeNull();
+    expect(parseQuoteDetail({ ...detail(), invoice: undefined })!.invoice).toBeNull();
+  });
+
   it.each([
     ['an unknown status', { status: 'Archived' }],
+    ['no canInvoice flag', { canInvoice: undefined }],
+    ['an invoice of another shape', { invoice: { invoiceNumber: 3 } }],
     ['a site that is not a business site', { site: 'main' }],
     ['no editable flag', { editable: undefined }],
     ['an allowed status it does not know', { allowedStatuses: ['Pending', 'Closed'] }],

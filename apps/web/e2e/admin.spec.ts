@@ -33,6 +33,10 @@
 //               handful of calculate calls (of 30 a minute: one per settled change of the builder, about 6), about 35 admin calls (of
 //               100): the home counts, the list and its search, the quote, its catalog, the prices, one save of its lines, one
 //               move, a reload, axe. It makes no booking, and posts no other public form.
+//   192.0.2.20  1 sign-in of the shared account, then the invoice test: 1 public whole-home quote (1 of the 3 per 15 minutes), a handful
+//               of calculate calls (of 30 a minute: about 3), about 45 admin calls (of 100): the quote, its catalog, the price, one save of
+//               its lines, one move, the invoice made from it, one move of the invoice, two payments, the lists, the home counts, axe.
+//               It makes no booking, and posts no other public form.
 // Wrong passwords of the real account are 1 in the whole run: five in a row would lock it for 30 minutes, and any sign-in
 // resets the count. The 429 test uses an unknown email so it can never lock the account everyone else signs in with.
 import type { Page } from '@playwright/test';
@@ -150,6 +154,18 @@ async function createWholeHomeQuote(page: Page, name: string, email: string): Pr
   }, body);
   expect(answer.status).toBe(201);
   return answer.body.quoteNumber ?? '';
+}
+
+// Chicago's calendar day, and a day moved by whole days: the page suggests a due date this way, so the test asks the same question
+// the same way (the browser and the runner may be in other zones).
+function chicagoToday(): string {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return parts;
+}
+
+function plusDays(day: string, days: number): string {
+  const [year, month, date] = day.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
 }
 
 test.describe('the admin sign-in against the real API', () => {
@@ -622,6 +638,127 @@ test.describe('the admin sign-in against the real API', () => {
     await expect(page.locator('tbody tr', { hasText: name })).toContainText('$250.00');
     expect(await axeViolations(page)).toEqual([]);
     expect(await watched.problems(EXPECTED_FAILURES)).toEqual([]);
+  });
+
+  test('an approved quote is invoiced, sent with a suggested due date, part paid and then paid in full, with the API\'s balances @up', async ({ page, watched }) => {
+    test.setTimeout(150_000);
+    await asClient(page, '192.0.2.20');
+    const token = `Zt${Array.from(Date.now().toString(), (digit) => 'abcdefghij'[Number(digit)]).join('')}`;
+    const name = `${token} Green`;
+    await openSignIn(page);
+    const quote = await createWholeHomeQuote(page, name, `${token.toLowerCase()}@example.test`);
+    expect(quote).toMatch(/^[0-9]{8}$/);
+
+    await page.goto(url(`/quotes/lan/${quote}`));
+    await expect(page).toHaveURL(url(`/login?next=%2Fquotes%2Flan%2F${quote}`));
+    await hydrated(page);
+    await fillAndSubmit(page, EMAIL, password());
+    await expect(page).toHaveURL(url(`/quotes/lan/${quote}`));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+
+    // Before there is a price and an approval there is no invoice to make, and the page says so.
+    const panel = page.locator('section[aria-labelledby="invoice-title"]');
+    await expect(panel).toContainText('An invoice can be made once the customer has approved the quote.');
+    await expect(panel.getByRole('button')).toHaveCount(0);
+
+    // One catalog line, priced by the API, saved, and approved.
+    await page.getByRole('button', { name: 'Add a catalog line' }).click();
+    const line = page.locator('li.line').nth(0);
+    await line.getByLabel('Item').selectOption({ label: 'PoE Camera Install ($50.00 per camera)' });
+    await line.getByLabel('Quantity').fill('3');
+    await expect(page.locator('.totals')).toContainText('Total$150.00');
+    await page.getByRole('button', { name: 'Save lines and price' }).click();
+    await expect(page.locator('aj-quote-builder .save-status .confirm')).toHaveText('Saved: the lines and the price.');
+    await page.getByLabel('Status').selectOption('Approved');
+    await page.getByRole('button', { name: 'Save status' }).click();
+    await expect(page.locator('aj-detail-panel.manage .confirm')).toHaveText('Saved: moved from Pending to Approved.');
+
+    // The invoice is made from the quote as it stands, and the page goes to it: a draft with no dates and the quote's total.
+    await expect(panel).toContainText('Makes a draft invoice from this quote');
+    await panel.getByRole('button', { name: 'Create invoice' }).click();
+    await expect(page).toHaveURL(/\/invoices\/lan\/INV-\d{4}-\d{4,6}$/);
+    const number = new URL(page.url()).pathname.split('/').pop() ?? '';
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+    await expect(page.locator('.identity')).toContainText(`Invoice ${number}`);
+    await expect(page.locator('.identity')).toContainText('Draft');
+    await expect(page.locator('.amounts')).toContainText('Total$150.00');
+    await expect(page.locator('.amounts')).toContainText('Balance$150.00');
+    await expect(page.locator('aj-invoice-payments')).toContainText('Send the invoice before recording a payment.');
+    await expect(page.getByLabel('Status').locator('option')).toHaveText(['Draft (current)', 'Sent', 'Cancelled']);
+    expect(await axeViolations(page)).toEqual([]);
+
+    // Sending it: the due date is suggested (a fortnight from Chicago's today), and the page says it is a suggestion.
+    await page.getByLabel('Status').selectOption('Sent');
+    await expect(page.getByLabel('Due date', { exact: true })).toHaveValue(plusDays(chicagoToday(), 14));
+    await expect(page.locator('.notice-soft')).toContainText('This date is a suggestion: 14 days from today');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.locator('aj-detail-panel.manage .confirm')).toHaveText('Saved: moved from draft to sent.');
+    await expect(page.locator('.identity')).toContainText('Sent');
+    await expect(page.locator('form.record')).toBeVisible();
+
+    // A part payment. The balance on the page is the API's: nothing is added up here.
+    await page.getByLabel('Amount', { exact: true }).fill('50');
+    await page.getByLabel('Method', { exact: true }).selectOption('Check');
+    await page.getByLabel('Reference (optional)').fill('CHK 1042');
+    await page.getByRole('button', { name: 'Record payment' }).click();
+    await expect(page.locator('aj-invoice-payments .form-status .confirm')).toHaveText('Payment recorded.');
+    await expect(page.locator('.amounts')).toContainText('Paid$50.00');
+    await expect(page.locator('.amounts')).toContainText('Balance$100.00');
+    await expect(page.locator('aj-invoice-payments tbody tr')).toHaveCount(1);
+    await expect(page.locator('aj-invoice-payments tbody tr')).toContainText('CHK 1042');
+    expect(await axeViolations(page)).toEqual([]);
+
+    // More than is owed is the API's refusal, said on the field, and nothing is recorded.
+    await page.getByLabel('Amount', { exact: true }).fill('100.01');
+    await page.getByRole('button', { name: 'Record payment' }).click();
+    await expect(page.locator('#pay-amount-error')).toContainText('The payment is more than the balance of $100.00.');
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('100.01');
+    await expect(page.locator('aj-invoice-payments tbody tr')).toHaveCount(1);
+
+    // "Pay the balance" writes the API's balance into the field, and recording it settles the invoice.
+    await page.getByRole('button', { name: /Pay the balance/ }).click();
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('100.00');
+    await page.getByRole('button', { name: 'Record payment' }).click();
+    await expect(page.locator('aj-invoice-payments .form-status .confirm')).toHaveText('Payment recorded. The invoice is paid in full.');
+    await expect(page.locator('.identity')).toContainText('Paid');
+    await expect(page.locator('.amounts')).toContainText('Balance$0.00');
+    await expect(page.locator('form.record')).toHaveCount(0);
+    await expect(page.locator('aj-invoice-payments')).toContainText('This invoice is paid in full.');
+    await expect(page.getByLabel('Status')).toBeDisabled();
+    expect(await axeViolations(page)).toEqual([]);
+
+    // The quote page links to its invoice, and the quote may only be completed now; the list shows the invoice paid, owing nothing.
+    await page.getByRole('link', { name: quote }).click();
+    await expect(page).toHaveURL(url(`/quotes/lan/${quote}`));
+    await expect(panel.getByRole('link', { name: number })).toHaveAttribute('href', `/invoices/lan/${number}`);
+    await expect(panel.getByRole('button')).toHaveCount(0);
+    await expect(page.getByLabel('Status').locator('option')).toHaveText(['Approved (current)', 'Completed']);
+    await page.goto(url(`/invoices?q=${token}`));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Invoices');
+    await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Invoices' })).toHaveAttribute('aria-current', 'page');
+    const row = page.locator('tbody tr', { hasText: name });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText(number);
+    await expect(row).toContainText('Paid');
+    await expect(row).toContainText('$150.00');
+    await expect(row).toContainText('$0.00');
+    await expect(row).not.toContainText('Past due');
+    expect(await axeViolations(page)).toEqual([]);
+
+    // The home page counts the invoices waiting (drafts and overdue ones), each count linking to the list filtered to it.
+    await page.goto(url('/'));
+    await expect(page.locator('section[aria-labelledby="invoices-title"] .queues a').first()).toHaveAttribute('href', '/invoices?site=lan&status=Draft');
+
+    // The mobile width is as clean, on the list and on the invoice.
+    await page.setViewportSize({ width: 375, height: 700 });
+    await page.goto(url(`/invoices?q=${token}`));
+    await expect(row).toHaveCount(1);
+    expect(await axeViolations(page)).toEqual([]);
+    await page.goto(url(`/invoices/lan/${number}`));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+    expect(await axeViolations(page)).toEqual([]);
+    // The one answer the browser logs is the 400 this test asked for: a payment of more than is owed.
+    expect(await watched.problems([...EXPECTED_FAILURES, url(`/api/admin/lan/invoices/${number}/payments`)])).toEqual([]);
   });
 
   test('with the API down the sign-in page says so on submit and keeps both fields, and the home page says it cannot tell @down', async ({ page, watched }) => {

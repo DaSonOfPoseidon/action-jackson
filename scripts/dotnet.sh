@@ -21,8 +21,12 @@ if [ "$1" = ef ]; then
 else
 	set -- dotnet "$@"
 fi
+# Memory: 2g, no swap (the default cap is 1g, docker-mem-guard). Api.Tests builds a whole application per test class and peaked
+# at about 1 GiB with 830 tests: the next admin test classes crashed its host. AJ_DOTNET_MEMORY overrides the cap.
+memory=${AJ_DOTNET_MEMORY:-2g}
 exec docker run --rm -i \
 	--label monitoring.ignore=true --label wud.watch=false \
+	--memory "$memory" --memory-swap "$memory" \
 	-v "$PWD:/src" -w /src \
 	-v aj-nuget:/root/.nuget/packages \
 	-e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 \

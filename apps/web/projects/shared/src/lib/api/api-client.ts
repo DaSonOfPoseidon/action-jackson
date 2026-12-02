@@ -46,8 +46,9 @@ export class ApiClient {
     return this.request<T>('PATCH', path, body, undefined, options);
   }
 
-  delete<T>(path: string): Observable<T> {
-    return this.request<T>('DELETE', path);
+  // A DELETE may carry a body (a json object), for a call that names the version it removes from.
+  delete<T>(path: string, body?: unknown, options?: ApiRequestOptions): Observable<T> {
+    return this.request<T>('DELETE', path, body, undefined, options);
   }
 
   private request<T>(

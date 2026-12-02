@@ -311,7 +311,8 @@
         "test": {
           "builder": "@angular/build:unit-test",
           "options": {
-            "tsConfig": "projects/admin/tsconfig.spec.json"
+            "tsConfig": "projects/admin/tsconfig.spec.json",
+            "runnerConfig": "projects/admin/vitest.config.mts"
           }
         }
       }

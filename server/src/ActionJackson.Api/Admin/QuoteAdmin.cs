@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -76,6 +77,9 @@ public sealed record QuoteRequestView(
     string? Centralization,
     QuoteWholeHomeView? WholeHome);
 
+// The quote's live invoice (any but Cancelled), for the link on the quote page.
+public sealed record QuoteInvoiceView(string InvoiceNumber, string Status);
+
 public sealed record QuoteDetail(
     string Site,
     string QuoteNumber,
@@ -93,6 +97,8 @@ public sealed record QuoteDetail(
     IReadOnlyList<QuoteAppointmentView> Appointments,
     IReadOnlyList<string> AllowedStatuses,
     bool Editable,
+    QuoteInvoiceView? Invoice,
+    bool CanInvoice,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
@@ -136,6 +142,7 @@ public sealed partial class QuoteAdmin(
     internal const int MaxLinesBodyBytes = 192 * 1024;
 
     private const string BookedSentence = "This quote has a booked appointment. Cancel the appointment first.";
+    private const string InvoicedSentence = "This quote has invoice {0}. Cancel the invoice first.";
 
     private static readonly JsonSerializerOptions StoredOptions = new()
     {
@@ -293,8 +300,9 @@ public sealed partial class QuoteAdmin(
         var actor = http.User.FindFirstValue(ClaimTypes.Email) ?? http.User.Identity?.Name ?? AuditActions.Anonymous;
         var ip = http.GetClientIp().ToString();
 
-        var refusal = await WriteAsync(
+        var refusal = await AdminWrite.RunAsync(
             db,
+            core,
             token => SaveLinesAsync(db, parsedSite, quoteNumber, input, actor, ip, token),
             cancellationToken);
         if (refusal is not null)
@@ -330,8 +338,9 @@ public sealed partial class QuoteAdmin(
         var actor = http.User.FindFirstValue(ClaimTypes.Email) ?? http.User.Identity?.Name ?? AuditActions.Anonymous;
         var ip = http.GetClientIp().ToString();
 
-        var refusal = await WriteAsync(
+        var refusal = await AdminWrite.RunAsync(
             db,
+            core,
             token => MoveAsync(db, parsedSite, quoteNumber, patch!, actor, ip, token),
             cancellationToken);
         if (refusal is not null)
@@ -341,41 +350,6 @@ public sealed partial class QuoteAdmin(
 
         var detail = await FindAsync(parsedSite, quoteNumber, cancellationToken);
         return detail is null ? NotFound() : Results.Json(detail);
-    }
-
-    // Runs a write as one transaction across the site's schema and core. A refusal the work returns, or throws as a
-    // QuoteRefusedException (which rolls everything back), is answered as is; the database ending a deadlock is
-    // decided again, now that the other write has committed.
-    private async Task<IResult?> WriteAsync(
-        BusinessDbContext db,
-        Func<CancellationToken, Task<IResult?>> work,
-        CancellationToken cancellationToken)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                return await BusinessTransaction.ExecuteAsync(
-                    db,
-                    core,
-                    async token =>
-                    {
-                        // Entities from an earlier attempt must not leak in: the contexts are scoped to the request.
-                        db.ChangeTracker.Clear();
-                        core.ChangeTracker.Clear();
-                        return await work(token);
-                    },
-                    cancellationToken);
-            }
-            catch (QuoteRefusedException refused)
-            {
-                return refused.Result;
-            }
-            catch (Exception e) when (attempt < BookingData.MaxAttempts && BookingData.IsDeadlock(e))
-            {
-                // Decide it again.
-            }
-        }
     }
 
     // Inside the transaction. Returns the refusal, or null once the lines are written.
@@ -415,7 +389,7 @@ public sealed partial class QuoteAdmin(
             return Conflict($"This quote is {Said(current.Status)}, so its lines can't be changed.");
         }
 
-        var now = Stepped(clock.GetUtcNow(), current.UpdatedAt);
+        var now = AdminWrite.Stepped(clock.GetUtcNow(), current.UpdatedAt);
         var rows = await db.Quotes
             .Where(row => row.QuoteNumber == quoteNumber && row.Status == current.Status && row.UpdatedAt == expectedAt)
             .ExecuteUpdateAsync(
@@ -499,7 +473,7 @@ public sealed partial class QuoteAdmin(
             return Conflict($"This quote is {Said(patch.Expected)}, so it can't move to {Said(patch.To)}.");
         }
 
-        var now = Stepped(clock.GetUtcNow(), current.UpdatedAt);
+        var now = AdminWrite.Stepped(clock.GetUtcNow(), current.UpdatedAt);
         var rows = await db.Quotes
             .Where(row => row.QuoteNumber == quoteNumber && row.Status == patch.Expected && row.UpdatedAt == expectedAt)
             .ExecuteUpdateAsync(
@@ -510,6 +484,15 @@ public sealed partial class QuoteAdmin(
             return Conflict(ChangedSentence);
         }
 
+        // After the update, which holds the quote row's lock: an invoice made from this quote (a conversion takes the same
+        // lock first) is seen here, and the quote then moves only from Approved to Completed. The rollback takes the
+        // update with it.
+        if (await InvoiceData.LiveInvoiceAsync(db, current.Id, cancellationToken) is { } live
+            && !QuoteWorkflow.IsAllowed(patch.Expected, patch.To, hasLiveInvoice: true))
+        {
+            throw new AdminRefusedException(Conflict(string.Format(CultureInfo.InvariantCulture, InvoicedSentence, live.Number)));
+        }
+
         if (patch.To == QuoteStatus.Rejected)
         {
             // After the update, which holds the quote row's lock: a booking that read the row FOR SHARE first has
@@ -518,7 +501,7 @@ public sealed partial class QuoteAdmin(
             AppointmentStatus[] active = [.. AppointmentStatuses.Blocking];
             if (await db.Appointments.AnyAsync(a => a.QuoteId == current.Id && active.Contains(a.Status), cancellationToken))
             {
-                throw new QuoteRefusedException(Conflict(BookedSentence));
+                throw new AdminRefusedException(Conflict(BookedSentence));
             }
         }
 
@@ -609,10 +592,6 @@ public sealed partial class QuoteAdmin(
         return LaborRate.FromSettings(json);
     }
 
-    // A clock that has not moved past the last write is stepped one microsecond on, so the version always changes.
-    private static DateTimeOffset Stepped(DateTimeOffset now, DateTimeOffset updatedAt) =>
-        now <= updatedAt ? updatedAt.AddTicks(10) : now;
-
     private static Task<Current?> ReadCurrentAsync(BusinessDbContext db, string quoteNumber, CancellationToken cancellationToken) =>
         db.Quotes
             .AsNoTracking()
@@ -692,9 +671,16 @@ public sealed partial class QuoteAdmin(
         ];
     }
 
+    // The detail is several queries (the quote, its lines, its appointments, its live invoice): one snapshot, so a change
+    // meanwhile cannot show a quote that never was (an invoice that is not there for a status that says it is).
     private async Task<QuoteDetail?> FindAsync(Site site, string quoteNumber, CancellationToken cancellationToken)
     {
         var db = SiteDbContexts.For(services, site);
+        return await ReadSnapshot.ExecuteAsync(db, ct => ReadDetailAsync(db, site, quoteNumber, ct), cancellationToken);
+    }
+
+    private static async Task<QuoteDetail?> ReadDetailAsync(BusinessDbContext db, Site site, string quoteNumber, CancellationToken cancellationToken)
+    {
         var row = await db.Quotes.AsNoTracking().Where(quote => quote.QuoteNumber == quoteNumber).SingleOrDefaultAsync(cancellationToken);
         if (row is null)
         {
@@ -726,6 +712,7 @@ public sealed partial class QuoteAdmin(
             .Select(a => new { a.Id, a.StartsAt, a.Status })
             .ToListAsync(cancellationToken);
 
+        var live = await InvoiceData.LiveInvoiceAsync(db, row.Id, cancellationToken);
         var options = SiteOptions.Find(site)?.Quote;
         var stored = ReadDetails(row.Details);
         return new QuoteDetail(
@@ -734,7 +721,7 @@ public sealed partial class QuoteAdmin(
             row.Status.ToString(),
             row.Kind,
             options?.Kinds.LabelOf(row.Kind) ?? row.Kind,
-            new QuoteCustomerView(customer.Name, customer.Email, Blank(customer.Phone) ?? Blank(stored.Customer?.Phone)),
+            ViewCustomer(customer, stored),
             ViewRequest(options, stored),
             [
                 .. lines.Select(line => new QuoteLineView(
@@ -756,11 +743,24 @@ public sealed partial class QuoteAdmin(
             row.Deposit,
             lines.Count > 0,
             [.. appointments.Select(a => new QuoteAppointmentView(a.Id, a.StartsAt, a.Status.ToString()))],
-            [.. QuoteWorkflow.AllowedFrom(row.Status).Select(allowed => allowed.ToString())],
+            [.. QuoteWorkflow.AllowedFrom(row.Status, live is not null).Select(allowed => allowed.ToString())],
             QuoteWorkflow.CanEditLines(row.Status),
+            live is { } found ? new QuoteInvoiceView(found.Number, found.Status.ToString()) : null,
+
+            // Priced is the test the conversion makes too: a line, and a total over 0 (a 0 is not a price).
+            live is null && QuoteWorkflow.CanInvoice(row.Status) && lines.Count > 0 && row.Total > 0m,
             row.CreatedAt,
             row.UpdatedAt);
     }
+
+    // The customer as the admin sees them with a quote: the phone is the customer row's, or, when that has none, the
+    // one given with this quote (which the public form keeps in the quote's details and never writes to an existing
+    // customer). An invoice shows its customer the same way, through its quote.
+    internal static QuoteCustomerView ViewCustomer(Customer customer, string quoteDetailsJson) =>
+        ViewCustomer(customer, ReadDetails(quoteDetailsJson));
+
+    private static QuoteCustomerView ViewCustomer(Customer customer, StoredDetails stored) =>
+        new(customer.Name, customer.Email, Blank(customer.Phone) ?? Blank(stored.Customer?.Phone));
 
     // What the quote's details hold that the admin shows. Stored text that is not the expected JSON shows nothing.
     private static StoredDetails ReadDetails(string json)
@@ -801,7 +801,7 @@ public sealed partial class QuoteAdmin(
     // "Pending" as the middle of a sentence says it: "pending".
     private static string Said(QuoteStatus status) => AdminText.Label(status).ToLowerInvariant();
 
-    private static bool TryRoute(string site, string quoteNumber, out Site parsed) =>
+    internal static bool TryRoute(string site, string quoteNumber, out Site parsed) =>
         BusinessSites.TryParse(site, out parsed) && QuoteNumberShape().IsMatch(quoteNumber);
 
     private static IResult NotFound() =>
@@ -828,10 +828,4 @@ public sealed partial class QuoteAdmin(
     // The phone the customer gave with this quote: the public form keeps an existing customer's row as it was, so a
     // phone given now is only here.
     private sealed record StoredCustomer(string? Phone);
-
-    // Thrown from inside a write's transaction to roll it back and answer with the refusal.
-    private sealed class QuoteRefusedException(IResult result) : Exception("The quote change was refused.")
-    {
-        public IResult Result { get; } = result;
-    }
 }

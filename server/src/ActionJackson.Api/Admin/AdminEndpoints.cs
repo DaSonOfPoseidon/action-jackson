@@ -76,6 +76,37 @@ public static class AdminEndpoints
             (QuoteAdmin quotes, string site, string quoteNumber, HttpContext http, CancellationToken cancellationToken) =>
                 quotes.PutLinesAsync(site, quoteNumber, http, cancellationToken));
 
+        // A quote's invoice, and the invoices of both business sites with their payments. The conversion names the
+        // quote's site and number (8 digits) in the route; everything else names one site and an invoice number
+        // (INV-YYYY-NNNN), both checked in the handler. The list reads each site through its own context.
+        admin.MapPost(
+            "/{site}/quotes/{quoteNumber}/invoice",
+            (InvoiceAdmin invoices, string site, string quoteNumber, HttpContext http, CancellationToken cancellationToken) =>
+                invoices.ConvertAsync(site, quoteNumber, http, cancellationToken));
+
+        admin.MapGet("/invoices", (InvoiceAdmin invoices, HttpContext http, CancellationToken cancellationToken) =>
+            invoices.ListAsync(http, cancellationToken));
+
+        admin.MapGet(
+            "/{site}/invoices/{invoiceNumber}",
+            (InvoiceAdmin invoices, string site, string invoiceNumber, HttpContext http, CancellationToken cancellationToken) =>
+                invoices.GetAsync(site, invoiceNumber, http, cancellationToken));
+
+        admin.MapPatch(
+            "/{site}/invoices/{invoiceNumber}",
+            (InvoiceAdmin invoices, string site, string invoiceNumber, HttpContext http, CancellationToken cancellationToken) =>
+                invoices.PatchAsync(site, invoiceNumber, http, cancellationToken));
+
+        admin.MapPost(
+            "/{site}/invoices/{invoiceNumber}/payments",
+            (InvoiceAdmin invoices, string site, string invoiceNumber, HttpContext http, CancellationToken cancellationToken) =>
+                invoices.AddPaymentAsync(site, invoiceNumber, http, cancellationToken));
+
+        admin.MapDelete(
+            "/{site}/invoices/{invoiceNumber}/payments/{paymentId}",
+            (InvoiceAdmin invoices, string site, string invoiceNumber, string paymentId, HttpContext http, CancellationToken cancellationToken) =>
+                invoices.RemovePaymentAsync(site, invoiceNumber, paymentId, http, cancellationToken));
+
         // Appointments of both business sites, and each site's opening hours. The list reads each site through its
         // own context; everything else names one site in the route, and the handler checks it is lan or car. The
         // id is a GUID and the date a YYYY-MM-DD, both checked in the handler.

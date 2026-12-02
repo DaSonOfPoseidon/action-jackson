@@ -22,6 +22,10 @@ public static class BusinessSchemaSql
         return $"status IN ({string.Join(", ", names)})";
     }
 
+    // status <> 'Cancelled': the invoices that count as a quote's invoice (InvoiceStatuses.IsLive). A cancelled
+    // invoice frees its quote for a new one. The model's filtered index and the migrations both use this.
+    public static string LiveInvoiceCondition() => $"status <> {ModelRules.SqlLiteral(InvoiceStatus.Cancelled.ToString())}";
+
     // No two active appointments in a schema may overlap in time. Two bookings that touch
     // ([10:00,11:00) and [11:00,12:00)) are fine. A plain range && needs no btree_gist.
     public static string NoOverlap(string schema, IEnumerable<AppointmentStatus> activeStatuses) =>

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { appointmentStatusLabel, isAppointmentStatus } from '../appointments/appointment-models';
 import { isStatus, siteLabel, statusLabel } from '../consultations/consultation-models';
+import { invoiceStatusLabel, isInvoiceStatus } from '../invoices/invoice-models';
 import { isQuoteStatus, quoteStatusLabel } from '../quotes/quote-models';
 
 // The status of a request as a pill. The word is always there: the fill, the outline and the check carry the rest, so no
@@ -87,6 +88,36 @@ export class QuoteStatusBadge {
       case 'Completed':
         return 'badge-done';
       case 'Rejected':
+        return 'badge-closed';
+      default:
+        return 'badge-active';
+    }
+  });
+}
+
+// The status of an invoice as a pill, on the same terms: the word is always there. Overdue is the one solid pill, because it is the
+// one that wants an answer; Paid has the check; Cancelled is dashed, as a Closed request is.
+@Component({
+  selector: 'aj-invoice-status',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<span class="badge" [class]="tone()">@if (done()) {<span aria-hidden="true">&#10003;</span>}{{ label() }}</span>`,
+})
+export class InvoiceStatusBadge {
+  readonly status = input.required<string>();
+
+  protected readonly label = computed(() => invoiceStatusLabel(this.status()));
+  protected readonly done = computed(() => this.status() === 'Paid');
+  protected readonly tone = computed(() => {
+    const status = this.status();
+    if (!isInvoiceStatus(status)) {
+      return '';
+    }
+    switch (status) {
+      case 'Overdue':
+        return 'badge-new';
+      case 'Paid':
+        return 'badge-done';
+      case 'Cancelled':
         return 'badge-closed';
       default:
         return 'badge-active';

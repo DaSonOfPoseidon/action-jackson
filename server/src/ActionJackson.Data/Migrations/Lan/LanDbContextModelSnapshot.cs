@@ -630,11 +630,16 @@ namespace ActionJackson.Data.Migrations.Lan
 
                     b.HasIndex("QuoteId")
                         .IsUnique()
-                        .HasDatabaseName("ix_invoices_quote_id");
+                        .HasDatabaseName("ix_invoices_quote_id")
+                        .HasFilter("status <> 'Cancelled'");
 
                     b.ToTable("invoices", "lan", t =>
                         {
                             t.HasCheckConstraint("ck_invoices_amounts", "subtotal >= 0 AND discount >= 0 AND total >= 0");
+
+                            t.HasCheckConstraint("ck_invoices_discount", "discount <= 100");
+
+                            t.HasCheckConstraint("ck_invoices_notes", "char_length(notes) <= 4000");
 
                             t.HasCheckConstraint("ck_invoices_status", "\"status\" IN ('Draft', 'Sent', 'Paid', 'Overdue', 'Cancelled')");
                         });

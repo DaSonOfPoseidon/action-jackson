@@ -112,6 +112,44 @@ public class QuoteWorkflowTests
         Assert.Equal(editable, QuoteWorkflow.CanEditLines(status));
     }
 
+    // With a live invoice the only move is Approved to Completed: the invoice is made from what the customer agreed to.
+    [Theory]
+    [MemberData(nameof(AllPairs))]
+    public void A_quote_with_a_live_invoice_may_only_go_from_approved_to_completed(QuoteStatus from, QuoteStatus to)
+    {
+        var expected = from == QuoteStatus.Approved && to == QuoteStatus.Completed;
+
+        Assert.Equal(expected, QuoteWorkflow.IsAllowed(from, to, hasLiveInvoice: true));
+        Assert.Equal(expected, QuoteWorkflow.AllowedFrom(from, hasLiveInvoice: true).Contains(to));
+    }
+
+    [Fact]
+    public void The_allowed_list_with_a_live_invoice_is_completed_from_approved_and_empty_from_completed()
+    {
+        Assert.Equal([QuoteStatus.Completed], QuoteWorkflow.AllowedFrom(QuoteStatus.Approved, hasLiveInvoice: true));
+        Assert.Empty(QuoteWorkflow.AllowedFrom(QuoteStatus.Completed, hasLiveInvoice: true));
+    }
+
+    [Fact]
+    public void Without_a_live_invoice_nothing_changes()
+    {
+        foreach (var from in Enum.GetValues<QuoteStatus>())
+        {
+            Assert.Equal(QuoteWorkflow.AllowedFrom(from), QuoteWorkflow.AllowedFrom(from, hasLiveInvoice: false));
+        }
+    }
+
+    [Theory]
+    [InlineData(QuoteStatus.Pending, false)]
+    [InlineData(QuoteStatus.Reviewed, false)]
+    [InlineData(QuoteStatus.Approved, true)]
+    [InlineData(QuoteStatus.Rejected, false)]
+    [InlineData(QuoteStatus.Completed, true)]
+    public void An_invoice_is_made_only_from_a_quote_the_customer_agreed_to(QuoteStatus status, bool canInvoice)
+    {
+        Assert.Equal(canInvoice, QuoteWorkflow.CanInvoice(status));
+    }
+
     [Theory]
     [InlineData("Pending", true)]
     [InlineData("Rejected", true)]

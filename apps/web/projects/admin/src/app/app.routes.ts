@@ -41,6 +41,16 @@ export const routes: Routes = [
         title: `Quote · ${SUFFIX}`,
       },
       {
+        path: 'invoices',
+        loadComponent: () => import('./invoices/invoice-list').then((m) => m.InvoiceList),
+        title: `Invoices · ${SUFFIX}`,
+      },
+      {
+        path: 'invoices/:site/:invoiceNumber',
+        loadComponent: () => import('./invoices/invoice-detail').then((m) => m.InvoiceDetailPage),
+        title: `Invoice · ${SUFFIX}`,
+      },
+      {
         path: 'appointments',
         loadComponent: () => import('./appointments/appointment-list').then((m) => m.AppointmentList),
         title: `Appointments · ${SUFFIX}`,

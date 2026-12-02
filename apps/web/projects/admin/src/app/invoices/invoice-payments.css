@@ -1,0 +1,73 @@
+:host {
+  display: block;
+  margin-bottom: 1.25rem;
+}
+
+.ledger-status {
+  display: block;
+  margin-bottom: 0.5rem;
+}
+
+.note {
+  display: block;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+/* The question that replaces a Remove button sits where the button was, so the row does not jump. */
+.actions {
+  text-align: right;
+}
+
+.ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem 0.75rem;
+  font-weight: 600;
+}
+
+.record {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--aj-surface-raised);
+}
+
+.sub-title {
+  margin: 0 0 1rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.amount-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.amount {
+  flex: 0 1 12rem;
+  min-width: 8rem;
+}
+
+.pair {
+  display: grid;
+  gap: 0 1rem;
+}
+
+.form-status {
+  display: block;
+  margin-top: 1rem;
+}
+
+.closed-note {
+  margin: 1rem 0 0;
+}
+
+@media (min-width: 40rem) {
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
