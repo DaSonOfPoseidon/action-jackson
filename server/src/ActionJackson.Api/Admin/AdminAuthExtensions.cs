@@ -1,3 +1,4 @@
+using ActionJackson.Api.Attachments;
 using ActionJackson.Core;
 using ActionJackson.Data;
 using ActionJackson.Data.Entities;
@@ -65,6 +66,7 @@ public static class AdminAuthExtensions
         services.AddScoped<AvailabilityAdmin>();
         services.AddScoped<SettingsAdmin>();
         services.AddScoped<CatalogAdmin>();
+        services.AddAttachments();
 
         // The framework reads the key ring when the host starts, which would tie startup to the database: a
         // database that is down or slow would delay or spoil the start, and /healthz is how that is reported.
