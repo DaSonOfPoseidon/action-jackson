@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ActionJackson.Edge.Routing;
 using Microsoft.AspNetCore.Http.Features;
 
@@ -105,5 +106,34 @@ internal sealed class RedirectMiddleware(RequestDelegate next, HostResolver host
         }
 
         return (context.Request.Path.ToUriComponent(), context.Request.QueryString.Value ?? "");
+    }
+}
+
+// Kestrel refuses a request body over about 30 MB, and that stays the rule for every path. The one exception is the admin's
+// attachment upload (POST /api/admin/{lan|car}/{quotes|invoices|appointments}/{owner}/attachments), which carries a file of up to
+// 50 MiB and its multipart framing. The raise is for that request alone, and the body is still streamed through to the API, never
+// buffered. The API counts the file's bytes itself and refuses a larger one with a 413; this only lets it get there.
+internal sealed partial class UploadLimitMiddleware(RequestDelegate next)
+{
+    // 50 MiB of file and 64 KiB of multipart framing: AttachmentLimits.MaxRequestBytes in Core, which the edge does not reference
+    // (a test holds the two equal).
+    internal const long AttachmentRequestBytes = 50L * 1024 * 1024 + 64 * 1024;
+
+    // Route matching ignores case, so this does too. A trailing slash, another site and any other segment do not match.
+    [GeneratedRegex(@"^/api/admin/(?:lan|car)/(?:quotes|invoices|appointments)/[^/]+/attachments$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UploadPath();
+
+    internal static bool IsUploadPath(string? path) => path is not null && UploadPath().IsMatch(path);
+
+    public Task InvokeAsync(HttpContext context)
+    {
+        if (HttpMethods.IsPost(context.Request.Method)
+            && IsUploadPath(context.Request.Path.Value)
+            && context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature)
+        {
+            feature.MaxRequestBodySize = AttachmentRequestBytes;
+        }
+
+        return next(context);
     }
 }

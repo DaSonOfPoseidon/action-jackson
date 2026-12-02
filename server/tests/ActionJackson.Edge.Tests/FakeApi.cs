@@ -31,7 +31,11 @@ internal sealed class FakeApi : IAsyncDisposable
 
     public Received Last => requests.Last();
 
-    public static async Task<FakeApi> StartAsync(Func<HttpContext, Task>? handler = null)
+    // A server for bodies too big to hold as a string: it takes any size (no limit of its own) and records the request without
+    // its body; the handler reads the body as it likes.
+    public static Task<FakeApi> StartStreamingAsync(Func<HttpContext, Task> handler) => StartAsync(handler, streaming: true);
+
+    public static async Task<FakeApi> StartAsync(Func<HttpContext, Task>? handler = null, bool streaming = false)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -40,7 +44,23 @@ internal sealed class FakeApi : IAsyncDisposable
         FakeApi? api = null;
         app.Run(async context =>
         {
-            api!.requests.Enqueue(Received.From(context.Request));
+            if (streaming)
+            {
+                context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = null;
+                var request = context.Request;
+                api!.requests.Enqueue(new Received(
+                    request.Method,
+                    request.Path.Value ?? "",
+                    request.QueryString.Value ?? "",
+                    request.Host.Value ?? "",
+                    request.Headers.ToDictionary(h => h.Key, h => h.Value.OfType<string>().ToArray(), StringComparer.OrdinalIgnoreCase),
+                    string.Empty));
+            }
+            else
+            {
+                api!.requests.Enqueue(Received.From(context.Request));
+            }
+
             if (handler is not null)
             {
                 await handler(context);
