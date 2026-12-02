@@ -167,7 +167,14 @@ public static class LaborRate
         }
     }
 
-    public static bool IsUsable(decimal rate) => rate > 0m && rate <= Money.Max && decimal.Round(rate, 2) == rate;
+    public static bool IsUsable(decimal rate) => rate > 0m && rate <= Money.Max && Money.IsCents(rate);
+
+    // The most the settings page saves: a rate of a thousand dollars an hour is already a typing mistake. Reading is
+    // wider (IsUsable), so a rate stored some other way is still used.
+    public const decimal MaxSetting = 9999.99m;
+
+    // What the settings save accepts: over 0, at most MaxSetting, whole cents. Always a rate IsUsable accepts too.
+    public static bool IsAcceptable(decimal rate) => rate > 0m && rate <= MaxSetting && Money.IsCents(rate);
 }
 
 // The body of PUT /api/admin/{site}/quotes/{quoteNumber}/lines, and, without the expected fields, of the calculate
@@ -239,7 +246,7 @@ public static class QuoteLinesValidator
         {
             errors.Add("discountPercent", "Send the discount, 0 for none.");
         }
-        else if (sent is < 0m or > 100m || !IsCents(sent))
+        else if (sent is < 0m or > 100m || !Money.IsCents(sent))
         {
             errors.Add("discountPercent", "The discount must be from 0 to 100 percent, with at most 2 decimals.");
         }
@@ -359,7 +366,7 @@ public static class QuoteLinesValidator
             return null;
         }
 
-        if (amount <= 0m || amount > MaxQuantity || !IsCents(amount))
+        if (amount <= 0m || amount > MaxQuantity || !Money.IsCents(amount))
         {
             errors.Add(path, $"{label} must be over 0 and at most 9999.99, with at most 2 decimals.");
             return null;
@@ -367,6 +374,4 @@ public static class QuoteLinesValidator
 
         return amount;
     }
-
-    private static bool IsCents(decimal value) => decimal.Round(value, 2) == value;
 }

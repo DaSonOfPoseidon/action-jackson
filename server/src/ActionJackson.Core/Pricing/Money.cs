@@ -8,4 +8,7 @@ public static class Money
     public const decimal Max = 9_999_999_999.99m;
 
     public static decimal Round(decimal amount) => Math.Round(amount, 2, MidpointRounding.AwayFromZero);
+
+    // True for a whole number of cents: the validators refuse an amount with more decimals instead of rounding it for the client.
+    public static bool IsCents(decimal amount) => decimal.Round(amount, 2) == amount;
 }
