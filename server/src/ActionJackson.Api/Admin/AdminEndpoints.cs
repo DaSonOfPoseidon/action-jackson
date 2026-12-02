@@ -212,6 +212,16 @@ public static class AdminEndpoints
             (TelemetryAdmin telemetry, string source, string id, HttpContext http, CancellationToken cancellationToken) =>
                 telemetry.ErrorAsync(source, id, http, cancellationToken));
 
+        // The performance: web vitals p75 per page and metric, and the API's latency p50 and p95 per route. Read-only. The window is
+        // the visits' and is checked in the handler.
+        admin.MapGet("/telemetry/performance", (PerformanceAdmin performance, HttpContext http, CancellationToken cancellationToken) =>
+            performance.PerformanceAsync(http, cancellationToken));
+
+        // How the host is: the database, the email outbox's depth and whether SMTP is set. Read-only. `status` is a literal
+        // segment, so it is never taken for a site.
+        admin.MapGet("/status", (HostStatusAdmin status, HttpContext http, CancellationToken cancellationToken) =>
+            status.StatusAsync(http, cancellationToken));
+
         // Files on a quote, an invoice or an appointment. One route set per kind of owner, each on its own record's route shape.
         // The upload and download rate limits sit on top of the group's admin limit (a filter: the middleware applies one
         // policy per endpoint). The type is decided by the file's bytes in Core; the cap and the framing are Core's too.

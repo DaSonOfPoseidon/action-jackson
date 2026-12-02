@@ -67,6 +67,8 @@ public static class AdminAuthExtensions
         services.AddScoped<SettingsAdmin>();
         services.AddScoped<CatalogAdmin>();
         services.AddScoped<TelemetryAdmin>();
+        services.AddScoped<PerformanceAdmin>();
+        services.AddScoped<HostStatusAdmin>();
         services.AddAttachments();
 
         // The framework reads the key ring when the host starts, which would tie startup to the database: a
