@@ -41,6 +41,12 @@ public class BrowserErrorFingerprintTests
             BrowserErrorFingerprint.Of(Site.Lan, "Error", "cache miss", null));
 
     [Fact]
+    public void A_newline_moved_between_the_name_and_the_message_gives_a_different_fingerprint() =>
+        Assert.NotEqual(
+            BrowserErrorFingerprint.Of(Site.Lan, "TypeError\nx", "y", null),
+            BrowserErrorFingerprint.Of(Site.Lan, "TypeError", "x\ny", null));
+
+    [Fact]
     public void A_different_site_or_name_gives_a_different_fingerprint()
     {
         var baseline = BrowserErrorFingerprint.Of(Site.Lan, "Error", "boom", Chrome);

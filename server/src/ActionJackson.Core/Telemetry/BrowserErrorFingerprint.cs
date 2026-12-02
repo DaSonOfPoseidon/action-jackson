@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -16,17 +17,20 @@ public static partial class BrowserErrorFingerprint
     {
         var (function, file) = FirstFrame(stack);
 
-        // A newline cannot be in a name, a message or a file once cleaned, but the text is separated by one anyway,
-        // so "ab" + "c" and "a" + "bc" are never the same input.
-        var text = string.Join(
-            '\n',
-            site.Schema(),
-            name,
-            MaskVolatile(message),
-            function,
-            MaskVolatile(file));
+        // A name and a message may hold a newline or a tab (the beacon keeps both), so no separator character is safe.
+        // Each field is written as its length, a colon and its text: "ab" + "c" and "a" + "bc" are never the same input,
+        // whatever the fields contain.
+        var text = string.Concat(
+            Field(site.Schema()),
+            Field(name),
+            Field(MaskVolatile(message)),
+            Field(function),
+            Field(MaskVolatile(file)));
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
+
+    private static string Field(string value) =>
+        string.Create(CultureInfo.InvariantCulture, $"{value.Length}:{value}");
 
     // UUIDs, then hex runs of 8 or more characters, then every remaining digit run, each as one mark.
     internal static string MaskVolatile(string text) =>
