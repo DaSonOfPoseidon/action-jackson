@@ -37,6 +37,11 @@
 //               of calculate calls (of 30 a minute: about 3), about 45 admin calls (of 100): the quote, its catalog, the price, one save of
 //               its lines, one move, the invoice made from it, one move of the invoice, two payments, the lists, the home counts, axe.
 //               It makes no booking, and posts no other public form.
+//   192.0.2.21  1 sign-in of the shared account (a superadmin: --create-admin makes one unless told otherwise), then the catalog test:
+//               no public form posted, about 55 admin calls (of 100): the settings page (read, never saved: the quote and invoice
+//               tests read the $50.00 labor rate), the catalog list and its filters, two items made with a code of their own, a parts
+//               list saved and edited, one price change, one turn off, two deletes, the page of an item the public quote needs, axe.
+//               It never changes CAMERA-INSTALL, which the quote and invoice tests read, nor any item the public quote needs.
 // Wrong passwords of the real account are 1 in the whole run: five in a row would lock it for 30 minutes, and any sign-in
 // resets the count. The 429 test uses an unknown email so it can never lock the account everyone else signs in with.
 import type { Page } from '@playwright/test';
@@ -759,6 +764,151 @@ test.describe('the admin sign-in against the real API', () => {
     expect(await axeViolations(page)).toEqual([]);
     // The one answer the browser logs is the 400 this test asked for: a payment of more than is owed.
     expect(await watched.problems([...EXPECTED_FAILURES, url(`/api/admin/lan/invoices/${number}/payments`)])).toEqual([]);
+  });
+
+  test('the settings are read, and catalog items are made, given parts, repriced, turned off and deleted, while the public quote items cannot be @up', async ({ page, watched }) => {
+    await asClient(page, '192.0.2.21');
+    await page.goto(url('/settings'));
+    await expect(page).toHaveURL(url('/login?next=%2Fsettings'));
+    await hydrated(page);
+    await fillAndSubmit(page, EMAIL, password());
+    await expect(page).toHaveURL(url('/settings'));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
+    await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+
+    // The labor rate is read and never saved: the quote and invoice tests of this file price labor at $50.00.
+    await expect(page.locator('.current')).toContainText('$50.00 an hour');
+    await expect(page.getByLabel('Hourly labor rate (US dollars)')).toHaveValue('50');
+    await expect(page.getByRole('button', { name: 'Save labor rate' })).toBeDisabled();
+    expect(await axeViolations(page)).toEqual([]);
+
+    // The catalog: the seeded items are there, the ones the public quote needs say so, and the filters narrow the list.
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Catalog' }).click();
+    await expect(page).toHaveURL(url('/catalog'));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Catalog');
+    const camera = page.locator('tbody tr', { hasText: 'CAMERA-INSTALL' });
+    await expect(camera).toContainText('PoE Camera Install');
+    await expect(camera).toContainText('$50.00');
+    await expect(camera).toContainText('On');
+    await expect(camera).not.toContainText('Needed by the public quote');
+    await expect(page.locator('tbody tr', { hasText: 'CAT6-RUN' })).toContainText('Needed by the public quote');
+    expect(await axeViolations(page)).toEqual([]);
+
+    // Two items, each with a code of its own.
+    const token = Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, 'X');
+    const partCode = `E2E-${token}-PART`;
+    const kitCode = `E2E-${token}-KIT`;
+    async function makeItem(code: string, name: string, price: string): Promise<string> {
+      await page.getByRole('link', { name: 'New item' }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('New item');
+      await page.getByLabel('Code', { exact: true }).fill(code);
+      await page.getByLabel('Name', { exact: true }).fill(name);
+      await page.getByLabel('Category', { exact: true }).fill('Zz E2E');
+      await page.getByLabel('Price (US dollars)').fill(price);
+      await page.getByRole('button', { name: 'Make this item' }).click();
+      await expect(page).toHaveURL(/\/catalog\/lan\/[0-9a-f-]{36}$/);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+      return page.url();
+    }
+    const partUrl = await makeItem(partCode, `E2E part ${token}`, '3.25');
+    const partId = partUrl.split('/').pop() ?? '';
+    await expect(page.locator('.identity')).toContainText(partCode);
+    await expect(page.locator('.price')).toHaveText('$3.25');
+    await page.goto(url('/catalog'));
+    const kitUrl = await makeItem(kitCode, `E2E kit ${token}`, '12.5');
+
+    // The kit gets the part, twice over: the list is saved whole, and the page says so.
+    await page.locator('#part-pick').selectOption({ label: `E2E part ${token} (${partCode})` });
+    await page.locator('#part-new-qty').fill('2');
+    await page.getByRole('button', { name: 'Add part' }).click();
+    await expect(page.locator('aj-catalog-parts .parts li')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Save parts' }).click();
+    await expect(page.locator('aj-catalog-parts')).toContainText('Saved: the parts are updated.');
+    await page.reload();
+    await expect(page.locator('aj-catalog-parts .parts li')).toHaveCount(1);
+    await expect(page.locator('#part-qty-0')).toHaveValue('2');
+    expect(await axeViolations(page)).toEqual([]);
+
+    // The part is used by the kit, and so cannot be deleted while it is.
+    await page.goto(partUrl);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`E2E part ${token}`);
+    await expect(page.locator('.used')).toContainText(kitCode);
+    await expect(page.getByRole('button', { name: 'Delete this item' })).toHaveCount(0);
+    await expect(page.locator('main')).toContainText(`can't be deleted: ${kitCode} has this item as a part`);
+
+    // A price change, saved with the version the page saw.
+    await page.goto(kitUrl);
+    await page.getByLabel('Price (US dollars)').fill('15');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.locator('main')).toContainText('Saved: the item is updated.');
+    await expect(page.locator('.price')).toHaveText('$15.00');
+    await page.reload();
+    await expect(page.locator('.price')).toHaveText('$15.00');
+
+    // Turned off, with the word on the page and in the list's off filter.
+    await page.getByLabel('Active', { exact: true }).uncheck();
+    await expect(page.locator('main')).toContainText('Turned off.');
+    await expect(page.locator('.identity')).toContainText('Off');
+    await page.goto(url(`/catalog?active=off&q=${token}`));
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await expect(page.locator('tbody tr')).toContainText(kitCode);
+    await expect(page.locator('tbody tr')).toContainText('Off');
+    await page.goto(url(`/catalog?active=on&q=${token}`));
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await expect(page.locator('tbody tr')).toContainText(partCode);
+    expect(await axeViolations(page)).toEqual([]);
+
+    // An item the public quote needs: its price can change, but it cannot be turned off, deleted or given another unit type.
+    await page.goto(url('/catalog?q=CAT6-RUN'));
+    await page.locator('tbody tr', { hasText: 'CAT6-RUN' }).getByRole('link').first().click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Cat6 Cable Run');
+    await expect(page.locator('.identity')).toContainText('Needed by the public quote');
+    await expect(page.getByLabel('Active', { exact: true })).toBeDisabled();
+    await expect(page.getByLabel('Active', { exact: true })).toBeChecked();
+    await expect(page.getByLabel('Unit type')).toBeDisabled();
+    await expect(page.getByLabel('Price (US dollars)')).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Delete this item' })).toHaveCount(0);
+    await expect(page.locator('main')).toContainText('The public quote needs this item');
+    expect(await axeViolations(page)).toEqual([]);
+
+    // Taking the part out of the kit frees it to be deleted, in the page and never with a browser dialog; then the kit goes too.
+    await page.goto(kitUrl);
+    await page.getByRole('button', { name: /^Remove E2E-.*-PART from the parts$/ }).click();
+    await page.getByRole('button', { name: 'Save parts' }).click();
+    await expect(page.locator('aj-catalog-parts')).toContainText('Saved: the parts are updated.');
+    page.on('dialog', () => {
+      throw new Error('a browser dialog was opened: the page asks in the page');
+    });
+    await page.goto(partUrl);
+    await page.getByRole('button', { name: 'Delete this item' }).click();
+    await expect(page.locator('.confirm-delete')).toContainText(`Delete E2E part ${token}`);
+    await page.getByRole('button', { name: 'Yes, delete it' }).click();
+    await expect(page).toHaveURL(/\/catalog(\?.*)?$/);
+    await page.goto(url(`/catalog?q=${token}`));
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await expect(page.locator('tbody tr')).toContainText(kitCode);
+    await page.goto(kitUrl);
+    await page.getByRole('button', { name: 'Delete this item' }).click();
+    await page.getByRole('button', { name: 'Yes, delete it' }).click();
+    await expect(page).toHaveURL(/\/catalog(\?.*)?$/);
+    await page.goto(url(`/catalog?q=${token}`));
+    await expect(page.locator('main')).toContainText('No items match these filters.');
+    await page.goto(partUrl);
+    await expect(page.locator('main')).toContainText('Item not found');
+
+    // The car site has no catalog items yet, and says so; the mobile width is as clean.
+    await page.goto(url('/catalog?site=car'));
+    await expect(page.locator('main')).toContainText('This site has no catalog items yet.');
+    await page.setViewportSize({ width: 375, height: 700 });
+    expect(await axeViolations(page)).toEqual([]);
+    await page.goto(url('/catalog'));
+    await expect(page.locator('tbody tr').first()).toBeVisible();
+    expect(await axeViolations(page)).toEqual([]);
+    await page.goto(url('/settings'));
+    await expect(page.locator('.current')).toContainText('$50.00 an hour');
+    expect(await axeViolations(page)).toEqual([]);
+    // The one answer the browser logs is the 404 of the deleted item's page, which this test asked for.
+    expect(await watched.problems([...EXPECTED_FAILURES, url(`/api/admin/lan/catalog/${partId}`)])).toEqual([]);
   });
 
   test('with the API down the sign-in page says so on submit and keeps both fields, and the home page says it cannot tell @down', async ({ page, watched }) => {
