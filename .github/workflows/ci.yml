@@ -25,6 +25,16 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: server/global.json
+      # A throwaway Garage, made by the script the local check uses. The tests run on the runner, so they get the container's
+      # address (`env host`). A missing one fails the storage tests in CI (the test fixture only skips locally). The key is
+      # random and made with the container; it is masked in the log.
+      - name: Start a throwaway Garage
+        run: |
+          scripts/test-s3.sh up
+          scripts/test-s3.sh env host > "$RUNNER_TEMP/s3.env"
+          echo "::add-mask::$(sed -n 's/^TEST_S3_SECRET_ACCESS_KEY=//p' "$RUNNER_TEMP/s3.env")"
+          cat "$RUNNER_TEMP/s3.env" >> "$GITHUB_ENV"
+          rm "$RUNNER_TEMP/s3.env"
       - run: dotnet build server/ActionJackson.slnx
       - run: dotnet format server/ActionJackson.slnx --verify-no-changes --no-restore
       - run: dotnet test server/ActionJackson.slnx --no-build
@@ -102,6 +112,16 @@ jobs:
           Edge__Key=$key Edge__WebRoot=$PWD/build/e2e/sites Edge__ApiUrl=http://127.0.0.1:9 \
             HTTP_PORT=8080 TUNNEL_PORT=8081 ASPNETCORE_HTTP_PORTS= \
             nohup dotnet build/e2e/edge/ActionJackson.Edge.dll >build/e2e/edge.log 2>&1 &
+      # A throwaway Garage for the real API's attachments (the same script as the dotnet job and scripts/web-e2e.sh). The API
+      # runs on the runner, so it gets the container's address (`env host`); the key is random and masked.
+      - name: Start a throwaway Garage
+        working-directory: .
+        run: |
+          scripts/test-s3.sh up
+          scripts/test-s3.sh env host > "$RUNNER_TEMP/s3.env"
+          echo "::add-mask::$(sed -n 's/^TEST_S3_SECRET_ACCESS_KEY=//p' "$RUNNER_TEMP/s3.env")"
+          cat "$RUNNER_TEMP/s3.env" >> "$GITHUB_ENV"
+          rm "$RUNNER_TEMP/s3.env"
       # The real API, on the service's database (it migrates and seeds at start), and a second edge in front of it. One random
       # key for the API and that edge: the API trusts X-Client-IP only on a request that carries it. The wait asks for
       # "db":"ok", not for the port: the API listens only after it migrated, and answers 503 while the database is down.
@@ -111,6 +131,8 @@ jobs:
           key=$(openssl rand -hex 32)
           echo "::add-mask::$key"
           Edge__Key=$key ConnectionStrings__Postgres="Host=localhost;Database=aj_e2e;Username=postgres;Password=test" \
+            S3__ServiceUrl=$TEST_S3_SERVICE_URL S3__Region=$TEST_S3_REGION S3__Bucket=$TEST_S3_BUCKET \
+            S3__AccessKeyId=$TEST_S3_ACCESS_KEY_ID S3__SecretAccessKey=$TEST_S3_SECRET_ACCESS_KEY \
             HTTP_PORT=8110 ASPNETCORE_HTTP_PORTS= \
             nohup dotnet build/e2e/api/ActionJackson.Api.dll >build/e2e/api.log 2>&1 &
           Edge__Key=$key Edge__WebRoot=$PWD/build/e2e/sites Edge__ApiUrl=http://127.0.0.1:8110 \

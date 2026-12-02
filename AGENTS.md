@@ -148,6 +148,11 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
 - `scripts/test-db.sh up` — start the throwaway Postgres (`aj-testdb`) that the data tests use; `scripts/test-db.sh down`
   removes it. `scripts/check.sh` starts it, and `scripts/dotnet.sh` joins its network and sets `TEST_DATABASE_URL`. Without
   it the database tests are skipped locally. In CI (`CI=true`) a missing database fails them.
+- `scripts/test-s3.sh up` — start the throwaway Garage (`aj-tests3`, the image of `deploy/pc/compose.yml`, one node, a bucket and a
+  random key made with the container, on the same network as `aj-testdb`) that the storage tests use; `env [host]` prints the
+  `TEST_S3_*` lines (`host`: the container's address, for a process on the host, as in CI) and `down` removes it. `scripts/check.sh`
+  starts it, and `scripts/dotnet.sh` passes the values on. Without it the `S3AttachmentStore` tests are skipped locally; in CI
+  (`CI=true`) a missing Garage fails them. The endpoint tests use an in-memory store and need no Garage.
 - `Api.Tests` builds a whole application per test class, and docker-mem-guard's default 1 GiB cap was no longer enough for it (it
   peaked near 1 GiB with 830 tests, and the host crashed once the invoice classes were added), so `scripts/dotnet.sh` gives its
   container 2g, no swap (`AJ_DOTNET_MEMORY` overrides it). Keep a new admin test class on `SharedAdminHost`; the invoice classes are
@@ -302,7 +307,45 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   Completed (`QuoteWorkflow.AllowedFrom(status, hasLiveInvoice)`, the one copy): the quote detail's `allowedStatuses` says so, it also
   has `invoice` (`{ invoiceNumber, status }` of the live one, or null) and `canInvoice`, and a move checks the invoice after its
   conditional UPDATE, in the same transaction ("This quote has invoice INV-2026-0003. Cancel the invoice first."), so a conversion and
-  a move take turns. **No email**, PDF or attachment: that is unit 16.
+  a move take turns. **No email** or PDF: that is not built (the attachments are in the next paragraph).
+- Admin attachments (`Admin/AttachmentAdmin.cs`): an admin attaches PDF, JPEG, PNG, GIF, plain text, DOC and DOCX files to a quote, an
+  invoice or an appointment. Every route is on `MapAdmin()` and names a site that is exactly `lan` or `car` and the owner by its own route
+  shape (`quotes/{quoteNumber}`, `invoices/{invoiceNumber}`, `appointments/{id}`, the same lookups as those details), else a 404, and reads
+  that site's own `BusinessDbContext`. `GET .../attachments` is `{ items }` oldest first (`id`, `fileName`, `contentType`, `sizeBytes`,
+  `uploadedBy`, `createdAt`). `POST .../attachments` is `multipart/form-data` with exactly one file part, the field `file` (**one file per
+  request**: Cloudflare's free plan refuses a body over 100 MB, so the page sends several files one request each, in turn); the body is
+  **streamed with `MultipartReader`, never `IFormFile` or form buffering**, to a temporary file in the container (deleted in `finally`) while
+  its SHA-256 and size are counted, and the `upload` rate limit (20 per 15 minutes) applies on top of the group's. 201 with the item. A body
+  that is not multipart is a 415, no file part or two is a 400, an empty file a 400, a file over 50 MiB (52,428,800 bytes, **counted while
+  streaming, not trusted from `Content-Length`**) a 413 the moment it is passed, with nothing stored and no row. At most 20 live attachments
+  per owner (a 409 sentence), checked under a transaction-scoped advisory lock on the site, owner type and owner id; the owner's own
+  `updated_at` is never touched, so an upload never 409s a concurrent edit. `GET .../attachments/{attachmentId}` streams the object (the
+  `download` rate limit, 100 per 5 minutes) and `DELETE` is a 204 (any admin, no version body: an attachment never changes); the id is a
+  hyphenated GUID that must belong to **that owner on that site** and not be deleted, else a 404 (an attachment of another owner, or of
+  the other site, is a 404 too). **The type is decided by the file's bytes** (`AttachmentTypes` in Core, the only copy; the client's
+  `Content-Type`, the part's MIME header and the extension never widen it): PDF `%PDF-`, JPEG `FF D8 FF`, PNG's 8 bytes, GIF `GIF87a` or
+  `GIF89a`; DOCX is a ZIP that opens, has `[Content_Types].xml` and `word/document.xml` and has at most 10,000 entries (any other ZIP is
+  refused); DOC is the OLE signature **and** a `.doc` name (an OLE file is also xls or msi: the name narrows a type the bytes already
+  decided); plain text is none of those, valid UTF-8, with no NUL or other control byte but tab, CR, LF and FF, **and** a `.txt` name, stored
+  as `text/plain; charset=utf-8`. Anything else is a 400 "This type of file can't be attached. Use PDF, JPEG, PNG, GIF, text, DOC or DOCX."
+  and the stored `content_type` is the detected one. The object key is `{site}/{owner type}/{attachmentId}`, never the file name; the stored
+  `file_name` (`AttachmentFileName`) is display text only: the part's name with any path stripped (`/` and `\`), NFC, control and
+  bidi-override characters removed, at most 255 characters keeping the extension, and `file.<ext>` when nothing is left. A download answers
+  with the stored type, `Content-Length`, `Content-Disposition: attachment` (an ASCII `filename` and an RFC 5987 `filename*`, never
+  inline), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'` and `Cache-Control: private, no-store`.
+  **Order of writes:** an upload puts the object first, then inserts the row and the `attachment-add` audit row in one transaction (`{
+  ownerType, owner, contentType, sizeBytes }`, never the file name); a failed or refused transaction deletes the object (best effort,
+  logged). A delete sets `deleted_at` and writes `attachment-remove` in one transaction, then deletes the object (best effort: a failure is
+  logged and the row keeps its key for a later sweep); a download whose object is missing is a 404, logged. **Storage** is Garage through
+  `AWSSDK.S3` (`S3AttachmentStore` behind `IAttachmentStore`, path style, checksums only when required: Garage refuses the SDK's default
+  trailing checksums). `S3__ServiceUrl`, `S3__Region`, `S3__Bucket`, `S3__AccessKeyId` and `S3__SecretAccessKey` (already in
+  `deploy/pc/compose.yml` and `.env`) are optional together: with none set the attachment routes answer 503 "File storage is not set up."
+  and the rest of the API works, with some set and not all, startup fails (naming the setting, never a value); Garage unreachable is a 503
+  on these routes only, and `/healthz` does not ask Garage (public pages never depend on it). **The size limit is raised only where it must
+  be:** the endpoint raises `IHttpMaxRequestBodySizeFeature` to 50 MiB and 64 KiB of multipart framing for itself, and the edge
+  (`UploadLimitMiddleware`) does the same for exactly `POST /api/admin/{lan|car}/{quotes|invoices|appointments}/{owner}/attachments`; every
+  other path keeps Kestrel's default of about 30 MB, and the body is streamed through the edge, never buffered. **No email**, thumbnail or
+  virus scan.
 - Admin availability (`Admin/AvailabilityAdmin.cs`): `GET /api/admin/{site}/availability` is the rules, the blackout dates from today
   on and a `version` (the SHA-256 of the canonical rules). `PUT .../availability/rules { rules, expectedVersion }` replaces the whole
   set in one transaction under the site's `rules` advisory lock; a stale version is a 409; each rule is a day 0 to 6 (once), `opens` and
@@ -396,8 +439,9 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   the build on an inline event handler or `javascript:` URL. The edge adds the rest as a header (no `script-src`): both
   policies are enforced, so scripts are controlled by the meta and everything else by the header.
 - `scripts/web-e2e.sh` (after a build) publishes the edge and the API, stages `build/e2e/sites`, and starts in containers, with a
-  random key: an edge whose API is down, a real API on a fresh database of the throwaway Postgres (`scripts/test-db.sh`;
-  the script waits for `/healthz` to say `"db":"ok"`, the database is dropped on exit, and the deployed stack is never
+  random key: an edge whose API is down, a real API on a fresh database of the throwaway Postgres (`scripts/test-db.sh`; the throwaway Garage, `scripts/test-s3.sh`,
+  gives it its `S3__*` values, read from its `env` and handed over by name, never printed; CI's `web` job does the same with the
+  container's address; the script waits for `/healthz` to say `"db":"ok"`, the database is dropped on exit, and the deployed stack is never
   touched) and a second edge in front of it. It runs Playwright (Chromium, image `playwright:v<version>-noble`) by Host
   name, with axe `wcag2aaa`, and removes its containers and network on exit. `EDGE_ORIGIN` is the API-down edge, which every
   spec uses; `EDGE_API_ORIGIN` is the edge with the API, used by `e2e/lan-forms.spec.ts`, `lan-quote.spec.ts` and
@@ -510,6 +554,15 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   it is saved again in the builder; invoices never change; no email). Every amount shown comes from the API and is only formatted. The site, the
   id and the filters in the address are untrusted: an id that is not a hyphenated GUID, or a site that is not `lan` or `car`, is "not found" without
   a call.
+- Admin (web), the files (`attachments/`). The quote, invoice and appointment pages each have a **Files** panel (`<aj-attachments-panel>`, one
+  component for the three): the list from `GET .../attachments` (name as a plain download link to `GET .../attachments/{id}`, which the
+  session cookie carries; a type word from the stored content type, the size formatted with `Intl.NumberFormat`, who added it and the Chicago
+  date), an `<input type="file" multiple>` with a visible "Add files" label (`accept` is a hint only: **the page never decides the type**, the
+  API's bytes check does) and a remove button that asks in the page (no `window.confirm`). A pick of more than 5 files is refused in the page
+  with a sentence and sends nothing; a file over 50 MiB is refused before it is sent (the API checks too). The files are sent **one request
+  each, in turn** (`ApiClient.upload`, `HttpClient` with `reportProgress`, the antiforgery header like every write), each with its progress
+  and its result in words, the API's own sentence for a 400, 409, 413 or 503; the list is read again after each change. The route values are
+  the detail page's own and are untrusted. The panel promises nothing the API does not do: no email, no preview.
 - `e2e/admin.spec.ts` signs in for real: its `@up` tests run in the Playwright project `admin-api-up`, whose browser maps
   `*.localhost` to `EDGE_API_TUNNEL_ORIGIN`, the tunnel listener (8081 in `scripts/web-e2e.sh`, 8091 in CI) of the edge with the
   API, because only that listener tells the API the request is https (Chromium treats `http://*.localhost` as a secure context and

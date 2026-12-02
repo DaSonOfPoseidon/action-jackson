@@ -182,7 +182,8 @@ Cloudflare tunnel (cloudflared on the Pi): apex · www · lan · car · dev · a
   over and never priced again.
 - **Files:**
   - Allowed types: PDF, JPEG, PNG, GIF, plain text, DOC, DOCX, decided by magic bytes.
-  - Limits: 50 MB per file, 5 per request.
+  - Limits: 50 MiB per file, one file per request (Cloudflare's free plan refuses a body over 100 MB); the page takes at most 5 files
+    per pick and sends them one request each, in turn. At most 20 per owner.
   - Attached to a quote, invoice or appointment. Admin only.
 - **Admin:**
   - Lockout after 5 failed attempts, for 30 min.

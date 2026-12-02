@@ -26,7 +26,7 @@ internal static class EdgeExtensions
         return builder;
     }
 
-    // The middleware, in this order: security headers, error handler, /healthz, redirects, then the /api proxy
+    // The middleware, in this order: security headers, error handler, /healthz, redirects, the upload body limit, then the /api proxy
     // endpoint, and the site files for everything else.
     public static WebApplication UseEdge(this WebApplication app)
     {
@@ -34,6 +34,7 @@ internal static class EdgeExtensions
         app.UseExceptionHandler(errors => errors.Run(WriteServerErrorAsync));
         app.UseMiddleware<HealthMiddleware>();
         app.UseMiddleware<RedirectMiddleware>();
+        app.UseMiddleware<UploadLimitMiddleware>();
 
         // /api and /api/*, on every host, with any method. Matched by routing before the files middleware runs.
         app.Map("/api", (HttpContext context, ApiProxy proxy) => proxy.HandleAsync(context));

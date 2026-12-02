@@ -1,10 +1,10 @@
 import { PLATFORM_ID } from '@angular/core';
-import { provideHttpClient, withFetch } from '@angular/common/http';
+import { HttpEventType, provideHttpClient, withFetch } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 import { SITE_KEY } from '../sites/site-key';
-import { ApiClient } from './api-client';
+import { type ApiUploadEvent, ApiClient } from './api-client';
 import type { ApiProblem } from './api-problem';
 
 function setup(platform: 'browser' | 'server' = 'browser') {
@@ -245,5 +245,68 @@ describe('ApiClient', () => {
     expect(error.title).toBe('Not available while the page is prerendered');
     http.expectNone('/api/lan/quotes/pricing');
     expect(api.online()).toBe(true);
+  });
+
+  describe('upload', () => {
+    const form = () => {
+      const data = new FormData();
+      data.append('file', new Blob(['hello']), 'a.txt');
+      return data;
+    };
+
+    it('posts the form as it is, with no content type of ours, and reports progress then the answer', async () => {
+      const { api, http } = setup();
+      const data = form();
+      const events: ApiUploadEvent<{ id: string }>[] = [];
+      const finished = new Promise<void>((resolve, reject) =>
+        api.upload<{ id: string }>('quotes/12345678/attachments', data).subscribe({ next: (e) => events.push(e), error: reject, complete: resolve }),
+      );
+
+      const req = http.expectOne('/api/lan/quotes/12345678/attachments');
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toBe(data);
+      expect(req.request.headers.has('Content-Type')).toBe(false);
+      expect(req.request.reportUploadProgress).toBe(true);
+      req.event({ type: HttpEventType.Sent });
+      req.event({ type: HttpEventType.UploadProgress, loaded: 50, total: 100 });
+      req.flush({ id: 'x' });
+      await finished;
+
+      expect(events).toEqual([
+        { kind: 'progress', loaded: 50, total: 100 },
+        { kind: 'done', body: { id: 'x' } },
+      ]);
+      expect(api.online()).toBe(true);
+    });
+
+    it('fails with the problem the API sent, and a 503 makes the client offline', async () => {
+      const { api, http } = setup();
+      const refused = failure(firstValueFrom(api.upload('quotes/12345678/attachments', form())));
+      http
+        .expectOne('/api/lan/quotes/12345678/attachments')
+        .flush(problem(413, { detail: 'That file is too large.' }), { status: 413, statusText: 'Payload Too Large' });
+      const error = await refused;
+      expect(error.status).toBe(413);
+      expect(error.detail).toBe('That file is too large.');
+      expect(api.online()).toBe(true);
+
+      const down = failure(firstValueFrom(api.upload('quotes/12345678/attachments', form())));
+      http.expectOne('/api/lan/quotes/12345678/attachments').flush(problem(503), { status: 503, statusText: 'Service Unavailable' });
+      expect((await down).status).toBe(503);
+      expect(api.online()).toBe(false);
+    });
+
+    it('refuses a path that is not plain segments, like every other call', () => {
+      const { api } = setup();
+      expect(() => api.upload('../x', form())).toThrow(/Invalid API path/);
+      expect(() => api.upload('a//b', form())).toThrow(/Invalid API path/);
+    });
+
+    it('makes no request on the server (prerender)', async () => {
+      const { api, http } = setup('server');
+      const error = await failure(firstValueFrom(api.upload('quotes/12345678/attachments', form())));
+      expect(error.status).toBe(0);
+      http.expectNone('/api/lan/quotes/12345678/attachments');
+    });
   });
 });

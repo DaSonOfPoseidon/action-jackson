@@ -1,3 +1,4 @@
+using ActionJackson.Api.Attachments;
 using ActionJackson.Api.Platform;
 
 namespace ActionJackson.Api.Admin;
@@ -196,6 +197,36 @@ public static class AdminEndpoints
             (CatalogAdmin catalog, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
                 catalog.DeleteAsync(site, id, http, cancellationToken))
             .RequireAuthorization(AdminPolicies.SuperAdmin);
+
+        // Files on a quote, an invoice or an appointment. One route set per kind of owner, each on its own record's route shape.
+        // The upload and download rate limits sit on top of the group's admin limit (a filter: the middleware applies one
+        // policy per endpoint). The type is decided by the file's bytes in Core; the cap and the framing are Core's too.
+        foreach (var (kind, segment) in AttachmentAdmin.Owners)
+        {
+            var root = $"/{{site}}/{segment}/{{owner}}/attachments";
+
+            admin.MapGet(
+                root,
+                (AttachmentAdmin attachments, string site, string owner, HttpContext http, CancellationToken cancellationToken) =>
+                    attachments.ListAsync(kind, site, owner, http, cancellationToken));
+
+            admin.MapPost(
+                root,
+                (AttachmentAdmin attachments, string site, string owner, HttpContext http, CancellationToken cancellationToken) =>
+                    attachments.UploadAsync(kind, site, owner, http, cancellationToken))
+                .AddEndpointFilter(new PolicyLimitFilter(RateLimitPolicies.Upload));
+
+            admin.MapGet(
+                $"{root}/{{attachmentId}}",
+                (AttachmentAdmin attachments, string site, string owner, string attachmentId, HttpContext http, CancellationToken cancellationToken) =>
+                    attachments.DownloadAsync(kind, site, owner, attachmentId, http, cancellationToken))
+                .AddEndpointFilter(new PolicyLimitFilter(RateLimitPolicies.Download));
+
+            admin.MapDelete(
+                $"{root}/{{attachmentId}}",
+                (AttachmentAdmin attachments, string site, string owner, string attachmentId, HttpContext http, CancellationToken cancellationToken) =>
+                    attachments.DeleteAsync(kind, site, owner, attachmentId, http, cancellationToken));
+        }
 
         return admin;
     }

@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { type FormStatusError } from '@aj/shared';
 import { map } from 'rxjs';
+import { AttachmentsPanel } from '../attachments/attachments-panel';
 import { statusOf } from '../consultations/consultation-api';
 import { siteLabel } from '../consultations/consultation-models';
 import { type AdminStatusState, AdminStatus } from '../ui/admin-status';
@@ -52,7 +53,7 @@ interface Sent {
 @Component({
   selector: 'aj-appointment-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminStatus, AppointmentStatusBadge, DetailPanel, RouterLink, SiteBadge],
+  imports: [AdminStatus, AppointmentStatusBadge, AttachmentsPanel, DetailPanel, RouterLink, SiteBadge],
   styleUrl: './appointment-detail.css',
   template: `
     <p class="back"><a [routerLink]="['/appointments']" [queryParams]="memory.params()">Back to appointments</a></p>
@@ -254,6 +255,8 @@ interface Sent {
               </aj-detail-panel>
             </div>
           </div>
+
+          <aj-attachments-panel [site]="d.site" kind="appointments" [owner]="d.id" />
         }
       }
     }

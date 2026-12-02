@@ -1,7 +1,7 @@
 import { isPlatformServer } from '@angular/common';
-import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpEventType, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Injectable, PLATFORM_ID, inject, signal } from '@angular/core';
-import { type Observable, catchError, tap, throwError } from 'rxjs';
+import { type Observable, catchError, filter, map, tap, throwError } from 'rxjs';
 import { SITE_KEY } from '../sites/site-key';
 import { type ApiProblem, isOffline, toApiProblem } from './api-problem';
 
@@ -13,6 +13,11 @@ const PATH = /^(?!\.{1,2}(?:\/|$))[A-Za-z0-9_~-][A-Za-z0-9._~-]*(?:\/(?!\.{1,2}(
 export interface ApiRequestOptions {
   readonly headers?: Readonly<Record<string, string>>;
 }
+
+// What an upload reports: how far the bytes have gone (while they are going), then the API's answer.
+export type ApiUploadEvent<T> =
+  | { readonly kind: 'progress'; readonly loaded: number; readonly total: number | undefined }
+  | { readonly kind: 'done'; readonly body: T };
 
 // A thin client for the same-origin API: /api/<site>/<path>. The edge proxies it to the PC, and answers a 503 problem
 // when the PC is off. Failures are ApiProblems. `online` is the offline banner's input: a 503 or a network failure
@@ -49,6 +54,42 @@ export class ApiClient {
   // A DELETE may carry a body (a json object), for a call that names the version it removes from.
   delete<T>(path: string, body?: unknown, options?: ApiRequestOptions): Observable<T> {
     return this.request<T>('DELETE', path, body, undefined, options);
+  }
+
+  // Sends a form (a file and its fields) as multipart. The body is a FormData, so no Content-Type is set here: the browser writes
+  // it, with the boundary. Angular's own XSRF handling adds the antiforgery header to this POST like it does to the JSON writes.
+  // The observable reports progress while the bytes go, then the answer; a failure is an ApiProblem, as for every call.
+  // Upload progress needs the XHR backend (`withXhr()`, which `provideSite('admin')` sets): the fetch backend throws for it,
+  // so only the admin app may call this.
+  upload<T>(path: string, form: FormData): Observable<ApiUploadEvent<T>> {
+    if (!PATH.test(path)) {
+      throw new Error(`Invalid API path "${path}": use plain segments, such as "quotes/pricing".`);
+    }
+    if (this.server) {
+      const problem: ApiProblem = { status: 0, title: 'Not available while the page is prerendered' };
+      return throwError(() => problem);
+    }
+    return this.http.post<T>(`/api/${this.site}/${path}`, form, { observe: 'events', reportUploadProgress: true }).pipe(
+      map((event): ApiUploadEvent<T> | null => {
+        if (event.type === HttpEventType.UploadProgress) {
+          return { kind: 'progress', loaded: event.loaded, total: event.total };
+        }
+        return event.type === HttpEventType.Response ? { kind: 'done', body: event.body as T } : null;
+      }),
+      filter((event): event is ApiUploadEvent<T> => event !== null),
+      tap((event) => {
+        if (event.kind === 'done') {
+          this.onlineState.set(true);
+        }
+      }),
+      catchError((error: unknown) => {
+        const problem = toApiProblem(error);
+        if (isOffline(problem)) {
+          this.onlineState.set(false);
+        }
+        return throwError(() => problem);
+      }),
+    );
   }
 
   private request<T>(

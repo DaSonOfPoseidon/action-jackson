@@ -1,4 +1,4 @@
-import { type HttpFeature, type HttpFeatureKind, provideHttpClient, withFetch } from '@angular/common/http';
+import { type HttpFeature, type HttpFeatureKind, provideHttpClient, withFetch, withXhr } from '@angular/common/http';
 import { type EnvironmentProviders, makeEnvironmentProviders, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { provideClientHydration, withEventReplay } from '@angular/platform-browser';
 import { provideSeo } from './seo/seo';
@@ -7,7 +7,9 @@ import type { SiteKey } from './sites/site-registry';
 import { provideTheme } from './theme/theme';
 
 // What every app's app.config needs from the shared library, in one call: the app's own key, the site's theme tokens,
-// fetch-based HttpClient (for the API client), and global error listeners. Change detection is zoneless (Angular
+// an HttpClient (for the API client), and global error listeners. The public apps' HttpClient is fetch-based; the admin's is
+// XMLHttpRequest-based, because the fetch backend cannot report an upload's progress and refuses a request that asks for it
+// (the admin's attachments panel shows it). Change detection is zoneless (Angular
 // 22's default: no zone.js is installed).
 //
 // A public app is prerendered, so it also gets hydration (with event replay: a click before hydration is replayed
@@ -19,7 +21,7 @@ export function provideSite(key: SiteKey, ...httpFeatures: HttpFeature<HttpFeatu
   return makeEnvironmentProviders([
     { provide: SITE_KEY, useValue: key },
     provideBrowserGlobalErrorListeners(),
-    provideHttpClient(withFetch(), ...httpFeatures),
+    provideHttpClient(key === 'admin' ? withXhr() : withFetch(), ...httpFeatures),
     provideTheme(),
     ...(key === 'admin' ? [] : [provideClientHydration(withEventReplay()), provideSeo()]),
   ]);

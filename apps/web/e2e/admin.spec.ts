@@ -42,8 +42,13 @@
 //               tests read the $50.00 labor rate), the catalog list and its filters, two items made with a code of their own, a parts
 //               list saved and edited, one price change, one turn off, two deletes, the page of an item the public quote needs, axe.
 //               It never changes CAMERA-INSTALL, which the quote and invoice tests read, nor any item the public quote needs.
+//   192.0.2.22  1 sign-in of the shared account, then the files test: 1 public whole-home quote (1 of the 3 per 15 minutes), 3 uploads
+//               (of the 20 per 15 minutes: two files stored and one refused for its bytes), 1 download, about 30 admin calls (of 100):
+//               the quote, its files read again after each change, one removal, axe at two widths. It needs the API's Garage
+//               (scripts/web-e2e.sh and the CI web job start one), and posts no other public form.
 // Wrong passwords of the real account are 1 in the whole run: five in a row would lock it for 30 minutes, and any sign-in
 // resets the count. The 429 test uses an unknown email so it can never lock the account everyone else signs in with.
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { axeViolations, hydrated } from './lan-helpers';
@@ -909,6 +914,78 @@ test.describe('the admin sign-in against the real API', () => {
     expect(await axeViolations(page)).toEqual([]);
     // The one answer the browser logs is the 404 of the deleted item's page, which this test asked for.
     expect(await watched.problems([...EXPECTED_FAILURES, url(`/api/admin/lan/catalog/${partId}`)])).toEqual([]);
+  });
+
+  test('files are attached to a quote, listed, downloaded byte for byte, refused by their bytes and removed @up', async ({ page, watched }) => {
+    test.setTimeout(120_000);
+    await asClient(page, '192.0.2.22');
+    const token = `Zf${Array.from(Date.now().toString(), (digit) => 'abcdefghij'[Number(digit)]).join('')}`;
+    const name = `${token} Green`;
+    await openSignIn(page);
+    const number = await createWholeHomeQuote(page, name, `${token.toLowerCase()}@example.test`);
+    expect(number).toMatch(/^[0-9]{8}$/);
+
+    await page.goto(url(`/quotes/lan/${number}`));
+    await expect(page).toHaveURL(url(`/login?next=%2Fquotes%2Flan%2F${number}`));
+    await hydrated(page);
+    await fillAndSubmit(page, EMAIL, password());
+    await expect(page).toHaveURL(url(`/quotes/lan/${number}`));
+    const files = page.locator('aj-attachments-panel');
+    await expect(files.getByRole('heading', { level: 2, name: 'Files' })).toBeVisible();
+    await expect(files).toContainText('No file is attached yet.');
+
+    // Two real files, picked together: each is its own request, in turn, and each is listed afterwards.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n');
+    await page.getByLabel('Add files').setInputFiles([
+      { name: 'wall-plate.png', mimeType: 'image/png', buffer: png },
+      { name: 'scope of work.pdf', mimeType: 'application/pdf', buffer: pdf },
+    ]);
+    await expect(files).toContainText('wall-plate.png: Added.');
+    await expect(files).toContainText('scope of work.pdf: Added.');
+    const rows = files.locator('li.file');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText('wall-plate.png');
+    await expect(rows.nth(0)).toContainText('PNG');
+    await expect(rows.nth(1)).toContainText('scope of work.pdf');
+    await expect(rows.nth(1)).toContainText('PDF');
+    await expect(rows.nth(1)).toContainText(`Added by ${EMAIL}`);
+
+    // The download is a plain link, and the bytes that come back are the bytes that went in, as an attachment under its name.
+    const download = page.waitForEvent('download');
+    await files.getByRole('link', { name: 'scope of work.pdf' }).click();
+    const received = await download;
+    expect(received.suggestedFilename()).toBe('scope of work.pdf');
+    expect(readFileSync(await received.path()).equals(pdf)).toBe(true);
+
+    // The type is the bytes': a program named like a PDF is refused with the API's sentence, and nothing is added.
+    const upload = url(`/api/admin/lan/quotes/${number}/attachments`);
+    await page.getByLabel('Add files').setInputFiles([{ name: 'invoice.pdf', mimeType: 'application/pdf', buffer: Buffer.from('MZ\u0090\u0000\u0003\u0000\u0000\u0000', 'latin1') }]);
+    await expect(files).toContainText("invoice.pdf: Not added. This type of file can't be attached. Use PDF, JPEG, PNG, GIF, text, DOC or DOCX.");
+    await expect(rows).toHaveCount(2);
+
+    // More than 5 in a pick is refused in the page, and sends nothing.
+    await page.getByLabel('Add files').setInputFiles(['a', 'b', 'c', 'd', 'e', 'f'].map((letter) => ({ name: `${letter}.txt`, mimeType: 'text/plain', buffer: Buffer.from(letter) })));
+    await expect(files).toContainText('Choose at most 5 files at a time. You chose 6. Nothing was sent.');
+    await expect(rows).toHaveCount(2);
+    expect(await axeViolations(page)).toEqual([]);
+
+    // Removing asks first, in the page, and the list is read again.
+    await files.getByRole('button', { name: 'Remove wall-plate.png' }).click();
+    await expect(files).toContainText('Remove this file?');
+    await files.getByRole('button', { name: 'Yes, remove it' }).click();
+    await expect(files).toContainText('Removed wall-plate.png.');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0)).toContainText('scope of work.pdf');
+    await page.reload();
+    await expect(files.locator('li.file')).toHaveCount(1);
+
+    // The mobile width is as clean.
+    await page.setViewportSize({ width: 375, height: 700 });
+    await expect(files.locator('li.file')).toHaveCount(1);
+    expect(await axeViolations(page)).toEqual([]);
+    // The one answer the browser logs is the 400 of the refused file, which this test asked for.
+    expect(await watched.problems([...EXPECTED_FAILURES, upload])).toEqual([]);
   });
 
   test('with the API down the sign-in page says so on submit and keeps both fields, and the home page says it cannot tell @down', async ({ page, watched }) => {

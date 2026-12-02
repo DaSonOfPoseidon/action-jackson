@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { type FormStatusError } from '@aj/shared';
 import { map } from 'rxjs';
 import { addDays, dayLong, todayInChicago } from '../appointments/appointment-models';
+import { AttachmentsPanel } from '../attachments/attachments-panel';
 import { statusOf } from '../consultations/consultation-api';
 import { formatWhen, siteLabel } from '../consultations/consultation-models';
 import { type AdminStatusState, AdminStatus } from '../ui/admin-status';
@@ -36,7 +37,7 @@ type Field = keyof typeof FIELDS;
 @Component({
   selector: 'aj-invoice-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminStatus, DetailPanel, InvoicePayments, InvoiceStatusBadge, RouterLink, SiteBadge],
+  imports: [AdminStatus, AttachmentsPanel, DetailPanel, InvoicePayments, InvoiceStatusBadge, RouterLink, SiteBadge],
   styleUrl: './invoice-detail.css',
   template: `
     <p class="back"><a [routerLink]="['/invoices']" [queryParams]="memory.params()">Back to invoices</a></p>
@@ -245,6 +246,8 @@ type Field = keyof typeof FIELDS;
           </aj-detail-panel>
 
           <aj-invoice-payments [detail]="d" (changed)="applied($event)" (stale)="reload()" />
+
+          <aj-attachments-panel [site]="d.site" kind="invoices" [owner]="d.invoiceNumber" />
         }
       }
     }

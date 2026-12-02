@@ -8,6 +8,7 @@ import { statusOf } from '../consultations/consultation-api';
 import { type AdminStatusState, AdminStatus } from '../ui/admin-status';
 import { AppointmentStatusBadge, InvoiceStatusBadge, QuoteStatusBadge, SiteBadge } from '../ui/badges';
 import { DetailPanel } from '../ui/detail-panel';
+import { AttachmentsPanel } from '../attachments/attachments-panel';
 import { InvoiceApi } from '../invoices/invoice-api';
 import { QuoteApi } from './quote-api';
 import { QuoteBuilder } from './quote-builder';
@@ -26,7 +27,7 @@ const NOT_GIVEN = 'Not given';
 @Component({
   selector: 'aj-quote-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminStatus, AppointmentStatusBadge, DetailPanel, InvoiceStatusBadge, QuoteBuilder, QuoteStatusBadge, RouterLink, SiteBadge],
+  imports: [AdminStatus, AppointmentStatusBadge, AttachmentsPanel, DetailPanel, InvoiceStatusBadge, QuoteBuilder, QuoteStatusBadge, RouterLink, SiteBadge],
   styleUrl: './quote-detail.css',
   template: `
     <p class="back"><a [routerLink]="['/quotes']" [queryParams]="memory.params()">Back to quotes</a></p>
@@ -220,6 +221,8 @@ const NOT_GIVEN = 'Not given';
               </dl>
             </aj-detail-panel>
           }
+
+          <aj-attachments-panel [site]="d.site" kind="quotes" [owner]="d.quoteNumber" />
         }
       }
     }

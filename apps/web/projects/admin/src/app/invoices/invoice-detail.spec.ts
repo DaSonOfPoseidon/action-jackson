@@ -9,6 +9,7 @@ import { InvoiceListMemory } from './invoice-filters';
 import { UPDATED, detail, draft, line, payment, problem } from './invoice-fixtures';
 import { InvoiceDetailPage } from './invoice-detail';
 import { type InvoiceDetail } from './invoice-models';
+import { answerFiles } from '../attachments/attachment-fixtures';
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 const URL = (site: string, number: string) => `/api/admin/${site}/invoices/${number}`;
@@ -64,7 +65,9 @@ async function setup(site = 'lan', number = 'INV-2026-0001') {
 describe('InvoiceDetailPage', () => {
   afterEach(() => {
     vi.useRealTimers();
-    TestBed.inject(HttpTestingController).verify();
+    const http = TestBed.inject(HttpTestingController);
+    answerFiles(http);
+    http.verify();
   });
 
   describe('the invoice', () => {

@@ -1,0 +1,91 @@
+:host {
+  display: block;
+}
+
+.files {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--aj-surface-raised);
+}
+
+.file:first-child {
+  border-top: 0;
+}
+
+.file-main {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+/* A long name wraps, so a phone never scrolls sideways. */
+.file-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.file-meta {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.file-actions {
+  flex: 0 0 auto;
+}
+
+.ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  font-weight: 600;
+}
+
+.remove-status {
+  display: block;
+  margin-bottom: 1rem;
+}
+
+.adder {
+  margin-top: 1rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--aj-surface-raised);
+}
+
+.file-input {
+  display: block;
+  max-width: 100%;
+  margin-top: 0.25rem;
+  color: var(--aj-text);
+  font: inherit;
+}
+
+.hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+}
+
+.results ul {
+  margin: 1rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.results li {
+  margin-bottom: 0.375rem;
+  overflow-wrap: anywhere;
+}
+
+.result-name {
+  font-weight: 600;
+}
