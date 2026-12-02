@@ -58,6 +58,13 @@ public static class DatabaseSeed
         await transaction.CommitAsync(cancellationToken);
     }
 
+    private static readonly Lazy<IReadOnlySet<string>> LanCodes = new(() =>
+        LanCatalog.Load().Items.Select(item => item.Code).ToHashSet(StringComparer.Ordinal));
+
+    // The codes the seeder puts back at every start when they are missing: the embedded file's, for lan. Car has no catalog items
+    // yet. The one list the seeder and the admin's catalog editor share, so an item the seeder would bring back is never deleted.
+    public static bool IsSeededCatalogCode(Site site, string code) => site == Site.Lan && LanCodes.Value.Contains(code);
+
     // Each catalog item is inserted only if its code is missing. The bill of materials is added only
     // for the items inserted now, so a component an admin removed from an existing item stays removed.
     private static async Task SeedCatalogAsync(LanDbContext lan, LanCatalog catalog, CancellationToken cancellationToken)

@@ -24,6 +24,12 @@ public static class AuditActions
     public const string AvailabilityRulesUpdate = "availability-rules-update";
     public const string BlackoutAdd = "blackout-add";
     public const string BlackoutRemove = "blackout-remove";
+    public const string SettingsUpdate = "settings-update";
+    public const string CatalogCreate = "catalog-create";
+    public const string CatalogUpdate = "catalog-update";
+    public const string CatalogActive = "catalog-active";
+    public const string CatalogComponents = "catalog-components";
+    public const string CatalogDelete = "catalog-delete";
 
     // What the audit rows of a user are about (core.audit_log.entity_type).
     public const string UserEntity = "user";
@@ -32,6 +38,11 @@ public static class AuditActions
     public const string QuoteEntity = "quote";
     public const string InvoiceEntity = "invoice";
     public const string AvailabilityEntity = "availability";
+    public const string SettingsEntity = "settings";
+    public const string CatalogEntity = "catalog-item";
+
+    // The entity id of the audit row of a site's labor rate (the one setting the admin edits).
+    public const string LaborRateId = "labor-rate";
 
     // The entity id of the audit row of a site's whole opening-rule set (a blackout's is its date).
     public const string RulesId = "rules";

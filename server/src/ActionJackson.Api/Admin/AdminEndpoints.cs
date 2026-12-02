@@ -148,6 +148,55 @@ public static class AdminEndpoints
             (AvailabilityAdmin availability, string site, string date, HttpContext http, CancellationToken cancellationToken) =>
                 availability.RemoveBlackoutAsync(site, date, http, cancellationToken));
 
+        // Each site's settings (the labor rate) and catalog. Everything names one site in the route, and the handler checks it is
+        // lan or car; the id is a GUID, checked in the handler. Deleting an item is for a superadmin only, on top of the group's
+        // policy (AdminRouteInvariantTests lists it).
+        admin.MapGet(
+            "/{site}/settings",
+            (SettingsAdmin settings, string site, HttpContext http, CancellationToken cancellationToken) =>
+                settings.GetAsync(site, http, cancellationToken));
+
+        admin.MapPut(
+            "/{site}/settings",
+            (SettingsAdmin settings, string site, HttpContext http, CancellationToken cancellationToken) =>
+                settings.PutAsync(site, http, cancellationToken));
+
+        admin.MapGet(
+            "/{site}/catalog",
+            (CatalogAdmin catalog, string site, HttpContext http, CancellationToken cancellationToken) =>
+                catalog.ListAsync(site, http, cancellationToken));
+
+        admin.MapPost(
+            "/{site}/catalog",
+            (CatalogAdmin catalog, string site, HttpContext http, CancellationToken cancellationToken) =>
+                catalog.CreateAsync(site, http, cancellationToken));
+
+        admin.MapGet(
+            "/{site}/catalog/{id}",
+            (CatalogAdmin catalog, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                catalog.GetAsync(site, id, http, cancellationToken));
+
+        admin.MapPut(
+            "/{site}/catalog/{id}",
+            (CatalogAdmin catalog, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                catalog.PutAsync(site, id, http, cancellationToken));
+
+        admin.MapPatch(
+            "/{site}/catalog/{id}/active",
+            (CatalogAdmin catalog, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                catalog.PatchActiveAsync(site, id, http, cancellationToken));
+
+        admin.MapPut(
+            "/{site}/catalog/{id}/components",
+            (CatalogAdmin catalog, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                catalog.PutComponentsAsync(site, id, http, cancellationToken));
+
+        admin.MapDelete(
+            "/{site}/catalog/{id}",
+            (CatalogAdmin catalog, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                catalog.DeleteAsync(site, id, http, cancellationToken))
+            .RequireAuthorization(AdminPolicies.SuperAdmin);
+
         return admin;
     }
 }

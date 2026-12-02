@@ -63,6 +63,8 @@ public static class AdminAuthExtensions
         services.AddScoped<QuoteAdmin>();
         services.AddScoped<InvoiceAdmin>();
         services.AddScoped<AvailabilityAdmin>();
+        services.AddScoped<SettingsAdmin>();
+        services.AddScoped<CatalogAdmin>();
 
         // The framework reads the key ring when the host starts, which would tie startup to the database: a
         // database that is down or slow would delay or spoil the start, and /healthz is how that is reported.
