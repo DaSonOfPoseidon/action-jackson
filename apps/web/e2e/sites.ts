@@ -46,9 +46,9 @@ export const SITES: readonly SiteExpectation[] = [
     key: 'dev',
     host: 'dev.localhost',
     production: 'dev.actionjacksoninstalls.com',
-    h1: 'Jackson · Developer Portfolio',
+    h1: 'Jackson Keithley',
     title: 'Home · Action Jackson Developer Portfolio',
-    text: 'This site is being rebuilt.',
+    text: "mostly to take repetitive work off people's hands.",
     framed: true,
   },
 ];
