@@ -462,7 +462,10 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `core.email_outbox` rows that are `Pending` and `Failed`, and the `created_at` of the oldest Pending one, null when none), read in one
   snapshot, and null with `db: "down"` when the read fails for any reason but the client leaving (a cancelled request is not "down"); `smtpConfigured`
   is `SmtpOptions.Enabled` (a non-blank `Smtp:Host`, the condition the email sender runs on), and `serverTime` is the app's `TimeProvider`.
-  **An answering API is the PC's whole status**: there is no field for it, and the edge (the Pi) answers its own `/healthz` and never calls
+  **The route is behind the admin's cookie, so with the database gone after sign-in the answer is a 500 problem, not `db: "down"`**: the
+  security stamp is read from the database on every request, before the handler runs (a test points the host's connection string at a refused
+  port after sign-in). `db: "down"` is the answer only when the sign-in check passed and the outbox read then failed. **An answering API is the
+  PC's whole status**: there is no field for it, and the edge (the Pi) answers its own `/healthz` and never calls
   the API. No secret, address or error text is in the answer.
 - The first admin, and any other, is made from the command line. It prompts twice for the password (12 to 128 characters, not
   echoed), and `--role admin` makes an admin where `superadmin` is the default:
@@ -686,7 +689,9 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   page timings only. No samples, one route, and an answer it cannot read are each said in words, never a table of `undefined`.
   **The host status panel** (`<aj-host-status>`, its own lazy chunk, on the performance page and, deferred, on the home page) asks two things when
   it opens and when Check again is pressed (it checks nothing in between): `GET /api/admin/status` (the PC is "Up" when it answers, "Not
-  answering" for an offline or 503 answer, "Answered with an error" for any other failure) and `GET /healthz` **on the page's own origin** (the
+  answering" for an offline or 503 answer, "Answered with an error" for any other failure; for a 5xx other than the 503 the notice says the
+  PC answered with a server error before it could read its status, that the sign-in check reads the database on every request so **the usual cause
+  is a database that is not answering, and that the page cannot tell**; it never says the database is down without the API's `db: "down"`) and `GET /healthz` **on the page's own origin** (the
   edge, which served the page and answers it itself with `{"status":"ok"}`, so there is no cross-origin call and the edge's CSP `connect-src 'self'`
   allows it; the Pi is "Up" only for exactly that body). The database and the outbox come from the status answer, so with the PC not answering
   they are "Unknown", never "Up", and the edge is still shown as up. It says what the API knows and no more: failed email is counted and said in words

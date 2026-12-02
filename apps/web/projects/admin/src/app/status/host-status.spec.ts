@@ -90,6 +90,29 @@ describe('HostStatusPanel', () => {
     await answer({ fail: 500 });
 
     expect(check('pc')).toBe('Answered with an error');
+    expect(check('db')).toBe("Unknown: the PC's status could not be read.");
+    // The sign-in check reads the database on every request, so a 5xx here is most likely an outage that the status handler never got
+    // to report: the page says that, as a likelihood it cannot confirm.
+    expect(notices()).toEqual([
+      'The PC answered with a server error before it could read its status. Signing in is checked against the database on every request, so the usual cause is a database that is not answering, but this page cannot tell. Check again in a moment.',
+    ]);
+  });
+
+  it('says the same for any 5xx but the 503 (which is "not answering")', async () => {
+    const { answer, check, notices } = await setup();
+
+    await answer({ fail: 502 });
+
+    expect(check('pc')).toBe('Answered with an error');
+    expect(notices()[0]).toContain('server error');
+  });
+
+  it('keeps the plain wording for an error that is not a 5xx (a 429 or a body it cannot read)', async () => {
+    const { answer, check, notices } = await setup();
+
+    await answer({ fail: 429 });
+
+    expect(check('pc')).toBe('Answered with an error');
     expect(notices()).toEqual(['The PC answered, but its status could not be read. Check again in a moment.']);
   });
 

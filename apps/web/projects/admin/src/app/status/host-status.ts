@@ -4,10 +4,11 @@ import { formatCount } from '../telemetry/telemetry-models';
 import { HostStatusApi } from './host-status-api';
 import { type HostStatus } from './host-status-models';
 
-// What each machine's check came to. `error` is the PC answering with something the page cannot use (a 5xx, a 429, a body it cannot
-// read): it did answer, so it is not "down", and the page says so.
+// What each machine's check came to. `error` is the PC answering with something the page cannot use (a 429, a body it cannot read):
+// it did answer, so it is not "down", and the page says so. `server-error` is its 5xx (but the edge's 503): the sign-in check reads the
+// database on every request, so the usual cause is a database that is down, which the status handler never got to report.
 type Check = 'checking' | 'up' | 'down';
-type PcCheck = Check | 'error';
+type PcCheck = Check | 'error' | 'server-error';
 
 // Whether the host is well: the PC (the API and its database), the Pi (the edge) and the email outbox. The PC is up when
 // /api/admin/status answers; the Pi is up when the edge, which served this page, answers /healthz on this same origin. The
@@ -41,6 +42,9 @@ type PcCheck = Check | 'error';
               <span class="badge badge-new" data-check="pc">Not answering</span>
             }
             @case ('error') {
+              <span class="badge badge-new" data-check="pc">Answered with an error</span>
+            }
+            @case ('server-error') {
               <span class="badge badge-new" data-check="pc">Answered with an error</span>
             }
             @default {
@@ -105,6 +109,11 @@ type PcCheck = Check | 'error';
         <p class="notice">The PC is not answering, so the API, the database and the email outbox cannot be checked.</p>
       } @else if (pc() === 'error') {
         <p class="notice">The PC answered, but its status could not be read. Check again in a moment.</p>
+      } @else if (pc() === 'server-error') {
+        <p class="notice">
+          The PC answered with a server error before it could read its status. Signing in is checked against the database on every
+          request, so the usual cause is a database that is not answering, but this page cannot tell. Check again in a moment.
+        </p>
       }
       @if (status(); as s) {
         @if (s.db === 'down') {
@@ -170,7 +179,7 @@ export class HostStatusPanel {
       this.status.set(answer.value);
       this.pc.set('up');
     } else {
-      this.pc.set(answer.kind === 'offline' ? 'down' : 'error');
+      this.pc.set(answer.kind === 'offline' ? 'down' : answer.kind === 'server-error' ? 'server-error' : 'error');
     }
   }
 }

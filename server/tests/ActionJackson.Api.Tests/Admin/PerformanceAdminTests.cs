@@ -225,7 +225,7 @@ public class PerformanceAdminTests(SharedAdminHost shared) : CatalogTestBase(sha
 
         Assert.Equal(200, answer.GetProperty("vitals").GetArrayLength());
         Assert.True(answer.GetProperty("vitalsTruncated").GetBoolean());
-        // Busiest first, then by path bytewise: the 200th is /cut/198, and /cut/200 is the one cut.
+        // Busiest first, then by path bytewise: the 200th is /cut/199, and /cut/200 is the one cut.
         Assert.Equal("/cut/000", answer.GetProperty("vitals")[0].GetProperty("path").GetString());
         Assert.Equal("/cut/199", answer.GetProperty("vitals")[199].GetProperty("path").GetString());
     }

@@ -6,6 +6,8 @@ using ActionJackson.Data;
 using ActionJackson.Data.Entities;
 using ActionJackson.Data.Tests;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace ActionJackson.Api.Tests.Admin;
@@ -161,5 +163,30 @@ public class HostStatusRouteTests(SharedAdminHost shared) : CatalogTestBase(shar
         Assert.True(answer.GetProperty("outbox").GetProperty("failed").GetInt32() >= 0);
         Assert.False(answer.GetProperty("smtpConfigured").GetBoolean());
         Assert.Equal(host.Time.GetUtcNow(), answer.GetProperty("serverTime").GetDateTimeOffset());
+    }
+
+    [DbFact]
+    public async Task With_the_database_gone_after_sign_in_the_call_is_a_500_from_the_sign_in_check_never_a_db_down_answer()
+    {
+        var session = await SignedIn(AdminRoles.Admin);
+        var configuration = host.Forms.Services.GetRequiredService<IConfiguration>();
+        var real = configuration["ConnectionStrings:Postgres"];
+        host.TimePasses();
+        try
+        {
+            // Nothing listens on port 1. The cookie's security stamp is read from the database on every request, before the
+            // handler can run, so the handler's own "down" answer is not what an admin gets in an outage: a 5xx problem is.
+            configuration["ConnectionStrings:Postgres"] = "Host=127.0.0.1;Port=1;Username=x;Password=x;Database=x;Timeout=1";
+
+            using var response = await session.Get(Status);
+
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            Assert.DoesNotContain("\"db\"", await response.Content.ReadAsStringAsync());
+        }
+        finally
+        {
+            configuration["ConnectionStrings:Postgres"] = real;
+        }
     }
 }
