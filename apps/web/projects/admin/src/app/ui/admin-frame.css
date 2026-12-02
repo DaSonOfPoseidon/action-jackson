@@ -32,6 +32,7 @@ header {
 
 .sections {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.25rem;
   order: 3;
   width: 100%;

@@ -17,6 +17,9 @@ public class AdminRouteInvariantTests : IDisposable
     // The two routes a signed-out visitor needs, and no others.
     private static readonly string[] Anonymous = ["GET /api/admin/auth/antiforgery", "POST /api/admin/auth/login"];
 
+    // The routes only a superadmin may call, on top of the group's Admin policy, and no others: deleting a catalog item.
+    private static readonly string[] SuperAdminOnly = ["DELETE /api/admin/{site}/catalog/{id}"];
+
     // No database is touched: migration is off and the address is never connected to.
     private readonly WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
     {
@@ -45,6 +48,16 @@ public class AdminRouteInvariantTests : IDisposable
         Assert.All(Anonymous, allowed => Assert.Contains(allowed, names, StringComparer.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public void The_real_routes_include_every_superadmin_route_on_the_list()
+    {
+        var names = AdminRoutes(factory.Services.GetRequiredService<EndpointDataSource>().Endpoints)
+            .SelectMany(endpoint => Methods(endpoint).Select(method => Name(endpoint, method)))
+            .ToList();
+
+        Assert.All(SuperAdminOnly, listed => Assert.Contains(listed, names, StringComparer.OrdinalIgnoreCase));
+    }
+
     // The check can fail: routes mapped the wrong way are each named.
     [Fact]
     public void A_route_mapped_outside_the_group_or_left_open_is_reported()
@@ -64,6 +77,10 @@ public class AdminRouteInvariantTests : IDisposable
         app.MapGroup("/api/admin").RequireAuthorization(AdminPolicies.SuperAdmin).AddAntiforgeryProtection()
             .MapPut("/wrong-policy-and-limit", () => Results.NoContent());
 
+        // A listed route that lost its superadmin policy, and a route that has the policy without being listed.
+        ok.MapDelete("/{site}/catalog/{id}", () => Results.NoContent());
+        ok.MapDelete("/quietly-super", () => Results.NoContent()).RequireAuthorization(AdminPolicies.SuperAdmin);
+
         var violations = Violations(AdminRoutes(((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints))).ToList();
 
         Assert.DoesNotContain(violations, v => v.Contains("/api/admin/fine", StringComparison.Ordinal));
@@ -74,6 +91,8 @@ public class AdminRouteInvariantTests : IDisposable
         Assert.Contains(violations, v => v.StartsWith("DELETE /api/admin/no-filter", StringComparison.Ordinal) && v.Contains("antiforgery", StringComparison.Ordinal));
         Assert.Contains(violations, v => v.StartsWith("PUT /api/admin/wrong-policy-and-limit", StringComparison.Ordinal) && v.Contains("Admin policy", StringComparison.Ordinal));
         Assert.Contains(violations, v => v.StartsWith("PUT /api/admin/wrong-policy-and-limit", StringComparison.Ordinal) && v.Contains("rate limit", StringComparison.Ordinal));
+        Assert.Contains(violations, v => v.StartsWith("DELETE /api/admin/{site}/catalog/{id}", StringComparison.Ordinal) && v.Contains("does not require the SuperAdmin policy", StringComparison.Ordinal));
+        Assert.Contains(violations, v => v.StartsWith("DELETE /api/admin/quietly-super", StringComparison.Ordinal) && v.Contains("not on the superadmin list", StringComparison.Ordinal));
     }
 
     private static IEnumerable<RouteEndpoint> AdminRoutes(IEnumerable<Endpoint> endpoints) =>
@@ -118,6 +137,18 @@ public class AdminRouteInvariantTests : IDisposable
                 if (!HttpMethods.IsGet(method) && !HttpMethods.IsHead(method) && !HttpMethods.IsOptions(method) && !guarded)
                 {
                     yield return $"{name}: changes state with no antiforgery filter";
+                }
+
+                var listedSuper = SuperAdminOnly.Contains(name, StringComparer.OrdinalIgnoreCase);
+                var requiresSuper = policies.Contains(AdminPolicies.SuperAdmin);
+                if (listedSuper && !requiresSuper)
+                {
+                    yield return $"{name}: the superadmin list says superadmin only, the route does not require the SuperAdmin policy";
+                }
+
+                if (!listedSuper && requiresSuper)
+                {
+                    yield return $"{name}: requires the SuperAdmin policy and is not on the superadmin list";
                 }
 
                 if (limit != RateLimitPolicies.Admin)
