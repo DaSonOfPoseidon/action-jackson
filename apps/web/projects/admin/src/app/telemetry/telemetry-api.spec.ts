@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 import { provideSite } from '@aj/shared';
 import { adminUnauthorizedInterceptor } from '../session/unauthorized.interceptor';
 import { TelemetryApi } from './telemetry-api';
-import { errorDetail, errorItem, problem, visits } from './telemetry-fixtures';
+import { errorDetail, errorItem, performance, problem, visits } from './telemetry-fixtures';
 import { NO_ERROR_FILTERS } from './telemetry-models';
 
 function setup() {
@@ -58,6 +58,38 @@ describe('TelemetryApi', () => {
 
       const down = api.visits(filters);
       http.expectOne((r) => r.url === '/api/admin/telemetry/visits').flush(problem(503), { status: 503, statusText: 'Unavailable' });
+      expect(await down).toEqual({ kind: 'offline' });
+    });
+  });
+
+  describe('performance', () => {
+    it('asks for the days, and for a site only when there is one', async () => {
+      const { api, http } = setup();
+      const all = api.performance({ site: null, from: '2026-11-01', to: '2026-11-30' });
+      const request = http.expectOne((r) => r.url === '/api/admin/telemetry/performance');
+      expect(request.request.method).toBe('GET');
+      expect(request.request.params.get('from')).toBe('2026-11-01');
+      expect(request.request.params.get('to')).toBe('2026-11-30');
+      expect(request.request.params.has('site')).toBe(false);
+      request.flush(performance());
+      expect(await all).toEqual({ kind: 'ok', value: performance() });
+
+      const one = api.performance({ site: 'car', from: '2026-11-01', to: '2026-11-30' });
+      const second = http.expectOne((r) => r.url === '/api/admin/telemetry/performance');
+      expect(second.request.params.get('site')).toBe('car');
+      second.flush(performance());
+      await one;
+    });
+
+    it('is a failure for a body it cannot read, and offline for an unreachable API', async () => {
+      const { api, http } = setup();
+      const filters = { site: null, from: '2026-11-01', to: '2026-11-30' } as const;
+      const unreadable = api.performance(filters);
+      http.expectOne((r) => r.url === '/api/admin/telemetry/performance').flush({ vitals: [] });
+      expect(await unreadable).toMatchObject({ kind: 'failed' });
+
+      const down = api.performance(filters);
+      http.expectOne((r) => r.url === '/api/admin/telemetry/performance').flush(problem(503), { status: 503, statusText: 'Unavailable' });
       expect(await down).toEqual({ kind: 'offline' });
     });
   });

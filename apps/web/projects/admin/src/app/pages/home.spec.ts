@@ -5,6 +5,7 @@ import { Router, provideRouter } from '@angular/router';
 import { provideSite } from '@aj/shared';
 import { listItem, problem } from '../consultations/consultation-fixtures';
 import { AdminSession } from '../session/admin-session';
+import { hostStatus } from '../status/host-status-fixtures';
 import { adminUnauthorizedInterceptor } from '../session/unauthorized.interceptor';
 import { Home } from './home';
 
@@ -13,6 +14,8 @@ const LIST = (r: { url: string }) => r.url === '/api/admin/consultations';
 const APPOINTMENTS = (r: { url: string }) => r.url === '/api/admin/appointments';
 const QUOTES = (r: { url: string }) => r.url === '/api/admin/quotes';
 const INVOICES = (r: { url: string }) => r.url === '/api/admin/invoices';
+const STATUS = (r: { url: string }) => r.url === '/api/admin/status';
+const HEALTHZ = (r: { url: string }) => r.url === '/healthz';
 const ME = { email: 'admin@example.test', roles: ['superadmin'] };
 
 // The page as the router opens it: the guard has already asked who is signed in, so `signedIn` makes the session know the
@@ -37,6 +40,7 @@ async function setup(signedIn = false) {
     await turn();
     await fixture.whenStable();
   };
+  // The host status is its own component too, with two calls: the API's status and the edge's health.
   // The quote, invoice and appointment counts are their own components, loaded when the page is shown: each makes its list calls,
   // answered with nothing.
   const queues = async () => {
@@ -50,6 +54,8 @@ async function setup(signedIn = false) {
     }
     http.expectOne((r) => APPOINTMENTS(r) && !r.params.has('status')).flush({ items: [], truncated: false });
     http.expectOne((r) => APPOINTMENTS(r) && r.params.get('status') === 'NeedsReview').flush({ items: [], truncated: false });
+    http.expectOne(STATUS).flush(hostStatus());
+    http.expectOne(HEALTHZ).flush({ status: 'ok' });
     await settle();
   };
   return { root, http, navigateSpy, session, settle, queues };
@@ -75,6 +81,18 @@ describe('Home', () => {
     expect(root.textContent).toContain('Signed in as admin@example.test.');
     const lines = [...root.querySelectorAll('section[aria-labelledby="waiting-title"] .queues li')].map((li) => li.textContent!.replace(/\s+/g, ' ').trim());
     expect(lines).toEqual(['3 new consultation requests Networking', '1 new consultation request Car audio']);
+  });
+
+  it('shows the host status below the counts, asked once the page is shown', async () => {
+    const { root, http, settle, queues } = await setup(true);
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan').flush({ items: [], next: null });
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
+    await settle();
+    await queues();
+
+    expect(root.querySelector('aj-host-status h2')!.textContent).toBe('Host status');
+    expect(root.querySelector('[data-check="pc"]')!.textContent).toContain('Up');
+    expect(root.querySelector('[data-check="edge"]')!.textContent).toContain('Up');
   });
 
   it('links each count to the list filtered to that site and New, and the last link to the whole list', async () => {
@@ -132,6 +150,7 @@ describe('Home', () => {
     expect(root.querySelector('aj-appointment-queues')).toBeNull();
     expect(root.querySelector('aj-quote-queues')).toBeNull();
     expect(root.querySelector('aj-invoice-queues')).toBeNull();
+    expect(root.querySelector('aj-host-status')).toBeNull();
 
     root.querySelector<HTMLButtonElement>('.retry')!.click();
     await settle();

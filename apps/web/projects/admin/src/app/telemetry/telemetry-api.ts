@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { type ApiProblem, ApiClient } from '@aj/shared';
 import { firstValueFrom } from 'rxjs';
 import { type Outcome, failureOf } from '../consultations/consultation-api';
+import { type Performance, parsePerformance } from './performance-models';
 import {
   type ErrorDetail,
   type ErrorFilters,
@@ -28,6 +29,15 @@ export class TelemetryApi {
       params['site'] = filters.site;
     }
     return this.call(() => this.api.get<unknown>('telemetry/visits', params), parseVisits);
+  }
+
+  // The web vitals' p75 and the API's latency over the same days as the visits (the site narrows the vitals only).
+  async performance(filters: VisitsFilters): Promise<Outcome<Performance>> {
+    const params: Record<string, string> = { from: filters.from, to: filters.to };
+    if (filters.site) {
+      params['site'] = filters.site;
+    }
+    return this.call(() => this.api.get<unknown>('telemetry/performance', params), parsePerformance);
   }
 
   // One page of the error list, last seen first. `before` is the cursor the last page returned.

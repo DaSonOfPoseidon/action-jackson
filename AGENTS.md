@@ -447,6 +447,26 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   exactly `api` or `browser` and an id of 1 to 18 digits with no sign and no leading zero, else a 404; it is the full record plus
   `fingerprint`, `stack` and `userAgent`. Every answer is `Cache-Control: no-store`, and **every text is the stored text**: the API never
   tries to make it safe to put in a page, so a page shows it as text.
+- Admin performance and status (`Admin/PerformanceAdmin.cs`, `Admin/HostStatusAdmin.cs`; read-only, on `MapAdmin()`, no audit row, every
+  answer `Cache-Control: no-store`). `GET /api/admin/telemetry/performance?from=&to=&site=` takes **the visits' window and rules exactly**
+  (`VisitsQueryValidator`: Chicago dates, 2000 to 2099, at most 183 days after `from`, `site` exactly `main`, `lan`, `car` or `dev`, a 400 keyed by
+  the name, checked before any instant is built). The answer is `{ vitals, sparse, vitalsTruncated, api, apiTruncated }`, **both lists read in
+  one repeatable-read snapshot**. `vitals` is `{ site, path, metric, p75, samples }` per (site, path, metric) of `core.web_vitals`, `p75` =
+  `percentile_cont(0.75)` (interpolated between the two nearest samples, in double precision, then **rounded once, half away from zero, to
+  3 places**); a group needs **at least 5 samples** to be listed, and the groups with fewer are only counted, in `sparse`. `api` is `{ method,
+  route, p50, p95, count, errors5xx }` per (method, route template) of `core.request_metrics` (`p50` and `p95` the same way, rounded to 2
+  places, `errors5xx` the requests with a status of 500 or more). **`site` narrows `vitals` only**: a request metric has no site (it is the API's
+  route template, whatever site called it). Each list is cut at **200 groups**, most samples (requests) first and ties by name bytewise
+  (`COLLATE "C"`), and says so in its `...Truncated` flag; the page paths come from browsers, so nothing else bounds them. `GET /api/admin/status`
+  is `{ db, outbox, smtpConfigured, serverTime }`: `db` is `"ok"` or `"down"`, `outbox` is `{ pending, failed, oldestPendingAt }` (the counts of
+  `core.email_outbox` rows that are `Pending` and `Failed`, and the `created_at` of the oldest Pending one, null when none), read in one
+  snapshot, and null with `db: "down"` when the read fails for any reason but the client leaving (a cancelled request is not "down"); `smtpConfigured`
+  is `SmtpOptions.Enabled` (a non-blank `Smtp:Host`, the condition the email sender runs on), and `serverTime` is the app's `TimeProvider`.
+  **The route is behind the admin's cookie, so with the database gone after sign-in the answer is a 500 problem, not `db: "down"`**: the
+  security stamp is read from the database on every request, before the handler runs (a test points the host's connection string at a refused
+  port after sign-in). `db: "down"` is the answer only when the sign-in check passed and the outbox read then failed. **An answering API is the
+  PC's whole status**: there is no field for it, and the edge (the Pi) answers its own `/healthz` and never calls
+  the API. No secret, address or error text is in the answer.
 - The first admin, and any other, is made from the command line. It prompts twice for the password (12 to 128 characters, not
   echoed), and `--role admin` makes an admin where `superadmin` is the default:
   `! docker compose -f deploy/pc/compose.yml exec api dotnet /app/ActionJackson.Api.dll --create-admin --email <you>`.
@@ -531,7 +551,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   service container, and both edges.
 - The admin app (`projects/admin`, client-rendered, noindex) has these routes behind the edge's SPA fallback: `/login` (public),
   `/` (the home page), `/consultations` and `/consultations/:site/:requestNumber`, `/quotes` and `/quotes/:site/:quoteNumber`,
-  `/invoices` and `/invoices/:site/:invoiceNumber`, `/appointments`, `/appointments/:site/:id`, `/availability`, `/catalog`, `/catalog/:site/new`, `/catalog/:site/:id`, `/visits`, `/errors`, `/errors/:source/:id` and `/settings`, and a `**` wildcard that is the shared not-found page. All sit in `AdminFrame` (skip link, header with the site name, the sections nav (`ADMIN_NAV`) and, when signed in, the email
+  `/invoices` and `/invoices/:site/:invoiceNumber`, `/appointments`, `/appointments/:site/:id`, `/availability`, `/catalog`, `/catalog/:site/new`, `/catalog/:site/:id`, `/visits`, `/errors`, `/errors/:source/:id`, `/performance` and `/settings`, and a `**` wildcard that is the shared not-found page. All sit in `AdminFrame` (skip link, header with the site name, the sections nav (`ADMIN_NAV`) and, when signed in, the email
   and a Sign out button, an offline notice in the admin's own words, `<main>`, footer). `signedInGuard` asks `GET auth/me` once, keeps `{ email, roles }` in `AdminSession` (a signal), and sends a 401 to
   `/login?next=<path+query+fragment>`; an answer it cannot get (the edge's 503, no connection, a 5xx) opens the page and says
   it cannot tell, never a redirect loop. `signedOutGuard` sends a signed-in admin from `/login` to `/`. An admin call that is
@@ -657,10 +677,31 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   an error message with HTML in it is shown as typed. The source and the id in the address are untrusted: a source that is not exactly
   `api` or `browser`, or an id that is not a positive whole number of at most 18 digits, is "not found" without a call. The pages
   promise nothing the API does not do: no export, no alert, and nothing about visitors beyond what the beacon stores.
+- Admin (web), the performance and the host status (`telemetry/performance-*`, `status/`). The nav has **Performance** (`/performance`).
+  `/performance?site=&from=&to=` has the visits' filters, in the address and checked the same way (`visitsFiltersFromParams`, `rangeProblem`),
+  and asks `GET /api/admin/telemetry/performance`. It shows the host status panel first, then **tables**: the page timings (page, site,
+  metric, the 75th percentile, the **rating in words** and the samples), the thresholds of each metric (web.dev's, at the 75th percentile:
+  LCP good up to 2,500 ms and poor over 4,000; INP 200 and 500; CLS 0.1 and 0.25; FCP 1,800 and 3,000; TTFB 800 and 1,800, `METRICS` in
+  `performance-models.ts`) and the API latency per route (median, 95th percentile, requests, 5xx). A rating is **a word, with a check mark
+  on Good, from comparing the API's number with its metric's thresholds, never a colour alone**, and the thresholds are written beside it. **Every
+  number is the API's, only formatted** (`Intl.NumberFormat`): the page computes no percentile, sum or rate. A page timing is listed once it has
+  5 samples, and the page says how many combinations were left out (`sparse`) and when a table is cut at 200; it says that the site narrows the
+  page timings only. No samples, one route, and an answer it cannot read are each said in words, never a table of `undefined`.
+  **The host status panel** (`<aj-host-status>`, its own lazy chunk, on the performance page and, deferred, on the home page) asks two things when
+  it opens and when Check again is pressed (it checks nothing in between): `GET /api/admin/status` (the PC is "Up" when it answers, "Not
+  answering" for an offline or 503 answer, "Answered with an error" for any other failure; for a 5xx other than the 503 the notice says the
+  PC answered with a server error before it could read its status, that the sign-in check reads the database on every request so **the usual cause
+  is a database that is not answering, and that the page cannot tell**; it never says the database is down without the API's `db: "down"`) and `GET /healthz` **on the page's own origin** (the
+  edge, which served the page and answers it itself with `{"status":"ok"}`, so there is no cross-origin call and the edge's CSP `connect-src 'self'`
+  allows it; the Pi is "Up" only for exactly that body). The database and the outbox come from the status answer, so with the PC not answering
+  they are "Unknown", never "Up", and the edge is still shown as up. It says what the API knows and no more: failed email is counted and said in words
+  ("will not be tried again"), with a pointer to issue #15 when SMTP is not set; with SMTP not set, queued email "waits and none is sent". **It never says
+  email is being sent**, and nothing about a delivery that the API does not record. The home page's panel is inside the deferred block with the other
+  queues, so the initial bundle gets only the nav entry, the route and the one extra dependency.
 - `e2e/admin.spec.ts` signs in for real: its `@up` tests run in the Playwright project `admin-api-up`, whose browser maps
   `*.localhost` to `EDGE_API_TUNNEL_ORIGIN`, the tunnel listener (8081 in `scripts/web-e2e.sh`, 8091 in CI) of the edge with the
   API, because only that listener tells the API the request is https (Chromium treats `http://*.localhost` as a secure context and
-  keeps the Secure `__Host-` cookies); the `@down` test runs in `admin-api-down` on the API-down edge. There is no test-only https
+  keeps the Secure `__Host-` cookies); the `@down` tests run in `admin-api-down` on the API-down edge (the sign-in page, and the performance page, which says the PC is not answering and still shows the edge as up). There is no test-only https
   switch. `scripts/web-e2e.sh` and CI's `web` job make two accounts with `--create-admin
   --password-stdin` before Playwright starts: `e2e-admin@example.test`, which every test signs in as, and
   `e2e-admin-signout@example.test`, which only the sign-out test uses (a sign-out updates the account's security stamp and ends all
