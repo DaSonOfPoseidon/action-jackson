@@ -53,7 +53,7 @@ export const LABOR_EFFECTS_COPY =
         @if (data(); as view) {
           <section class="panel" aria-labelledby="rate-title">
             <h2 class="section-title" id="rate-title">Labor rate</h2>
-            <p class="current" aria-live="polite">
+            <p class="current-rate" aria-live="polite">
               @if (view.laborRate !== null) {
                 Labor is priced at <strong class="num">{{ money(view.laborRate) }}</strong> an hour.
               } @else {

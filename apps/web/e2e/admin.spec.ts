@@ -777,7 +777,7 @@ test.describe('the admin sign-in against the real API', () => {
     await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
 
     // The labor rate is read and never saved: the quote and invoice tests of this file price labor at $50.00.
-    await expect(page.locator('.current')).toContainText('$50.00 an hour');
+    await expect(page.locator('.current-rate')).toContainText('$50.00 an hour');
     await expect(page.getByLabel('Hourly labor rate (US dollars)')).toHaveValue('50');
     await expect(page.getByRole('button', { name: 'Save labor rate' })).toBeDisabled();
     expect(await axeViolations(page)).toEqual([]);
@@ -865,7 +865,7 @@ test.describe('the admin sign-in against the real API', () => {
     await expect(page.locator('.identity')).toContainText('Needed by the public quote');
     await expect(page.getByLabel('Active', { exact: true })).toBeDisabled();
     await expect(page.getByLabel('Active', { exact: true })).toBeChecked();
-    await expect(page.getByLabel('Unit type')).toBeDisabled();
+    await expect(page.getByLabel('Unit type', { exact: true })).toBeDisabled();
     await expect(page.getByLabel('Price (US dollars)')).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Delete this item' })).toHaveCount(0);
     await expect(page.locator('main')).toContainText('The public quote needs this item');
@@ -905,7 +905,7 @@ test.describe('the admin sign-in against the real API', () => {
     await expect(page.locator('tbody tr').first()).toBeVisible();
     expect(await axeViolations(page)).toEqual([]);
     await page.goto(url('/settings'));
-    await expect(page.locator('.current')).toContainText('$50.00 an hour');
+    await expect(page.locator('.current-rate')).toContainText('$50.00 an hour');
     expect(await axeViolations(page)).toEqual([]);
     // The one answer the browser logs is the 404 of the deleted item's page, which this test asked for.
     expect(await watched.problems([...EXPECTED_FAILURES, url(`/api/admin/lan/catalog/${partId}`)])).toEqual([]);

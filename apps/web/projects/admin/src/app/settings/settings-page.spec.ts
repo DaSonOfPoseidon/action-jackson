@@ -98,7 +98,7 @@ describe('SettingsPage', () => {
     await settle();
 
     expect(root.querySelector('h1')!.textContent).toBe('Settings');
-    expect(root.querySelector('.current')!.textContent).toContain('$47.50 an hour');
+    expect(root.querySelector('.current-rate')!.textContent).toContain('$47.50 an hour');
     expect((root.querySelector('#labor-rate') as HTMLInputElement).value).toBe('47.5');
     expect(root.textContent).toContain(LABOR_EFFECTS_COPY);
   });
@@ -122,7 +122,7 @@ describe('SettingsPage', () => {
     const { root, open } = await setup();
     await open(view({ laborRate: null }));
 
-    expect(root.querySelector('.current')!.textContent).toContain("No usable labor rate is set");
+    expect(root.querySelector('.current-rate')!.textContent).toContain("No usable labor rate is set");
     expect((root.querySelector('#labor-rate') as HTMLInputElement).value).toBe('');
   });
 
@@ -140,7 +140,7 @@ describe('SettingsPage', () => {
     request.flush(view({ laborRate: 55.25, updatedAt: '2026-11-20T12:05:00+00:00' }));
     await settle();
 
-    expect(root.querySelector('.current')!.textContent).toContain('$55.25 an hour');
+    expect(root.querySelector('.current-rate')!.textContent).toContain('$55.25 an hour');
     expect(root.textContent).toContain('Saved: the labor rate is updated.');
     expect(save().disabled).toBe(true);
   });
@@ -171,7 +171,7 @@ describe('SettingsPage', () => {
 
     expect(root.querySelector('#rate-error')!.textContent).toContain('at most 9999.99');
     expect((root.querySelector('#labor-rate') as HTMLInputElement).value).toBe('10000');
-    expect(root.querySelector('.current')!.textContent).toContain('$50.00 an hour');
+    expect(root.querySelector('.current-rate')!.textContent).toContain('$50.00 an hour');
   });
 
   it('offers to reload on a 409 and reloads the settings', async () => {
@@ -203,7 +203,7 @@ describe('SettingsPage', () => {
     http.expectOne(URL('lan')).flush(view());
     await settle();
 
-    expect(root.querySelector('.current')!.textContent).toContain('$50.00');
+    expect(root.querySelector('.current-rate')!.textContent).toContain('$50.00');
   });
 
   it('keeps an edit typed while a save is out', async () => {
