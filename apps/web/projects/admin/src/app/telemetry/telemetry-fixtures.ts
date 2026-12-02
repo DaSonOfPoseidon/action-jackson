@@ -1,4 +1,5 @@
 // Answers of the telemetry API, for the specs of this folder.
+import { type Performance } from './performance-models';
 import { type ErrorDetail, type ErrorItem, type Visits } from './telemetry-models';
 
 export function visits(overrides: Partial<Visits> = {}): Visits {
@@ -64,3 +65,21 @@ export function errorDetail(overrides: Partial<ErrorDetail> = {}): ErrorDetail {
 }
 
 export const problem = (status: number, extra: object = {}) => ({ type: 'about:blank', title: 'Problem', status, ...extra });
+
+export function performance(overrides: Partial<Performance> = {}): Performance {
+  return {
+    vitals: [
+      { site: 'lan', path: '/', metric: 'LCP', p75: 2100, samples: 40 },
+      { site: 'lan', path: '/', metric: 'CLS', p75: 0.18, samples: 40 },
+      { site: 'car', path: '/services', metric: 'INP', p75: 650.5, samples: 12 },
+    ],
+    sparse: 3,
+    vitalsTruncated: false,
+    api: [
+      { method: 'GET', route: '/api/lan/quotes/pricing', p50: 12.34, p95: 48, count: 1200, errors5xx: 0 },
+      { method: 'POST', route: '/api/lan/quotes', p50: 80, p95: 410.5, count: 30, errors5xx: 2 },
+    ],
+    apiTruncated: false,
+    ...overrides,
+  };
+}

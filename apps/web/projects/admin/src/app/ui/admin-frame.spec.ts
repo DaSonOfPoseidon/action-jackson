@@ -53,8 +53,8 @@ describe('AdminFrame', () => {
     const { root } = await setup(true);
     const links = [...root.querySelectorAll('nav[aria-label="Sections"] a')];
 
-    expect(links.map((a) => a.textContent!.trim())).toEqual(['Home', 'Consultations', 'Quotes', 'Invoices', 'Appointments', 'Availability', 'Catalog', 'Visits', 'Errors', 'Settings']);
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/', '/consultations', '/quotes', '/invoices', '/appointments', '/availability', '/catalog', '/visits', '/errors', '/settings']);
+    expect(links.map((a) => a.textContent!.trim())).toEqual(['Home', 'Consultations', 'Quotes', 'Invoices', 'Appointments', 'Availability', 'Catalog', 'Visits', 'Errors', 'Performance', 'Settings']);
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/', '/consultations', '/quotes', '/invoices', '/appointments', '/availability', '/catalog', '/visits', '/errors', '/performance', '/settings']);
   });
 
   it('shows no email and no Sign out button to someone who is signed out', async () => {

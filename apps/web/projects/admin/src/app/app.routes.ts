@@ -92,6 +92,11 @@ export const routes: Routes = [
         title: `Visits · ${SUFFIX}`,
       },
       {
+        path: 'performance',
+        loadComponent: () => import('./telemetry/performance-page').then((m) => m.PerformancePage),
+        title: `Performance · ${SUFFIX}`,
+      },
+      {
         path: 'errors',
         loadComponent: () => import('./telemetry/error-list').then((m) => m.ErrorList),
         title: `Errors · ${SUFFIX}`,

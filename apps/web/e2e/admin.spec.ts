@@ -49,6 +49,9 @@
 //   192.0.2.23  1 sign-in of the shared account, then the telemetry test: 1 beacon post of the dev site (1 of the 60 a minute), about 30
 //               admin calls (of 100): the visits page, asked again every 3 seconds until the view is in it (at most about 12 reads),
 //               the site filter, the error list and its search, one error, axe at two widths. It posts no public form.
+//   192.0.2.24  1 sign-in of the shared account, then the performance test: 1 beacon post of the dev site (1 of the 60 a minute), about 30
+//               admin calls (of 100): the performance page, asked again every 3 seconds until the five samples and a request of the
+//               API are in it (at most about 12 reads), the host status (1 read), axe at two widths. It posts no public form.
 // Wrong passwords of the real account are 1 in the whole run: five in a row would lock it for 30 minutes, and any sign-in
 // resets the count. The 429 test uses an unknown email so it can never lock the account everyone else signs in with.
 import { readFileSync } from 'node:fs';
@@ -1085,6 +1088,107 @@ test.describe('the admin sign-in against the real API', () => {
       expect(await axeViolations(page)).toEqual([]);
       expect(await watched.problems([...EXPECTED_FAILURES])).toEqual([]);
     });
+  });
+
+  // As the beacon test above: an ordinary desktop Chrome User-Agent, since the beacon writes nothing for a bot.
+  test.describe('performance and host status from a real beacon', () => {
+    test.use({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36' });
+
+    test('five samples sent to the beacon are on the performance page with their rating in words, and the host status says the PC, the database and the Pi are up @up', async ({
+      page,
+      watched,
+    }) => {
+      test.setTimeout(120_000);
+      await asClient(page, '192.0.2.24');
+      const token = `Zp${Array.from(Date.now().toString(), (digit) => 'abcdefghij'[Number(digit)]).join('')}`;
+      const path = `/e2e-perf-${token}`;
+      await openSignIn(page);
+
+      // Five interaction timings of the dev site: the 75th percentile of 100 to 500 ms is 400 ms, which is "needs work" for INP (good
+      // is up to 200 ms, poor is over 500 ms). Sent the way the shared library sends them: by the browser, same-origin.
+      const sent = await page.evaluate(
+        async (data) => {
+          const response = await fetch('/api/dev/beacon', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(data),
+          });
+          return response.status;
+        },
+        { events: [100, 200, 300, 400, 500].map((value) => ({ type: 'vital', path, metric: 'INP', value })) },
+      );
+      expect(sent).toBe(204);
+
+      await page.goto(url('/performance'));
+      await expect(page).toHaveURL(url('/login?next=%2Fperformance'));
+      await hydrated(page);
+      await fillAndSubmit(page, EMAIL, password());
+      await expect(page).toHaveURL(url('/performance'));
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Performance');
+      await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Performance' })).toHaveAttribute('aria-current', 'page');
+
+      // The host status: the API answered (the PC), the database answered it, and the edge that served this page answered its own health
+      // check. The outbox is counted, and nothing about email is promised.
+      const host = page.locator('aj-host-status');
+      await expect(host.getByRole('heading', { level: 2, name: 'Host status' })).toBeVisible();
+      await expect(host.locator('[data-check="pc"]')).toContainText('Up');
+      await expect(host.locator('[data-check="db"]')).toContainText('Up');
+      await expect(host.locator('[data-check="edge"]')).toContainText('Up');
+      await expect(host.locator('[data-check="outbox"]')).toContainText('waiting');
+      await expect(host.locator('[data-check="outbox"]')).toContainText('failed');
+      await expect(host).not.toContainText(/being sent/i);
+
+      // Vitals and request metrics are written by background writers, so the page is asked again until they are in it.
+      const vital = page.locator('aj-detail-panel', { has: page.getByRole('heading', { level: 2, name: 'Page timings' }) }).locator('tbody tr', { hasText: path });
+      const route = page.locator('aj-detail-panel', { has: page.getByRole('heading', { level: 2, name: 'API latency' }) }).locator('tbody tr', { hasText: '/api/admin/auth/me' });
+      await expect(async () => {
+        await page.getByRole('button', { name: 'Search', exact: true }).click();
+        await expect(vital).toHaveCount(1, { timeout: 2_500 });
+        await expect(route.first()).toBeVisible({ timeout: 2_500 });
+      }).toPass({ intervals: [3_000], timeout: 45_000 });
+      await expect(vital).toContainText('Portfolio');
+      await expect(vital).toContainText('INP');
+      await expect(vital).toContainText('400 ms');
+      await expect(vital).toContainText('Needs work');
+      await expect(vital).toContainText('Good: up to 200 ms. Needs work: up to 500 ms. Poor: over 500 ms.');
+      await expect(vital.locator('td').last()).toHaveText('5');
+      expect(await axeViolations(page)).toEqual([]);
+
+      // The site filter is in the address and narrows the page timings.
+      await page.getByLabel('Site').selectOption('lan');
+      await expect(page).toHaveURL(/\/performance\?site=lan$/);
+      await expect(vital).toHaveCount(0);
+      await page.getByLabel('Site').selectOption('dev');
+      await expect(vital).toHaveCount(1);
+
+      await page.setViewportSize({ width: 375, height: 700 });
+      await expect(vital).toHaveCount(1);
+      expect(await axeViolations(page)).toEqual([]);
+
+      // The home page has the same panel.
+      await page.goto(url('/'));
+      await expect(page.locator('aj-host-status [data-check="pc"]')).toContainText('Up');
+      await expect(page.locator('aj-host-status [data-check="edge"]')).toContainText('Up');
+      expect(await axeViolations(page)).toEqual([]);
+      expect(await watched.problems([...EXPECTED_FAILURES])).toEqual([]);
+    });
+  });
+
+  test('with the API down the performance page says the PC is not answering, still shows the Pi as up, and says what it cannot tell @down', async ({ page, watched }) => {
+    await page.goto(url('/performance'));
+    await hydrated(page);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Performance');
+
+    // The edge answered this page and its own health check; the API behind it did not answer the status.
+    const host = page.locator('aj-host-status');
+    await expect(host.locator('[data-check="pc"]')).toHaveText('Not answering');
+    await expect(host.locator('[data-check="edge"]')).toContainText('Up');
+    await expect(host.locator('[data-check="db"]')).toContainText('Unknown');
+    await expect(host.locator('[data-check="outbox"]')).toContainText('Unknown');
+    await expect(host).toContainText('The PC is not answering, so the API, the database and the email outbox cannot be checked.');
+    await expect(page.locator('main table')).toHaveCount(0);
+    expect(await axeViolations(page)).toEqual([]);
+    expect(await watched.problems([api('me'), api('antiforgery'), url('/api/admin/status'), url('/api/admin/telemetry/performance')])).toEqual([]);
   });
 
   test('with the API down the sign-in page says so on submit and keeps both fields, and the home page says it cannot tell @down', async ({ page, watched }) => {

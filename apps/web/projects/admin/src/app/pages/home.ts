@@ -6,6 +6,7 @@ import { type ConsultationFailure, ConsultationApi, statusOf } from '../consulta
 import { NO_FILTERS, SITES, SITE_LABELS, type Site } from '../consultations/consultation-models';
 import { InvoiceQueues } from '../invoices/invoice-queues';
 import { AdminSession } from '../session/admin-session';
+import { HostStatusPanel } from '../status/host-status';
 import { QuoteQueues } from '../quotes/quote-queues';
 import { loginUrl } from '../session/next-path';
 import { type AdminStatusState, AdminStatus } from '../ui/admin-status';
@@ -28,7 +29,7 @@ interface Queue {
 @Component({
   selector: 'aj-admin-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminStatus, AppointmentQueues, InvoiceQueues, QuoteQueues, RouterLink],
+  imports: [AdminStatus, AppointmentQueues, HostStatusPanel, InvoiceQueues, QuoteQueues, RouterLink],
   styleUrl: './home.css',
   template: `
     <div class="page-head">
@@ -73,6 +74,7 @@ interface Queue {
         <aj-quote-queues />
         <aj-invoice-queues />
         <aj-appointment-queues />
+        <aj-host-status />
       }
     }
   `,
