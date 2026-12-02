@@ -9,7 +9,9 @@
 #   4. starts the real API (aspnet image) on a fresh database of the throwaway Postgres (scripts/test-db.sh, the one the
 #      data tests use). It migrates and seeds at start; the script waits until /healthz says "db":"ok" (the port opening
 #      is not enough: docs/pitfalls.md, "A readiness probe that passes before the real service is up"). The API gets
-#      nothing but its connection string and the key: Redis, Garage and SMTP are optional and left out;
+#      its connection string, the key and the S3 settings of the throwaway Garage (scripts/test-s3.sh, the one the storage
+#      tests use: its key is random, made with the container, and reaches the API only through the environment, never a
+#      printed command), so the admin e2e attaches files for real. Redis and SMTP are optional and left out;
 #   5. makes the two e2e admin accounts in the running API (`--create-admin`, the password piped to its stdin: it is
 #      random per run, never an argument, never printed, and reaches Playwright only as E2E_ADMIN_PASSWORD, and
 #      E2E_ADMIN_SIGNOUT_PASSWORD for the second account, which only the sign-out test uses: signing out ends every session
@@ -100,11 +102,28 @@ docker exec aj-testdb psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $d
 database_created=1
 ConnectionStrings__Postgres="$test_db;Database=$database"
 export ConnectionStrings__Postgres
+# The throwaway Garage, on the same network (aj-test), and its values as the API reads them. `up` prints nothing: the key is
+# read from `env` into variables here, and handed to the container by name (-e NAME), so it is in no printed command.
+scripts/test-s3.sh up
+while IFS== read -r name value; do
+	case $name in
+	TEST_S3_SERVICE_URL) S3__ServiceUrl=$value ;;
+	TEST_S3_REGION) S3__Region=$value ;;
+	TEST_S3_BUCKET) S3__Bucket=$value ;;
+	TEST_S3_ACCESS_KEY_ID) S3__AccessKeyId=$value ;;
+	TEST_S3_SECRET_ACCESS_KEY) S3__SecretAccessKey=$value ;;
+	esac
+done <<ENVLINES
+$(scripts/test-s3.sh env)
+ENVLINES
+[ -n "${S3__SecretAccessKey:-}" ] || die "scripts/test-s3.sh env did not give a key"
+export S3__ServiceUrl S3__Region S3__Bucket S3__AccessKeyId S3__SecretAccessKey
 docker run -d --name "$api" --network aj-test \
 	--label monitoring.ignore=true --label wud.watch=false \
 	--memory 512m --memory-swap 512m \
 	-v "$PWD/build/e2e/api:/app:ro" -w /app \
 	-e Edge__Key -e ConnectionStrings__Postgres \
+	-e S3__ServiceUrl -e S3__Region -e S3__Bucket -e S3__AccessKeyId -e S3__SecretAccessKey \
 	-e ASPNETCORE_HTTP_PORTS= -e HTTP_PORT=8080 -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
 	mcr.microsoft.com/dotnet/aspnet:10.0 dotnet /app/ActionJackson.Api.dll >/dev/null
 docker network connect --alias api "$network" "$api"
