@@ -17,6 +17,10 @@ public sealed class EdgeOptions
     // edge end TLS); only the value "https" on a request with a valid key counts (see EdgeTrustMiddleware).
     public const string ProtoHeader = "X-Client-Proto";
 
+    // The visitor's country, two upper-case letters, from Cloudflare's CF-IPCountry. The edge sends it only for a
+    // request that came through the tunnel, and never copies a client's own.
+    public const string CountryHeader = "X-Client-Country";
+
     // Edge:Key (env Edge__Key). Blank trusts no forwarded header. There is deliberately no default.
     public string? Key { get; set; }
 
@@ -32,8 +36,8 @@ public sealed class EdgeOptions
     }
 }
 
-// Decides the client IP and scheme. X-Client-IP and X-Client-Proto count only on a request with exactly one valid
-// X-Edge-Key. All three headers are removed from every request afterwards, so no later code can read the raw values.
+// Decides the client IP, scheme and country. X-Client-IP, X-Client-Proto and X-Client-Country count only on a request
+// with exactly one valid X-Edge-Key. All four headers are removed from every request afterwards, so no later code can read the raw values.
 // This replaces UseForwardedHeaders on purpose, which would trust X-Forwarded-For from anyone.
 public sealed class EdgeTrustMiddleware(
     RequestDelegate next,
@@ -51,9 +55,11 @@ public sealed class EdgeTrustMiddleware(
         var key = headers[EdgeOptions.KeyHeader];
         var forwarded = headers[EdgeOptions.ClientIpHeader];
         var proto = headers[EdgeOptions.ProtoHeader];
+        var country = headers[EdgeOptions.CountryHeader];
         headers.Remove(EdgeOptions.KeyHeader);
         headers.Remove(EdgeOptions.ClientIpHeader);
         headers.Remove(EdgeOptions.ProtoHeader);
+        headers.Remove(EdgeOptions.CountryHeader);
 
         var trusted = IsValidKey(key);
         if (!trusted && keyHash is not null && key.Count > 0)
@@ -63,6 +69,7 @@ public sealed class EdgeTrustMiddleware(
         }
 
         var address = context.Connection.RemoteIpAddress ?? IPAddress.None;
+        string? clientCountry = null;
         if (trusted)
         {
             if (forwarded.Count == 1 && ClientIp.TryParseBare(forwarded[0], out var parsed))
@@ -81,10 +88,24 @@ public sealed class EdgeTrustMiddleware(
             {
                 context.Request.Scheme = Uri.UriSchemeHttps;
             }
+
+            clientCountry = ClientCountryOf(country);
         }
 
-        context.Features.Set<IClientIpFeature>(new ClientIpFeature(address, trusted));
+        context.Features.Set<IClientIpFeature>(new ClientIpFeature(address, trusted, clientCountry));
         return next(context);
+    }
+
+    // Exactly one value of two letters A-Z, and not "XX" (Cloudflare's unknown). The edge has checked the same, so
+    // anything else here is a bug or a forgery by something holding the key: it is ignored, never stored.
+    private static string? ClientCountryOf(StringValues presented)
+    {
+        if (presented.Count != 1 || presented[0] is not { Length: 2 } code)
+        {
+            return null;
+        }
+
+        return char.IsAsciiLetterUpper(code[0]) && char.IsAsciiLetterUpper(code[1]) && code != "XX" ? code : null;
     }
 
     private bool IsValidKey(StringValues presented)

@@ -12,6 +12,11 @@ internal static class EdgeHeaders
     public const string ClientIp = "X-Client-IP";
     public const string ClientProto = "X-Client-Proto";
     public const string CfConnectingIp = "CF-Connecting-IP";
+
+    // The visitor's country: Cloudflare's header in, the edge's own header out. The API's copy of the second name is
+    // EdgeOptions.CountryHeader.
+    public const string CfIpCountry = "CF-IPCountry";
+    public const string ClientCountry = "X-Client-Country";
     public const int MinKeyLength = 32;
 }
 
@@ -83,6 +88,26 @@ internal static class ClientIpSource
     // public hostnames Cloudflare serves over https (TLS ends there), so the browser spoke https. The LAN port is
     // plain http, and says so.
     public static string Proto(int localPort, int tunnelPort) => localPort == tunnelPort ? "https" : "http";
+
+    // The X-Client-Country value, or null for none. Cloudflare's CF-IPCountry counts only on the tunnel port (the one
+    // listener whose headers Cloudflare set), only when there is exactly one value, and only when it is two ASCII
+    // letters that are not "XX" (Cloudflare's unknown). "T1" (Tor) has a digit and so is never a country. The LAN
+    // listener never has one: a client there could write any header it likes.
+    public static string? Country(int localPort, int tunnelPort, StringValues cfIpCountry)
+    {
+        if (localPort != tunnelPort || cfIpCountry.Count != 1 || cfIpCountry[0] is not { Length: 2 } code)
+        {
+            return null;
+        }
+
+        if (!char.IsAsciiLetter(code[0]) || !char.IsAsciiLetter(code[1]))
+        {
+            return null;
+        }
+
+        var upper = code.ToUpperInvariant();
+        return upper == "XX" ? null : upper;
+    }
 
     // The X-Client-IP value: one bare address. An IPv4-mapped address goes out as IPv4, and a scope id
     // ("fe80::1%3") is dropped, because the API's parser rejects both a scope id and anything but one address.

@@ -75,7 +75,7 @@ internal sealed class ApiProxy : IDisposable
 // Builds the request to the API from the client's, minus everything the client must not control.
 internal sealed class EdgeTransformer(EdgeSettings settings) : HttpTransformer
 {
-    // Never forwarded from the client: the edge's own two headers, Cloudflare's client address, and every
+    // Never forwarded from the client: the edge's own headers, Cloudflare's client address and country, and every
     // forwarding header (X-Forwarded-*, Forwarded). The edge adds none of the standard ones; its own X-Client-Proto (the
     // browser's scheme, told by the listener) replaces any the client sent.
     private static readonly string[] Dropped =
@@ -84,6 +84,8 @@ internal sealed class EdgeTransformer(EdgeSettings settings) : HttpTransformer
         EdgeHeaders.ClientIp,
         EdgeHeaders.ClientProto,
         EdgeHeaders.CfConnectingIp,
+        EdgeHeaders.CfIpCountry,
+        EdgeHeaders.ClientCountry,
         "Forwarded",
     ];
 
@@ -119,5 +121,15 @@ internal sealed class EdgeTransformer(EdgeSettings settings) : HttpTransformer
         proxyRequest.Headers.TryAddWithoutValidation(
             EdgeHeaders.ClientProto,
             ClientIpSource.Proto(connection.LocalPort, settings.TunnelPort));
+
+        // The visitor's country (tunnel listener only), from Cloudflare's header and never from a client's own.
+        var country = ClientIpSource.Country(
+            connection.LocalPort,
+            settings.TunnelPort,
+            httpContext.Request.Headers[EdgeHeaders.CfIpCountry]);
+        if (country is not null)
+        {
+            proxyRequest.Headers.TryAddWithoutValidation(EdgeHeaders.ClientCountry, country);
+        }
     }
 }
