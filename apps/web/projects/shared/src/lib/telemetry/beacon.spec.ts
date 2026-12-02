@@ -218,16 +218,32 @@ describe('Beacon', () => {
       expect(calls[0]?.[1].keepalive).toBe(true);
     });
 
-    it('frees the keepalive bytes of an answered batch for the next one', async () => {
+    it('frees the keepalive bytes of answered batches, so the next burst starts with keepalive again', async () => {
       const { go } = await setup();
       await go('/');
-      hidden();
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const handler = TestBed.inject(ErrorHandler);
+      // A page reports at most 10 different errors, and one of this size is a batch of its own (about 12 KB): 6 + 4.
+      const burst = (prefix: string, count: number) => {
+        for (let i = 0; i < count; i++) {
+          const error = new Error(`${prefix} ${i}`);
+          error.stack = '€'.repeat(4000);
+          handler.handleError(error);
+        }
+        hidden();
+      };
+      // The first burst is more than 64 KiB, answered only after it was all sent: its last batches have no keepalive.
+      burst('first', 6);
+      const firstCalls = fetchMock.mock.calls.length;
+      expect(firstCalls).toBe(6);
+      expect((fetchMock.mock.calls[firstCalls - 1] as [string, RequestInit])[1].keepalive).toBe(false);
       await vi.advanceTimersByTimeAsync(0);
-      await go('/about');
-      hidden();
-      const calls = fetchMock.mock.calls as [string, RequestInit][];
-      expect(calls).toHaveLength(2);
-      expect(calls[1]?.[1].keepalive).toBe(true);
+      // Every answered batch gave its bytes back: if they stayed counted, this burst would start without keepalive.
+      visible();
+      burst('second', 4);
+      const secondCalls = (fetchMock.mock.calls as [string, RequestInit][]).slice(firstCalls);
+      expect(secondCalls.length).toBeGreaterThan(0);
+      expect(secondCalls[0]?.[1].keepalive).toBe(true);
     });
 
     it('never retries, never logs and never throws, whatever fails', async () => {
