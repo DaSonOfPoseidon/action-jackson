@@ -1,0 +1,21 @@
+/* The dev site's two typefaces, self-hosted: Bricolage Grotesque for the name, headings and project titles, and
+   Instrument Sans for the rest. Latin subset, variable fonts (files/<name>-latin-standard-normal.woff2 of the
+   @fontsource-variable packages); licences beside the files in ../fonts/ (OFL-bricolage-grotesque.txt,
+   OFL-instrument-sans.txt). Bricolage varies in weight, width and optical size: the design sets 800 at 75% width. Not
+   external fonts: both come from the site's own origin, which the edge's font-src 'self' allows. dev lists this file in its
+   angular.json styles after base.css; dev's styles.css sets font-family itself. */
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('../fonts/bricolage-grotesque-latin-standard-normal.woff2') format('woff2');
+  font-weight: 200 800;
+  font-stretch: 75% 100%;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Instrument Sans';
+  src: url('../fonts/instrument-sans-latin-standard-normal.woff2') format('woff2');
+  font-weight: 400 700;
+  font-stretch: 75% 100%;
+  font-display: swap;
+}

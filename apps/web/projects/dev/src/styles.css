@@ -1,0 +1,71 @@
+/* The dev site's look: the developer portfolio. A near-black page, violet as the one colour, Bricolage Grotesque (the name,
+   headings and project titles, 800 at 75% width) and Instrument Sans for text. No gradients, no shadows, no all-caps labels,
+   no monospace type, no motion but a hover colour.
+
+   Colours that carry text come from the theme tokens (--aj-*, lib/theme/tokens-dev.ts), so tokens.spec.ts checks every pair
+   this file uses. The rule colour is a border and never behind text, so it is a plain value. */
+
+/* ---- Base ---- */
+:root {
+  --font-display: 'Bricolage Grotesque', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-body: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --rule: #2a2540;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font-body);
+  font-size: 100%;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-size: 1.0625rem;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+}
+
+a {
+  color: inherit;
+}
+
+/* The ring is the text colour, off the element by 3px, so it shows on the page, on a hovered row and on a violet button. */
+:focus-visible {
+  outline: 2px solid var(--aj-focus);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

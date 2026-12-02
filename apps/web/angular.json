@@ -207,7 +207,9 @@
             "tsConfig": "projects/dev/tsconfig.app.json",
             "index": "projects/dev/src/index.html",
             "styles": [
-              "projects/shared/src/styles/base.css"
+              "projects/shared/src/styles/base.css",
+              "projects/shared/src/styles/fonts-dev.css",
+              "projects/dev/src/styles.css"
             ],
             "security": {
               "autoCsp": false
