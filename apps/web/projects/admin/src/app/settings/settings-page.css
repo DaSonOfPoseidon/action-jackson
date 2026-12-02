@@ -1,0 +1,24 @@
+:host {
+  display: block;
+}
+
+.site-pick {
+  max-width: 16rem;
+  margin-bottom: 1.25rem;
+}
+
+.panel {
+  max-width: 40rem;
+}
+
+.current {
+  margin: 0 0 1.25rem;
+}
+
+.effects {
+  margin: 1rem 0;
+}
+
+.status {
+  margin-top: 1rem;
+}

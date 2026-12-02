@@ -65,6 +65,27 @@ export const routes: Routes = [
         loadComponent: () => import('./availability/availability-page').then((m) => m.AvailabilityPage),
         title: `Availability · ${SUFFIX}`,
       },
+      {
+        path: 'catalog',
+        loadComponent: () => import('./catalog/catalog-list').then((m) => m.CatalogList),
+        title: `Catalog · ${SUFFIX}`,
+      },
+      // `new` is a literal segment, so it is never taken for an item's id.
+      {
+        path: 'catalog/:site/new',
+        loadComponent: () => import('./catalog/catalog-item').then((m) => m.CatalogItemPage),
+        title: `New catalog item · ${SUFFIX}`,
+      },
+      {
+        path: 'catalog/:site/:id',
+        loadComponent: () => import('./catalog/catalog-item').then((m) => m.CatalogItemPage),
+        title: `Catalog item · ${SUFFIX}`,
+      },
+      {
+        path: 'settings',
+        loadComponent: () => import('./settings/settings-page').then((m) => m.SettingsPage),
+        title: `Settings · ${SUFFIX}`,
+      },
       { path: '**', component: NotFound, title: `Page not found · ${SUFFIX}` },
     ],
   },
