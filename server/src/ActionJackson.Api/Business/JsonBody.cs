@@ -22,10 +22,11 @@ internal static partial class JsonBody
     public static async Task<(T? Value, IResult? Failure)> ReadAsync<T>(
         HttpRequest request,
         CancellationToken cancellationToken,
-        int maxBytes = MaxBytes)
+        int maxBytes = MaxBytes,
+        bool allowPlainText = false)
         where T : class
     {
-        var (body, failure) = await ReadBytesAsync(request, cancellationToken, maxBytes);
+        var (body, failure) = await ReadBytesAsync(request, cancellationToken, maxBytes, allowPlainText);
         return failure is not null ? (null, failure) : Parse<T>(body);
     }
 
@@ -34,14 +35,17 @@ internal static partial class JsonBody
     public static async Task<(ReadOnlyMemory<byte> Body, IResult? Failure)> ReadBytesAsync(
         HttpRequest request,
         CancellationToken cancellationToken,
-        int maxBytes = MaxBytes)
+        int maxBytes = MaxBytes,
+        bool allowPlainText = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
-        if (!request.HasJsonContentType())
+        if (!request.HasJsonContentType() && !(allowPlainText && IsPlainText(request)))
         {
             return (default, Results.Problem(
                 statusCode: StatusCodes.Status415UnsupportedMediaType,
-                detail: "Send the request as application/json."));
+                detail: allowPlainText
+                    ? "Send the request as application/json or text/plain."
+                    : "Send the request as application/json."));
         }
 
         if (request.ContentLength > maxBytes)
@@ -66,6 +70,12 @@ internal static partial class JsonBody
 
         return length > maxBytes ? (default, TooLarge(maxBytes)) : (buffer.AsMemory(0, length), null);
     }
+
+    // text/plain, with or without a charset. navigator.sendBeacon with a string body sends it, and a page can send it
+    // without a CORS preflight; the body is JSON all the same.
+    private static bool IsPlainText(HttpRequest request) =>
+        Microsoft.Net.Http.Headers.MediaTypeHeaderValue.TryParse(request.ContentType, out var type)
+        && type.MediaType.Equals("text/plain", StringComparison.OrdinalIgnoreCase);
 
     public static (T? Value, IResult? Failure) Parse<T>(ReadOnlyMemory<byte> body)
         where T : class

@@ -43,3 +43,23 @@ public static class BusinessSites
         return false;
     }
 }
+
+public static class PublicSites
+{
+    // Exactly the schema name of a public site ("main", "lan", "car", "dev"): no other case, no padding, no other
+    // site ("admin" is not one). The route value of a telemetry beacon is checked with this.
+    public static bool TryParse(string? text, out Site site)
+    {
+        foreach (var candidate in Enum.GetValues<Site>())
+        {
+            if (string.Equals(candidate.Schema(), text, StringComparison.Ordinal))
+            {
+                site = candidate;
+                return true;
+            }
+        }
+
+        site = default;
+        return false;
+    }
+}

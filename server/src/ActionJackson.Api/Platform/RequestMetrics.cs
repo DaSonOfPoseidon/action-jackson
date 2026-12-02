@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Threading.Channels;
 using ActionJackson.Data;
 using ActionJackson.Data.Entities;
 using Microsoft.Extensions.Options;
@@ -19,37 +18,9 @@ public sealed class RequestMetricsOptions
     public int BatchSize { get; set; } = 500;
 }
 
-// The hand-off between the request path and the writer: a bounded channel that drops when full, so a
-// slow or dead database can never slow a request down or grow memory.
-public sealed class RequestMetricsQueue
-{
-    private readonly Channel<RequestMetric> channel;
-    private long dropped;
-
-    public RequestMetricsQueue(IOptions<RequestMetricsOptions> options)
-    {
-        var capacity = Math.Max(1, options.Value.ChannelCapacity);
-        channel = Channel.CreateBounded<RequestMetric>(
-            new BoundedChannelOptions(capacity)
-            {
-                FullMode = BoundedChannelFullMode.DropWrite,
-                SingleReader = true,
-                SingleWriter = false,
-            },
-            _ => Interlocked.Increment(ref dropped));
-    }
-
-    // Rows lost to a full channel since the host started.
-    public long Dropped => Interlocked.Read(ref dropped);
-
-    public ChannelReader<RequestMetric> Reader => channel.Reader;
-
-    // Never blocks. A row that does not fit is dropped and counted.
-    public void Enqueue(RequestMetric metric) => channel.Writer.TryWrite(metric);
-
-    // Rows dropped since the last call, and zeroes the count.
-    internal long TakeDropped() => Interlocked.Exchange(ref dropped, 0);
-}
+// The queue of request metrics, sized by RequestMetricsOptions (see BatchQueue).
+public sealed class RequestMetricsQueue(IOptions<RequestMetricsOptions> options)
+    : BatchQueue<RequestMetric>(options.Value.ChannelCapacity);
 
 // Times every request and queues one row for it. It never touches the database.
 public sealed class RequestMetricsMiddleware(RequestDelegate next, RequestMetricsQueue queue)
@@ -125,129 +96,13 @@ public sealed class RequestMetricsMiddleware(RequestDelegate next, RequestMetric
         Math.Min(MaxDurationMs, Math.Round((decimal)elapsed.TotalMilliseconds, 2, MidpointRounding.AwayFromZero));
 }
 
-// Writes queued rows in batches, off the request path. A batch that fails is logged and dropped: no
-// retry storm, and the host keeps running.
+// Writes queued request metrics in batches, off the request path (see BatchWriter).
 public sealed class RequestMetricsWriter(
     RequestMetricsQueue queue,
     IServiceScopeFactory scopes,
     IOptions<RequestMetricsOptions> options,
-    ILogger<RequestMetricsWriter> logger) : BackgroundService
+    ILogger<RequestMetricsWriter> logger)
+    : BatchWriter<RequestMetric>(queue, scopes, options.Value.FlushInterval, options.Value.BatchSize, logger, "request metrics")
 {
-    // One failed or slow batch is cut off after this long.
-    private static readonly TimeSpan BatchTimeout = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan DropReportEvery = TimeSpan.FromMinutes(1);
-
-    private long lastDropReport = Stopwatch.GetTimestamp();
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        var settings = options.Value;
-        var batchSize = Math.Max(1, settings.BatchSize);
-        try
-        {
-            while (await queue.Reader.WaitToReadAsync(stoppingToken))
-            {
-                // Let rows pile up for one interval, unless a batch is already waiting.
-                if (queue.Reader.Count < batchSize)
-                {
-                    await Task.Delay(settings.FlushInterval, stoppingToken);
-                }
-
-                await FlushAvailableAsync(batchSize, stoppingToken);
-                ReportDrops();
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Shutting down: StopAsync drains what is left.
-        }
-    }
-
-    // Stops the loop, then writes what is left, bounded by the host's shutdown timeout.
-    public override async Task StopAsync(CancellationToken cancellationToken)
-    {
-        await base.StopAsync(cancellationToken);
-        try
-        {
-            await FlushAvailableAsync(Math.Max(1, options.Value.BatchSize), cancellationToken);
-            ReportDrops();
-        }
-        catch (OperationCanceledException)
-        {
-            logger.LogWarning("Shutdown ended before the last request metrics were written.");
-        }
-    }
-
-    private async Task FlushAvailableAsync(int batchSize, CancellationToken cancellationToken)
-    {
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            var batch = new List<RequestMetric>(Math.Min(batchSize, 64));
-            while (batch.Count < batchSize && queue.Reader.TryRead(out var metric))
-            {
-                batch.Add(metric);
-            }
-
-            if (batch.Count == 0)
-            {
-                return;
-            }
-
-            await WriteAsync(batch, cancellationToken);
-        }
-    }
-
-    private async Task WriteAsync(List<RequestMetric> batch, CancellationToken cancellationToken)
-    {
-        var write = SaveAsync(batch, cancellationToken);
-        try
-        {
-            // WaitAsync enforces the limit even when the driver ignores the token.
-            await write.WaitAsync(BatchTimeout, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            Observe(write);
-            throw;
-        }
-        catch (Exception e)
-        {
-            Observe(write);
-            logger.LogError(e, "Could not write {Count} request metrics; they are dropped.", batch.Count);
-        }
-    }
-
-    private async Task SaveAsync(List<RequestMetric> batch, CancellationToken cancellationToken)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(BatchTimeout);
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
-        db.RequestMetrics.AddRange(batch);
-        await db.SaveChangesAsync(timeout.Token);
-    }
-
-    // An abandoned write may still fail later: observe that, so it is never an unhandled error.
-    private static void Observe(Task write) =>
-        _ = write.ContinueWith(
-            finished => finished.Exception,
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
-
-    // At most one line a minute, however many rows were dropped.
-    private void ReportDrops()
-    {
-        if (Stopwatch.GetElapsedTime(lastDropReport) < DropReportEvery)
-        {
-            return;
-        }
-
-        var dropped = queue.TakeDropped();
-        lastDropReport = Stopwatch.GetTimestamp();
-        if (dropped > 0)
-        {
-            logger.LogWarning("The request metrics queue was full: {Dropped} rows were dropped in the last minute.", dropped);
-        }
-    }
+    protected override void Add(CoreDbContext db, List<RequestMetric> batch) => db.RequestMetrics.AddRange(batch);
 }
