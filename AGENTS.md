@@ -484,12 +484,14 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   extends Angular's handler, so the console still gets them): name, message and stack cut to 100, 500 and 4000 characters, control
   characters removed, the query and fragment of an http(s) address in the text dropped, at most 10 different messages per page load.
   **When:** a batch of at most 20 events and 16 KiB goes at 20 events, when the page is hidden, on `pagehide`, or 10 seconds after the
-  first queued event, by `navigator.sendBeacon` (a string body: `text/plain`), or a `keepalive` `fetch` with no credentials where there is
-  none or it refuses the data. It never retries, logs, shows or throws anything, and a failure loses only that batch. **Never:** a cookie,
+  first queued event, by a `keepalive` `fetch` with `credentials: 'omit'` (a string body: `text/plain`), so the request carries **no
+  `Cookie` header** even for a visitor who holds a cookie of the host: never `navigator.sendBeacon`, which always sends credentials.
+  Keepalive requests in flight may hold 64 KiB in all, against a batch of at most 16 KiB, so a batch that would pass it goes without
+  `keepalive`. It never retries, logs, shows or throws anything, and a failure loses only that batch. **Never:** a cookie,
   `localStorage`, `sessionStorage` or an identifier; nothing runs while a page is prerendered; nothing is sent when the browser sends
   Global Privacy Control (`navigator.globalPrivacyControl`) or Do Not Track (`doNotTrack` of `"1"`); the page's look and the offline banner
   never depend on it (invariants 6 and 7). A spec that counts a page's API calls leaves the beacon out (`isBeacon` in `e2e/sites.ts`),
-  and `e2e/lan-beacon.spec.ts` checks it: its `@up` test sends 2 of the 60 a minute that every `@up` test shares.
+  and `e2e/lan-beacon.spec.ts` checks it, including that a context holding a cookie for the host sends the beacon with no `Cookie` header: its `@up` tests send 3 of the 60 a minute that every `@up` test shares.
 - `scripts/web-e2e.sh` (after a build) publishes the edge and the API, stages `build/e2e/sites`, and starts in containers, with a
   random key: an edge whose API is down, a real API on a fresh database of the throwaway Postgres (`scripts/test-db.sh`; the throwaway Garage, `scripts/test-s3.sh`,
   gives it its `S3__*` values, read from its `env` and handed over by name, never printed; CI's `web` job does the same with the
@@ -501,7 +503,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   titles). The API rate-limits per client IP and all e2e traffic shares one, so each `@up` block is one serial block with a
   budget written in a comment: consultations 3 of 3 (`lan-forms.spec.ts`), quote creates 2 of 3 and booking POSTs 3 of 5
   (`lan-quote.spec.ts`, which also holds the booking steps, because they need its quote), calculate and availability calls a
-  handful of 30 a minute, beacons 2 of 60 a minute (`lan-beacon.spec.ts`; every page left sends one more, which the others' budgets leave room for). A new `@up` test that posts must be added to that budget. CI's `web` job runs the same specs against plain `dotnet` processes: the API on a Postgres
+  handful of 30 a minute, beacons 3 of 60 a minute (`lan-beacon.spec.ts`; every page left sends one more, which the others' budgets leave room for). A new `@up` test that posts must be added to that budget. CI's `web` job runs the same specs against plain `dotnet` processes: the API on a Postgres
   service container, and both edges.
 - The admin app (`projects/admin`, client-rendered, noindex) has these routes behind the edge's SPA fallback: `/login` (public),
   `/` (the home page), `/consultations` and `/consultations/:site/:requestNumber`, `/quotes` and `/quotes/:site/:quoteNumber`,

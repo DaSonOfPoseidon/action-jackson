@@ -1,6 +1,6 @@
 // The telemetry beacon of the public sites, through a real edge, on the lan site (lan.localhost): every public site gets the
 // same code from the shared library (projects/shared/src/lib/telemetry), and its unit specs cover the cases (what is sent
-// and when, the caps, Global Privacy Control, no sendBeacon, prerender).
+// and when, the caps, Global Privacy Control, a fetch that omits credentials and never sendBeacon, prerender).
 //
 // Two edges serve the same build (playwright.config.ts), and a test is tagged in its title:
 //   @down  on the API-down edge: the beacon is answered 503, and the page must show nothing of it.
@@ -9,8 +9,8 @@
 // these tests look at the request and the answer, never at the database.
 //
 // The beacon's rate limit is 60 a minute per client IP, which every @up test of the run shares, and every lan page that is left
-// sends one. This file's @up test sends exactly 2 (a view, then the vitals); lan-forms, lan-quote and lan-book send about one
-// each per test; the total stays far below 60 in the minute.
+// sends one. This file's @up tests send exactly 3 (a view, then the vitals, in the first; one batch in the cookie test);
+// lan-forms, lan-quote and lan-book send about one each per test; the total stays far below 60 in the minute.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { axeViolations, hydrated } from './lan-helpers';
@@ -65,6 +65,25 @@ test.describe('the telemetry beacon', () => {
       local: 0,
       session: 0,
     });
+    expect(await watched.problems()).toEqual([]);
+  });
+
+  test('sends no Cookie header, even to a visitor who holds a cookie for the host @up', async ({ page, context, watched }) => {
+    test.setTimeout(60_000);
+    // A cookie of the host from elsewhere (a legacy site's token): navigator.sendBeacon would send it, a credentials-omit fetch does not.
+    await context.addCookies([{ name: 'adminRefreshToken', value: 'legacy-token', domain: HOST, path: '/' }]);
+    const document = page.waitForRequest((request) => request.url() === pageUrl(HOST, '/about'), { timeout: 30_000 });
+    const beaconRequest = page.waitForRequest(isBeaconPost, { timeout: 30_000 });
+    await page.goto(pageUrl(HOST, '/about'));
+    await hydrated(page);
+    await leave(page);
+
+    // The cookie is really sent to the host (the page's own request carries it), and the beacon's request carries none.
+    expect((await (await document).allHeaders())['cookie']).toContain('adminRefreshToken=legacy-token');
+    const request = await beaconRequest;
+    expect(request.headers()['cookie']).toBeUndefined();
+    expect((await request.allHeaders())['cookie']).toBeUndefined();
+    expect((await request.response())?.status()).toBe(204);
     expect(await watched.problems()).toEqual([]);
   });
 

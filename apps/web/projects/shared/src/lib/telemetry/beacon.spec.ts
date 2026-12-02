@@ -13,7 +13,7 @@ class TestPage {}
 const routes: Routes = [{ path: '**', component: TestPage }];
 
 // What the browser was asked to send, as parsed bodies.
-let sent: { url: string; body: { events: Record<string, unknown>[] }; via: 'beacon' | 'fetch' }[] = [];
+let sent: { url: string; body: { events: Record<string, unknown>[] } }[] = [];
 let sendBeacon: ReturnType<typeof vi.fn>;
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -51,12 +51,10 @@ describe('Beacon', () => {
   beforeEach(() => {
     sent = [];
     vi.useFakeTimers();
-    sendBeacon = vi.fn((url: string, body: string) => {
-      sent.push({ url, body: JSON.parse(body), via: 'beacon' });
-      return true;
-    });
+    // navigator.sendBeacon always sends with credentials, so the beacon must never call it: it stays defined, to prove that.
+    sendBeacon = vi.fn(() => true);
     fetchMock = vi.fn((url: string, init: { body: string }) => {
-      sent.push({ url, body: JSON.parse(init.body), via: 'fetch' });
+      sent.push({ url, body: JSON.parse(init.body) });
       return Promise.resolve(new Response(null, { status: 204 }));
     });
     setNavigator({ sendBeacon, globalPrivacyControl: undefined, doNotTrack: null });
@@ -79,12 +77,11 @@ describe('Beacon', () => {
       Object.defineProperty(document, 'referrer', { value: 'https://www.google.com/search?q=private', configurable: true });
       const { go } = await setup();
       await go('/about?token=abc#team');
-      expect(sendBeacon).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
       vi.advanceTimersByTime(10_000);
-      expect(sendBeacon).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(sent[0]).toEqual({
         url: '/api/lan/beacon',
-        via: 'beacon',
         body: { events: [{ type: 'view', path: '/about', referrer: 'https://www.google.com' }] },
       });
     });
@@ -122,7 +119,7 @@ describe('Beacon', () => {
     it('sends nothing more when nothing happened', async () => {
       await setup();
       vi.advanceTimersByTime(60_000);
-      expect(sendBeacon).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 
@@ -132,12 +129,12 @@ describe('Beacon', () => {
       for (let i = 1; i <= 20; i++) {
         await go(`/p${i}`);
       }
-      expect(sendBeacon).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(sent[0]?.body.events).toHaveLength(20);
       await go('/p21');
-      expect(sendBeacon).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       vi.advanceTimersByTime(10_000);
-      expect(sendBeacon).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(sent[1]?.body.events).toHaveLength(1);
     });
 
@@ -145,29 +142,28 @@ describe('Beacon', () => {
       const { go } = await setup();
       await go('/');
       hidden();
-      expect(sendBeacon).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       vi.advanceTimersByTime(60_000);
-      expect(sendBeacon).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('does not send when the page becomes visible', async () => {
       const { go } = await setup();
       await go('/');
       visible();
-      expect(sendBeacon).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('sends on pagehide', async () => {
       const { go } = await setup();
       await go('/');
       window.dispatchEvent(new Event('pagehide'));
-      expect(sendBeacon).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('how it sends', () => {
-    it('falls back to a keepalive fetch, without credentials, when there is no sendBeacon', async () => {
-      setNavigator({ sendBeacon: undefined });
+    it('sends a keepalive fetch with no credentials, and never navigator.sendBeacon (which always sends cookies)', async () => {
       const { go } = await setup();
       await go('/');
       hidden();
@@ -175,37 +171,81 @@ describe('Beacon', () => {
       const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
       expect(url).toBe('/api/lan/beacon');
       expect(init).toMatchObject({ method: 'POST', keepalive: true, credentials: 'omit' });
-      expect(sent[0]?.via).toBe('fetch');
+      expect(sendBeacon).not.toHaveBeenCalled();
     });
 
-    it('falls back to fetch when sendBeacon refuses the data', async () => {
-      sendBeacon.mockReturnValue(false);
+    it('sends every batch of a busy page without credentials', async () => {
+      const { go } = await setup();
+      await go('/');
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const handler = TestBed.inject(ErrorHandler);
+      for (let i = 0; i < 10; i++) {
+        const error = new Error(`failure ${i}`);
+        error.stack = '€'.repeat(4000);
+        handler.handleError(error);
+      }
+      hidden();
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+      for (const [, init] of fetchMock.mock.calls as [string, RequestInit][]) {
+        expect(init.credentials).toBe('omit');
+      }
+      expect(sendBeacon).not.toHaveBeenCalled();
+    });
+
+    it('drops keepalive for a batch that would take the in-flight keepalive bytes over the 64 KiB limit', async () => {
+      // Nothing is answered, so every batch stays in flight.
+      fetchMock.mockImplementation(() => new Promise(() => undefined));
+      const { go } = await setup();
+      await go('/');
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const handler = TestBed.inject(ErrorHandler);
+      for (let i = 0; i < 10; i++) {
+        const error = new Error(`failure ${i}`);
+        error.stack = '€'.repeat(4000);
+        handler.handleError(error);
+      }
+      hidden();
+      const calls = fetchMock.mock.calls as [string, RequestInit & { body: string }][];
+      expect(calls.length).toBeGreaterThanOrEqual(5);
+      let keepaliveBytes = 0;
+      for (const [, init] of calls) {
+        if (init.keepalive) {
+          keepaliveBytes += new TextEncoder().encode(init.body).length;
+        }
+      }
+      expect(keepaliveBytes).toBeLessThanOrEqual(64 * 1024);
+      expect(calls.some(([, init]) => !init.keepalive)).toBe(true);
+      expect(calls[0]?.[1].keepalive).toBe(true);
+    });
+
+    it('frees the keepalive bytes of an answered batch for the next one', async () => {
       const { go } = await setup();
       await go('/');
       hidden();
-      expect(sendBeacon).toHaveBeenCalledTimes(1);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(0);
+      await go('/about');
+      hidden();
+      const calls = fetchMock.mock.calls as [string, RequestInit][];
+      expect(calls).toHaveLength(2);
+      expect(calls[1]?.[1].keepalive).toBe(true);
     });
 
     it('never retries, never logs and never throws, whatever fails', async () => {
       const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      sendBeacon.mockImplementation(() => {
-        throw new Error('beacon failed');
+      fetchMock.mockImplementation(() => {
+        throw new Error('fetch failed');
       });
-      fetchMock.mockImplementation(() => Promise.reject(new Error('offline')));
       const { go } = await setup();
       await go('/');
       expect(() => hidden()).not.toThrow();
       await vi.advanceTimersByTimeAsync(120_000);
-      expect(sendBeacon).toHaveBeenCalledTimes(1);
-      expect(fetchMock).toHaveBeenCalledTimes(0);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(log).not.toHaveBeenCalled();
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it('swallows a failed fetch fallback', async () => {
-      setNavigator({ sendBeacon: undefined });
+    it('swallows a rejected fetch', async () => {
       fetchMock.mockImplementation(() => Promise.reject(new Error('offline')));
       const { go } = await setup();
       await go('/');
@@ -246,7 +286,7 @@ describe('Beacon', () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       TestBed.inject(ErrorHandler).handleError(new Error('server side'));
       vi.advanceTimersByTime(60_000);
-      expect(sendBeacon).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -254,7 +294,7 @@ describe('Beacon', () => {
       const { go } = await setup({ site: 'admin' });
       await go('/');
       hidden();
-      expect(sendBeacon).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('when the browser says Global Privacy Control', async () => {
@@ -263,7 +303,7 @@ describe('Beacon', () => {
       await go('/');
       hidden();
       vi.advanceTimersByTime(60_000);
-      expect(sendBeacon).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -272,7 +312,7 @@ describe('Beacon', () => {
       const { go } = await setup();
       await go('/');
       hidden();
-      expect(sendBeacon).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('sends when Do Not Track is off ("0") and GPC is false', async () => {
@@ -280,7 +320,7 @@ describe('Beacon', () => {
       const { go } = await setup();
       await go('/');
       hidden();
-      expect(sendBeacon).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -342,7 +382,7 @@ describe('Beacon', () => {
       await setup();
       TestBed.inject(ErrorHandler).handleError(new Error('x'));
       hidden();
-      expect(sendBeacon).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 

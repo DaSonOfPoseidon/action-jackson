@@ -10,9 +10,10 @@ import { type Vitals, startVitals } from './vitals';
 // fragment), the referrer's origin with the first view, the five web vitals, and error text cut to the API's limits.
 //
 // It runs only in the browser (nothing happens while a page is prerendered), never for the admin, and not at all when the
-// browser says Global Privacy Control or Do Not Track. It queues events and sends them as one batch with
-// `navigator.sendBeacon`, or a keepalive `fetch` where there is none or it refuses the data: at 20 events, when the
-// page is hidden or leaves, and at most 10 seconds after the first queued event. A batch stays under the API's 16 KiB,
+// browser says Global Privacy Control or Do Not Track. It queues events and sends them as one batch, by a keepalive `fetch`
+// with `credentials: 'omit'`: at 20 events, when the page is hidden or leaves, and at most 10 seconds after the first queued
+// event. It never uses `navigator.sendBeacon`, whose requests always carry the site's cookies (a visitor may hold a cookie of
+// the public host from an earlier site), and the beacon promises none. A batch stays under the API's 16 KiB,
 // because the API refuses a whole batch for one bad event or an oversized body, and the browser builds only events it accepts.
 // It never retries, never logs, never shows anything and never throws into the page: a failure loses that batch, and
 // no page depends on it (invariant 6).
@@ -22,6 +23,9 @@ const ENVELOPE_BYTES = 13;
 // A margin under the API's limit.
 const MAX_BATCH_BYTES = MAX_BODY_BYTES - 256;
 const MAX_ERRORS = 10;
+// A browser lets the keepalive requests in flight hold at most 64 KiB of body in all, and refuses one past it. A batch is at
+// most 16 KiB, so a page that sends a burst can pass it: that batch goes without keepalive (it still goes if the page stays).
+const KEEPALIVE_LIMIT_BYTES = 64 * 1024;
 
 function optedOut(): boolean {
   const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
@@ -51,6 +55,8 @@ export class Beacon {
   private vitals: Vitals | undefined;
   private vitalsDone = false;
   private readonly errors = new Set<string>();
+  // The body bytes of the keepalive requests not yet answered.
+  private keepaliveBytes = 0;
 
   // Begins listening, once. Nothing here runs on the server, for the admin or for a visitor who opted out.
   start(): void {
@@ -189,14 +195,22 @@ export class Beacon {
   private send(body: string): void {
     const url = `/api/${this.site}/beacon`;
     try {
-      if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(url, body)) {
+      if (typeof fetch !== 'function') {
         return;
       }
-      if (typeof fetch === 'function') {
-        // The answer is never read, and a failure is dropped: the batch is lost, not retried.
-        fetch(url, { method: 'POST', body, keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=UTF-8' } }).catch(
-          () => undefined,
-        );
+      const bytes = byteLength(body);
+      const keepalive = this.keepaliveBytes + bytes <= KEEPALIVE_LIMIT_BYTES;
+      // The answer is never read, and a failure is dropped: the batch is lost, not retried.
+      const request = fetch(url, { method: 'POST', body, keepalive, credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=UTF-8' } });
+      if (keepalive) {
+        // Counted only once fetch took the call (a throw leaves nothing to free), and freed when it is answered or fails.
+        this.keepaliveBytes += bytes;
+        const settled = () => {
+          this.keepaliveBytes -= bytes;
+        };
+        request.then(settled, settled);
+      } else {
+        request.catch(() => undefined);
       }
     } catch {
       // Telemetry never throws into the page.
