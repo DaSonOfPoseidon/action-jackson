@@ -198,6 +198,20 @@ public static class AdminEndpoints
                 catalog.DeleteAsync(site, id, http, cancellationToken))
             .RequireAuthorization(AdminPolicies.SuperAdmin);
 
+        // The telemetry the public sites and the API reported: views per day with the top pages, referrers, countries and devices,
+        // and the errors, grouped. Read-only. `telemetry` is a literal segment, so it is never taken for a site. The window, the
+        // cursor, the source and the id are checked in the handler.
+        admin.MapGet("/telemetry/visits", (TelemetryAdmin telemetry, HttpContext http, CancellationToken cancellationToken) =>
+            telemetry.VisitsAsync(http, cancellationToken));
+
+        admin.MapGet("/telemetry/errors", (TelemetryAdmin telemetry, HttpContext http, CancellationToken cancellationToken) =>
+            telemetry.ErrorsAsync(http, cancellationToken));
+
+        admin.MapGet(
+            "/telemetry/errors/{source}/{id}",
+            (TelemetryAdmin telemetry, string source, string id, HttpContext http, CancellationToken cancellationToken) =>
+                telemetry.ErrorAsync(source, id, http, cancellationToken));
+
         // Files on a quote, an invoice or an appointment. One route set per kind of owner, each on its own record's route shape.
         // The upload and download rate limits sit on top of the group's admin limit (a filter: the middleware applies one
         // policy per endpoint). The type is decided by the file's bytes in Core; the cap and the framing are Core's too.

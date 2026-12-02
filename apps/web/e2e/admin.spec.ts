@@ -46,6 +46,9 @@
 //               (of the 20 per 15 minutes: two files stored and one refused for its bytes), 1 download, about 30 admin calls (of 100):
 //               the quote, its files read again after each change, one removal, axe at two widths. It needs the API's Garage
 //               (scripts/web-e2e.sh and the CI web job start one), and posts no other public form.
+//   192.0.2.23  1 sign-in of the shared account, then the telemetry test: 1 beacon post of the dev site (1 of the 60 a minute), about 30
+//               admin calls (of 100): the visits page, asked again every 3 seconds until the view is in it (at most about 12 reads),
+//               the site filter, the error list and its search, one error, axe at two widths. It posts no public form.
 // Wrong passwords of the real account are 1 in the whole run: five in a row would lock it for 30 minutes, and any sign-in
 // resets the count. The 429 test uses an unknown email so it can never lock the account everyone else signs in with.
 import { readFileSync } from 'node:fs';
@@ -986,6 +989,102 @@ test.describe('the admin sign-in against the real API', () => {
     expect(await axeViolations(page)).toEqual([]);
     // The one answer the browser logs is the 400 of the refused file, which this test asked for.
     expect(await watched.problems([...EXPECTED_FAILURES, upload])).toEqual([]);
+  });
+
+  // The telemetry beacon writes nothing for a bot, and headless Chromium's own User-Agent says it is one ("HeadlessChrome"), so this
+  // test is a visitor with an ordinary desktop Chrome User-Agent. That is the only difference: the page is the same.
+  test.describe('visits and errors from a real beacon', () => {
+    test.use({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36' });
+
+    test('a view and a browser error sent to the beacon are on the visits page and in the error list, opened and read as text @up', async ({ page, watched }) => {
+      test.setTimeout(120_000);
+      await asClient(page, '192.0.2.23');
+      const token = `Zv${Array.from(Date.now().toString(), (digit) => 'abcdefghij'[Number(digit)]).join('')}`;
+      const path = `/e2e-visit-${token}`;
+      const message = `${token} cannot read <b>x</b>`;
+      await openSignIn(page);
+
+      // A page view and an error of the dev site, sent the way the shared library sends them: by the browser, same-origin.
+      const sent = await page.evaluate(
+        async (data) => {
+          const response = await fetch('/api/dev/beacon', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(data),
+          });
+          return response.status;
+        },
+        {
+          events: [
+            { type: 'view', path },
+            { type: 'error', path, name: 'E2eTypeError', message, stack: `E2eTypeError: ${message}\n    at run (https://dev.localhost/main.js:1:1)` },
+          ],
+        },
+      );
+      expect(sent).toBe(204);
+
+      await page.goto(url('/visits'));
+      await expect(page).toHaveURL(url('/login?next=%2Fvisits'));
+      await hydrated(page);
+      await fillAndSubmit(page, EMAIL, password());
+      await expect(page).toHaveURL(url('/visits'));
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Visits');
+      await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Visits' })).toHaveAttribute('aria-current', 'page');
+
+      // Views are written by a background writer, so the page is asked again until the view is in it (a few tries, 3 seconds apart).
+      const row = page.locator('aj-detail-panel', { has: page.getByRole('heading', { level: 2, name: 'Top pages' }) }).locator('tbody tr', { hasText: path });
+      await expect(async () => {
+        await page.getByRole('button', { name: 'Search', exact: true }).click();
+        await expect(row).toHaveCount(1, { timeout: 2_500 });
+      }).toPass({ intervals: [3_000], timeout: 45_000 });
+      await expect(row).toContainText('Portfolio');
+      await expect(row).toContainText('1');
+      // The day of the view is in the per-day table, and the numbers come from the API.
+      await expect(page.locator('aj-detail-panel', { has: page.getByRole('heading', { level: 2, name: 'Views per day' }) }).locator('tbody tr').last()).toBeVisible();
+      expect(await axeViolations(page)).toEqual([]);
+
+      // The site filter is in the address and narrows the numbers.
+      await page.getByLabel('Site').selectOption('lan');
+      await expect(page).toHaveURL(/\/visits\?site=lan$/);
+      await expect(row).toHaveCount(0);
+      await page.getByLabel('Site').selectOption('dev');
+      await expect(row).toHaveCount(1);
+
+      // The error is in the list at once (an error is written when it arrives), by its type and its message as text.
+      await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Errors' }).click();
+      await expect(page).toHaveURL(url('/errors'));
+      await page.getByLabel('Message or type').fill(token);
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      await expect(page).toHaveURL(url(`/errors?q=${token}`));
+      const errorRow = page.locator('tbody tr', { hasText: token });
+      await expect(errorRow).toHaveCount(1);
+      await expect(errorRow).toContainText('E2eTypeError');
+      await expect(errorRow).toContainText('Browser');
+      await expect(errorRow).toContainText('Portfolio');
+      await expect(errorRow).toContainText('cannot read <b>x</b>');
+      await expect(errorRow.locator('b')).toHaveCount(0);
+      expect(await axeViolations(page)).toEqual([]);
+
+      await errorRow.getByRole('link', { name: 'E2eTypeError' }).click();
+      await expect(page).toHaveURL(/\/errors\/browser\/[1-9][0-9]*$/);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('E2eTypeError');
+      await expect(page.locator('pre.stack')).toContainText('at run (https://dev.localhost/main.js:1:1)');
+      await expect(page.locator('.message')).toHaveText(message);
+      await expect(page.locator('main b')).toHaveCount(0);
+      await expect(page.getByText(path)).toBeVisible();
+      expect(await axeViolations(page)).toEqual([]);
+
+      // Back keeps the search; the mobile width is as clean.
+      await page.getByRole('link', { name: 'Back to errors' }).click();
+      await expect(page).toHaveURL(url(`/errors?q=${token}`));
+      await page.setViewportSize({ width: 375, height: 700 });
+      await expect(page.locator('tbody tr', { hasText: token })).toHaveCount(1);
+      expect(await axeViolations(page)).toEqual([]);
+      await page.goto(url(`/visits`));
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Visits');
+      expect(await axeViolations(page)).toEqual([]);
+      expect(await watched.problems([...EXPECTED_FAILURES])).toEqual([]);
+    });
   });
 
   test('with the API down the sign-in page says so on submit and keeps both fields, and the home page says it cannot tell @down', async ({ page, watched }) => {

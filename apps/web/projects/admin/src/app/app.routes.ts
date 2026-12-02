@@ -86,6 +86,21 @@ export const routes: Routes = [
         loadComponent: () => import('./settings/settings-page').then((m) => m.SettingsPage),
         title: `Settings · ${SUFFIX}`,
       },
+      {
+        path: 'visits',
+        loadComponent: () => import('./telemetry/visits-page').then((m) => m.VisitsPage),
+        title: `Visits · ${SUFFIX}`,
+      },
+      {
+        path: 'errors',
+        loadComponent: () => import('./telemetry/error-list').then((m) => m.ErrorList),
+        title: `Errors · ${SUFFIX}`,
+      },
+      {
+        path: 'errors/:source/:id',
+        loadComponent: () => import('./telemetry/error-detail').then((m) => m.ErrorDetailPage),
+        title: `Error · ${SUFFIX}`,
+      },
       { path: '**', component: NotFound, title: `Page not found · ${SUFFIX}` },
     ],
   },
