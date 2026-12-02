@@ -1175,9 +1175,13 @@ test.describe('the admin sign-in against the real API', () => {
   });
 
   test('with the API down the performance page says the PC is not answering, still shows the Pi as up, and says what it cannot tell @down', async ({ page, watched }) => {
+    // The page asks for the window of its address, so the answer's URL has a query: the browser's console line names that URL.
+    const answered = page.waitForResponse((response) => response.url().startsWith(url('/api/admin/telemetry/performance')));
     await page.goto(url('/performance'));
     await hydrated(page);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Performance');
+    const asked = (await answered).url();
+    expect((await answered).status()).toBe(503);
 
     // The edge answered this page and its own health check; the API behind it did not answer the status.
     const host = page.locator('aj-host-status');
@@ -1188,7 +1192,7 @@ test.describe('the admin sign-in against the real API', () => {
     await expect(host).toContainText('The PC is not answering, so the API, the database and the email outbox cannot be checked.');
     await expect(page.locator('main table')).toHaveCount(0);
     expect(await axeViolations(page)).toEqual([]);
-    expect(await watched.problems([api('me'), api('antiforgery'), url('/api/admin/status'), url('/api/admin/telemetry/performance')])).toEqual([]);
+    expect(await watched.problems([api('me'), api('antiforgery'), url('/api/admin/status'), asked])).toEqual([]);
   });
 
   test('with the API down the sign-in page says so on submit and keeps both fields, and the home page says it cannot tell @down', async ({ page, watched }) => {
