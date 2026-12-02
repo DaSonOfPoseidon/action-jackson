@@ -85,11 +85,11 @@ test('admin: client-rendered, so index.html is its only page (plus the CSR copy)
 
 // The dev site is the portfolio: its pages are real files (the edge serves a folder's index.html), one for each project, and its
 // resume PDF is copied from projects/dev/public.
-test('dev: has a page for each of its routes and for each of the 12 projects, the resume PDF, and lists them all in the sitemap', () => {
+test('dev: has a page for each of its routes and for each of the 14 projects, the resume PDF, and lists them all in the sitemap', () => {
   const browser = join(dist, 'dev', 'browser');
   const host = hostOf('dev');
   const projects = JSON.parse(read(resolve(root, 'projects/dev/src/app/data/projects.json')));
-  assert.equal(projects.length, 12);
+  assert.equal(projects.length, 14);
   const routes = ['', 'projects', ...projects.map((project) => `projects/${project.slug}`), 'about', 'resume'];
   for (const route of routes) {
     assert.ok(existsSync(join(browser, route, 'index.html')), `${route || '/'} has no index.html`);

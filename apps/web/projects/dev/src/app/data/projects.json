@@ -1,5 +1,83 @@
 [
   {
+    "slug": "browseshield",
+    "title": "BrowseShield",
+    "tagline": "Browser extension for real-time website security assessments",
+    "description": "A browser extension and web portal for real-time website security assessments. Built with JavaScript (Manifest V3), Node.js/Express, and PostgreSQL. Mizzou Capstone project featuring visual risk indicators, confidence scoring, multi-user family accounts, and a password strength checker.",
+    "stack": ["JavaScript", "Node.js", "Express", "PostgreSQL", "Chrome Extension"],
+    "features": [
+      "Manifest V3 browser extension with real-time risk analysis",
+      "Visual risk indicators with confidence scoring",
+      "Multi-user family accounts with shared protection",
+      "Password strength checker and security recommendations",
+      "Web portal for account management and history"
+    ],
+    "links": {
+      "github": "https://github.com/DaSonOfPoseidon/BrowseShield"
+    },
+    "tags": ["school", "web"],
+    "highlighted": true
+  },
+  {
+    "slug": "calendarbuddy",
+    "title": "CalendarBuddy",
+    "tagline": "Web portal that wraps and automates desktop tools",
+    "description": "A multi-user web platform that wraps three desktop automation tools — JobScraper (browser-based job scraping), Spreader (route optimization and Contractor assignment), and ASSigner (contractor job parsing + processing) — into a unified, automated portal. Built with FastAPI, Celery, and Redis to orchestrate background execution of each tool, with SSE progress streaming, multi-user auth, and a calendar dashboard.",
+    "stack": ["Python", "FastAPI", "Celery", "Redis", "PostgreSQL", "Docker"],
+    "features": [
+      "Orchestrates JobScraper, Spreader, and ASSigner as background tasks",
+      "Celery + Redis task queue for automated tool execution",
+      "SSE-based real-time progress streaming per tool run",
+      "Multi-user authentication with Argon2 hashing",
+      "Calendar dashboard with color-coded freshness indicators",
+      "Excel and TXT export with admin dashboard"
+    ],
+    "links": {
+      "github": "https://github.com/DaSonOfPoseidon/CalendarBuddy"
+    },
+    "tags": ["professional", "web"],
+    "highlighted": true,
+    "isPrivate": true
+  },
+  {
+    "slug": "obdcracker",
+    "title": "OBDCracker",
+    "tagline": "Adapter-agnostic OBD2 and UDS car diagnostics in Rust, safe by construction",
+    "description": "A command-line tool and Rust library that talks to a car's diagnostic bus through the OBD2 port with any off-the-shelf adapter, on macOS, Windows and Linux. Every request passes a tiered safety policy before a transport will send it, and manufacturer diagnostics are added as vehicle profiles. The testbed is a 2014 Audi A7 3.0 TDI.",
+    "stack": ["Rust", "OBD-II", "UDS", "CAN", "SocketCAN"],
+    "features": [
+      "A tiered safety policy that every request must pass; transports accept nothing else",
+      "ELM327 and STN adapters over USB serial or Wi-Fi, CANable over USB, and SocketCAN on Linux",
+      "Fingerprints the engine and transmission: calibration IDs, CVNs and part numbers",
+      "Scans modules for live data, trouble codes and identification, with JSON output and a diff between runs",
+      "Dry-run and simulated-car modes, and an audit log of every frame sent"
+    ],
+    "links": {
+      "github": "https://github.com/DaSonOfPoseidon/OBDCracker"
+    },
+    "tags": ["personal", "tool"],
+    "highlighted": true
+  },
+  {
+    "slug": "techavailfeed",
+    "title": "TechAvailFeed",
+    "tagline": "Near real-time field technician availability from an emailed CSV report",
+    "description": "The scheduling system's only export is a CSV report sent by email, so an ingest service polls the mailbox over IMAP, parses each report into Postgres and tracks how fresh the data is. An ASP.NET Core API and an Angular dashboard turn the snapshots into a 30-day capacity calendar, KPI series, an outcome history, data-quality diagnostics, a map and Excel exports.",
+    "stack": ["C#", "ASP.NET Core", "PostgreSQL", "Angular", "Docker"],
+    "features": [
+      "Replayable history: each snapshot stores only what changed, and any past snapshot can be rebuilt exactly",
+      "Safe ingestion: duplicate mail is skipped, and a failed run never replaces the last good data",
+      "Every answer carries the age of its data and is flagged stale when deliveries stop",
+      "In-memory reads invalidated by Postgres NOTIFY, so warm requests make no database queries",
+      "Job locations served rounded to about 110 m and never exported"
+    ],
+    "links": {
+      "github": "https://github.com/DaSonOfPoseidon/TechAvailFeed"
+    },
+    "tags": ["professional", "web"],
+    "highlighted": true
+  },
+  {
     "slug": "jobscraper",
     "title": "JobScraper",
     "tagline": "Playwright browser automation with route optimization",
@@ -17,7 +95,7 @@
       "github": "https://github.com/DaSonOfPoseidon/JobScraper"
     },
     "tags": ["professional", "tool", "desktop"],
-    "highlighted": true,
+    "highlighted": false,
     "isPrivate": true
   },
   {
@@ -38,7 +116,7 @@
       "live": "https://terps.actionjacksoninstalls.com"
     },
     "tags": ["personal", "web"],
-    "highlighted": true
+    "highlighted": false
   },
   {
     "slug": "action-jackson-installs",
@@ -58,7 +136,7 @@
       "live": "https://actionjacksoninstalls.com"
     },
     "tags": ["professional", "web"],
-    "highlighted": true
+    "highlighted": false
   },
   {
     "slug": "cloudflare-tunnel-manager",
@@ -116,27 +194,6 @@
     "highlighted": false
   },
   {
-    "slug": "calendarbuddy",
-    "title": "CalendarBuddy",
-    "tagline": "Web portal that wraps and automates desktop tools",
-    "description": "A multi-user web platform that wraps three desktop automation tools — JobScraper (browser-based job scraping), Spreader (route optimization and Contractor assignment), and ASSigner (contractor job parsing + processing) — into a unified, automated portal. Built with FastAPI, Celery, and Redis to orchestrate background execution of each tool, with SSE progress streaming, multi-user auth, and a calendar dashboard.",
-    "stack": ["Python", "FastAPI", "Celery", "Redis", "PostgreSQL", "Docker"],
-    "features": [
-      "Orchestrates JobScraper, Spreader, and ASSigner as background tasks",
-      "Celery + Redis task queue for automated tool execution",
-      "SSE-based real-time progress streaming per tool run",
-      "Multi-user authentication with Argon2 hashing",
-      "Calendar dashboard with color-coded freshness indicators",
-      "Excel and TXT export with admin dashboard"
-    ],
-    "links": {
-      "github": "https://github.com/DaSonOfPoseidon/CalendarBuddy"
-    },
-    "tags": ["professional", "web"],
-    "highlighted": true,
-    "isPrivate": true
-  },
-  {
     "slug": "assigner",
     "title": "ASSigner",
     "tagline": "Desktop automation for parsing and assigning 100+ contractor jobs nightly",
@@ -156,25 +213,6 @@
     "tags": ["professional", "desktop", "tool"],
     "highlighted": false,
     "isPrivate": true
-  },
-  {
-    "slug": "browseshield",
-    "title": "BrowseShield",
-    "tagline": "Browser extension for real-time website security assessments",
-    "description": "A browser extension and web portal for real-time website security assessments. Built with JavaScript (Manifest V3), Node.js/Express, and PostgreSQL. Mizzou Capstone project featuring visual risk indicators, confidence scoring, multi-user family accounts, and a password strength checker.",
-    "stack": ["JavaScript", "Node.js", "Express", "PostgreSQL", "Chrome Extension"],
-    "features": [
-      "Manifest V3 browser extension with real-time risk analysis",
-      "Visual risk indicators with confidence scoring",
-      "Multi-user family accounts with shared protection",
-      "Password strength checker and security recommendations",
-      "Web portal for account management and history"
-    ],
-    "links": {
-      "github": "https://github.com/DaSonOfPoseidon/BrowseShield"
-    },
-    "tags": ["school", "web"],
-    "highlighted": false
   },
   {
     "slug": "maybemap",

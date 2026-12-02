@@ -20,7 +20,7 @@ describe('Home', () => {
   it('shows only the 4 highlighted projects, alternating, and no index of the others', async () => {
     const root = await render();
     const titles = [...root.querySelectorAll('article.feat h3')].map((h) => h.textContent);
-    expect(titles).toEqual(['JobScraper', 'TerpTracker', 'Action Jackson Installs', 'CalendarBuddy']);
+    expect(titles).toEqual(['BrowseShield', 'CalendarBuddy', 'OBDCracker', 'TechAvailFeed']);
     expect([...root.querySelectorAll('article.feat')].map((a) => a.classList.contains('flip'))).toEqual([false, true, false, true]);
     expect(root.querySelector('ul.index')).toBeNull();
     expect(root.textContent).not.toContain('More projects');

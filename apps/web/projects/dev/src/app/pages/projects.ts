@@ -4,7 +4,7 @@ import { groupedByKind } from '../data/projects';
 import { ProjectRow } from '../ui/project-row';
 
 // Every project, grouped by kind word (Built at work, Personal, Homelab, Coursework), each as an index row that links to
-// its page. No filter: twelve projects read fine grouped, and the page works without script.
+// its page. No filter: the projects read fine grouped, and the page works without script.
 @Component({
   selector: 'aj-projects',
   changeDetection: ChangeDetectionStrategy.OnPush,

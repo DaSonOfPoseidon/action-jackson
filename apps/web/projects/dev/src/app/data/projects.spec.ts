@@ -14,9 +14,9 @@ const project = (over: Partial<Project>): Project => ({
 });
 
 describe('projects', () => {
-  it('has the 12 projects, each with a unique slug', () => {
-    expect(PROJECTS).toHaveLength(12);
-    expect(new Set(PROJECTS.map((p) => p.slug)).size).toBe(12);
+  it('has the 14 projects, each with a unique slug', () => {
+    expect(PROJECTS).toHaveLength(14);
+    expect(new Set(PROJECTS.map((p) => p.slug)).size).toBe(14);
   });
 
   it('gives every project exactly one kind word, from its tags', () => {
@@ -34,6 +34,8 @@ describe('projects', () => {
       maybemap: 'Built at work',
       pokedex: 'Coursework',
       'debt-calculator': 'Coursework',
+      obdcracker: 'Personal',
+      techavailfeed: 'Built at work',
     });
     for (const p of PROJECTS) {
       expect(KIND_ORDER).toContain(kindWord(p));
@@ -67,21 +69,34 @@ describe('projects', () => {
     for (const p of PROJECTS.filter((x) => x.isPrivate)) {
       expect(githubUrl(p), p.slug).toBeUndefined();
     }
-    expect(PROJECTS.filter((p) => p.isPrivate).map((p) => p.slug)).toEqual(['jobscraper', 'calendarbuddy', 'assigner']);
+    expect(PROJECTS.filter((p) => p.isPrivate).map((p) => p.slug)).toEqual(['calendarbuddy', 'jobscraper', 'assigner']);
   });
 
-  it('has the 4 highlighted projects in file order, and the other 8 after them', () => {
-    expect(highlighted().map((p) => p.slug)).toEqual(['jobscraper', 'terptracker', 'action-jackson-installs', 'calendarbuddy']);
+  it('has the 4 featured projects in the order Jackson chose, and the other 10 after them in file order', () => {
+    expect(highlighted().map((p) => p.slug)).toEqual(['browseshield', 'calendarbuddy', 'obdcracker', 'techavailfeed']);
     expect(others().map((p) => p.slug)).toEqual([
+      'jobscraper',
+      'terptracker',
+      'action-jackson-installs',
       'cloudflare-tunnel-manager',
       'repo-manager',
       'developer-portfolio',
       'assigner',
-      'browseshield',
       'maybemap',
       'pokedex',
       'debt-calculator',
     ]);
+  });
+
+  it('has the two newer projects, with public code, written from their READMEs', () => {
+    for (const slug of ['obdcracker', 'techavailfeed']) {
+      const p = projectBySlug(slug)!;
+      expect(p.isPrivate, slug).toBeUndefined();
+      expect(githubUrl(p), slug).toBe(`https://github.com/DaSonOfPoseidon/${p.title}`);
+      expect(accessWord(p), slug).toBe('Source on GitHub');
+      expect(p.features, slug).toHaveLength(5);
+      expect(p.stack.length, slug).toBeGreaterThan(0);
+    }
   });
 
   it('finds a project by slug, and nothing for an unknown or missing one', () => {
@@ -98,12 +113,12 @@ describe('projects', () => {
     const groups = groupedByKind();
     expect(groups.map((g) => g.kind)).toEqual(['Built at work', 'Personal', 'Homelab', 'Coursework']);
     expect(groups.map((g) => g.projects.map((p) => p.slug))).toEqual([
-      ['jobscraper', 'action-jackson-installs', 'calendarbuddy', 'assigner', 'maybemap'],
-      ['terptracker', 'developer-portfolio'],
+      ['calendarbuddy', 'techavailfeed', 'jobscraper', 'action-jackson-installs', 'assigner', 'maybemap'],
+      ['obdcracker', 'terptracker', 'developer-portfolio'],
       ['cloudflare-tunnel-manager', 'repo-manager'],
       ['browseshield', 'pokedex', 'debt-calculator'],
     ]);
-    expect(groups.flatMap((g) => g.projects)).toHaveLength(12);
+    expect(groups.flatMap((g) => g.projects)).toHaveLength(14);
   });
 
   it('leaves a group with no project out', () => {

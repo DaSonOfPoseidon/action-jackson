@@ -38,7 +38,7 @@ describe('the dev routes', () => {
     expect((server as { fallback?: PrerenderFallback }).fallback).toBe(PrerenderFallback.None);
     const params = await (server as { getPrerenderParams: () => Promise<Record<string, string>[]> }).getPrerenderParams();
     expect(params).toEqual(PROJECTS.map((p) => ({ slug: p.slug })));
-    expect(params).toHaveLength(12);
+    expect(params).toHaveLength(14);
     expect(serverRoutes[serverRoutes.length - 1]).toEqual({ path: '**', renderMode: RenderMode.Prerender });
   });
 });

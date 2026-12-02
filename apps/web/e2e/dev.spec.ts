@@ -29,10 +29,12 @@ const PROJECTS = [
   ['maybemap', 'MaybeMap', false],
   ['pokedex', 'Pokedex', false],
   ['debt-calculator', 'DebtCalculator', false],
+  ['obdcracker', 'OBDCracker', false],
+  ['techavailfeed', 'TechAvailFeed', false],
 ] as const;
 
-// The four highlighted projects, which the home page gives a row each and links to.
-const HIGHLIGHTED = ['jobscraper', 'terptracker', 'action-jackson-installs', 'calendarbuddy'] as const;
+// The four featured projects, in the order Jackson chose: the home page gives them a row each and links to them, and to no other.
+const HIGHLIGHTED = ['browseshield', 'calendarbuddy', 'obdcracker', 'techavailfeed'] as const;
 
 const ROUTES: readonly Route[] = [
   { path: '/', h1: 'Jackson Keithley', title: `Home · ${SUFFIX}` },
@@ -238,7 +240,7 @@ test.describe('dev pages', () => {
     await expect(page.locator('.contact').getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/DaSonOfPoseidon');
   });
 
-  test('the projects page groups all twelve by kind, in order, each a link to its page', async ({ page }) => {
+  test('the projects page groups all fourteen by kind, in order, each a link to its page', async ({ page }) => {
     await page.goto(pageUrl(HOST, '/projects'));
     await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Built at work', 'Personal', 'Homelab', 'Coursework']);
     const hrefs = await page.locator('ul.index li a').evaluateAll((els) => els.map((el) => el.getAttribute('href')));
