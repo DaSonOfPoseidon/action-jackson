@@ -22,8 +22,8 @@ aj-post header {
 aj-post h1 {
   margin: 0 0 0.75rem;
   font-weight: 700;
-  font-size: clamp(2rem, 5vw, 3.4rem);
-  line-height: 1.1;
+  font-size: clamp(1.45rem, 5.2vw, 2.6rem);
+  line-height: 1.15;
   letter-spacing: -0.01em;
   overflow-wrap: break-word;
   text-wrap: balance;

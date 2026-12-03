@@ -77,7 +77,8 @@ footer {
   align-items: center;
   gap: 0.25rem 1.5rem;
   padding-block: 1.25rem 2rem;
-  border-top: 1px solid #2a2a3a;
+  /* The rule is a background, so it is as wide as the text and not as the padding. */
+  background: linear-gradient(#2a2a3a, #2a2a3a) no-repeat center top / calc(100% - 3rem) 1px;
   color: var(--aj-text-muted);
 }
 
