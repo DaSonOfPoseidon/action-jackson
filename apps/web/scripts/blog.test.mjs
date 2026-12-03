@@ -1,0 +1,152 @@
+// The blog pipeline: Markdown posts (projects/main/content/blog/*.md) become the committed JSON the main app imports
+// (projects/main/src/app/data/posts.generated.json). node --test, no dependency but marked (a devDependency).
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { CONTENT_DIR, GENERATED_FILE, buildPosts, generate, parseFrontMatter, readEntries, renderPosts } from './blog.mjs';
+
+const post = (fields = {}, body = 'Hello.\n') => {
+  const front = { title: 'A title', date: '2026-12-03', summary: 'A summary.', ...fields };
+  const lines = Object.entries(front)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => `${key}: ${value}`);
+  return { text: `---\n${lines.join('\n')}\n---\n\n${body}` };
+};
+const entry = (file, fields, body) => ({ file, ...post(fields, body) });
+const fails = (entries, pattern) => assert.throws(() => buildPosts(entries), pattern);
+
+test('front matter: reads title, date and summary, and the body after it', () => {
+  const parsed = parseFrontMatter('a.md', '---\ntitle: Hello, world\ndate: 2026-12-03\nsummary: "A: summary, quoted"\n---\n\nBody **here**.\n');
+  assert.deepEqual(parsed.fields, { title: 'Hello, world', date: '2026-12-03', summary: 'A: summary, quoted' });
+  assert.equal(parsed.body.trim(), 'Body **here**.');
+});
+
+test('front matter: a missing block, a missing field, an empty field, an unknown field or a repeated field is refused, naming the file', () => {
+  fails([{ file: 'a.md', text: 'No front matter.\n' }], /a\.md.*front matter/s);
+  fails([entry('b.md', { title: undefined })], /b\.md.*title/s);
+  fails([entry('c.md', { date: undefined })], /c\.md.*date/s);
+  fails([entry('d.md', { summary: undefined })], /d\.md.*summary/s);
+  fails([entry('e.md', { title: '' })], /e\.md.*title/s);
+  fails([entry('f.md', { colour: 'red' })], /f\.md.*colour/s);
+  fails([{ file: 'g.md', text: '---\ntitle: A\ntitle: B\ndate: 2026-12-03\nsummary: S\n---\n\nx\n' }], /g\.md.*title/s);
+  fails([{ file: 'h.md', text: '---\ntitle: A\ndate: 2026-12-03\nsummary: S\n\nx\n' }], /h\.md.*front matter/s);
+});
+
+test('dates: only a real calendar date as YYYY-MM-DD', () => {
+  for (const date of ['2026-02-30', '2026-1-5', '2026-13-01', '2026-00-10', '2026-12-32', '26-12-03', '2026-12-03T00:00:00Z', 'tomorrow', '1999-12-31', '2100-01-01']) {
+    fails([entry('p.md', { date })], /p\.md.*date/s);
+  }
+  assert.equal(buildPosts([entry('p.md', { date: '2028-02-29' })])[0].date, '2028-02-29');
+  fails([entry('p.md', { date: '2027-02-29' })], /p\.md.*date/s);
+});
+
+test('slugs: the file name, lower case words with single hyphens; anything else is refused', () => {
+  assert.equal(buildPosts([entry('my-first-post-2.md')])[0].slug, 'my-first-post-2');
+  for (const file of ['My-Post.md', 'my_post.md', 'my--post.md', '-post.md', 'post-.md', 'my post.md', '.md', 'post.markdown', 'post.txt']) {
+    fails([entry(file)], new RegExp(file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
+});
+
+test('slugs: two posts with one slug are refused', () => {
+  fails([entry('same.md'), entry('same.md')], /same\.md.*duplicate/si);
+});
+
+test('posts come out newest first, ties broken by slug', () => {
+  const posts = buildPosts([
+    entry('b-old.md', { date: '2026-01-01' }),
+    entry('z-new.md', { date: '2026-12-03' }),
+    entry('a-new.md', { date: '2026-12-03' }),
+    entry('m-mid.md', { date: '2026-06-15' }),
+  ]);
+  assert.deepEqual(posts.map((p) => p.slug), ['a-new', 'z-new', 'm-mid', 'b-old']);
+  assert.deepEqual(Object.keys(posts[0]), ['slug', 'title', 'date', 'summary', 'html']);
+});
+
+test('markdown becomes html; the title is never part of the body', () => {
+  const [one] = buildPosts([entry('p.md', { title: 'T' }, '## Section\n\nSome *text* with `code` and a [link](https://example.com/a?b=1&c=2).\n\n- one\n- two\n\n> quote\n')]);
+  assert.match(one.html, /<h2>Section<\/h2>/);
+  assert.match(one.html, /<em>text<\/em>/);
+  assert.match(one.html, /<code>code<\/code>/);
+  assert.match(one.html, /<a href="https:\/\/example\.com\/a\?b=1&amp;c=2">link<\/a>/);
+  assert.match(one.html, /<li>one<\/li>/);
+  assert.match(one.html, /<blockquote>/);
+  assert.doesNotMatch(one.html, /<h1/);
+});
+
+test('a "#" heading in the body is refused: the title is the page\'s h1', () => {
+  fails([entry('p.md', {}, '# Another h1\n')], /p\.md.*h1|p\.md.*heading/is);
+});
+
+test('raw html in the markdown is escaped as text, never passed through', () => {
+  const [one] = buildPosts([
+    entry(
+      'p.md',
+      {},
+      'Text <script>alert(1)</script> and <img src=x onerror=alert(1)> and <b>bold</b>.\n\n<div onclick="x()">block</div>\n\n<!-- a comment -->\n\n```html\n<script>alert(2)</script>\n```\n',
+    ),
+  ]);
+  assert.doesNotMatch(one.html, /<script/i);
+  assert.doesNotMatch(one.html, /<img/i);
+  assert.doesNotMatch(one.html, /<div/i);
+  assert.doesNotMatch(one.html, /<b>/i);
+  assert.doesNotMatch(one.html, /<!--/);
+  assert.match(one.html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(one.html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(one.html, /&lt;script&gt;alert\(2\)&lt;\/script&gt;/);
+});
+
+test('a link or image with a script, data or other unsafe scheme loses its address', () => {
+  const [one] = buildPosts([
+    entry('p.md', {}, '[a](javascript:alert(1)) [b](data:text/html;base64,AAAA) [c](JaVaScRiPt:alert(1)) ![d](javascript:alert(1)) [e](mailto:a@b.co) [f](/blog) ![g](https://example.com/g.png "G")\n'),
+  ]);
+  assert.doesNotMatch(one.html, /javascript:/i);
+  assert.doesNotMatch(one.html, /data:/i);
+  assert.match(one.html, /<a href="mailto:a@b\.co">e<\/a>/);
+  assert.match(one.html, /<a href="\/blog">f<\/a>/);
+  assert.match(one.html, /<img src="https:\/\/example\.com\/g\.png" alt="g" title="G">/);
+});
+
+test('zero posts: an empty list, an empty file and a build that still works', () => {
+  assert.deepEqual(buildPosts([]), []);
+  const dir = mkdtempSync(join(tmpdir(), 'blog-'));
+  try {
+    const out = join(dir, 'posts.json');
+    assert.deepEqual(generate(dir, out), []);
+    assert.equal(readFileSync(out, 'utf8'), '[]\n');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('generate: reads the folder, refuses a file that is not .md, and writes what renderPosts says', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'blog-'));
+  try {
+    writeFileSync(join(dir, 'one.md'), post({ title: 'One' }).text);
+    writeFileSync(join(dir, 'two.md'), post({ title: 'Two', date: '2027-01-01' }).text);
+    const out = join(dir, 'out', 'posts.json');
+    const posts = generate(dir, out);
+    assert.deepEqual(posts.map((p) => p.slug), ['two', 'one']);
+    assert.equal(readFileSync(out, 'utf8'), renderPosts(posts));
+    writeFileSync(join(dir, 'notes.txt'), 'x');
+    assert.throws(() => readEntries(dir), /notes\.txt/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the committed JSON is what the .md files give now', () => {
+  const expected = renderPosts(buildPosts(readEntries(CONTENT_DIR)));
+  assert.equal(readFileSync(GENERATED_FILE, 'utf8'), expected, 'a post changed: run scripts/node.sh npm run blog');
+});
+
+test('the committed posts have the expected shape', () => {
+  const posts = JSON.parse(readFileSync(GENERATED_FILE, 'utf8'));
+  assert.ok(posts.length >= 1);
+  for (const p of posts) {
+    assert.match(p.slug, /^[a-z0-9]+(-[a-z0-9]+)*$/);
+    assert.match(p.date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.ok(p.title && p.summary && p.html);
+  }
+});
