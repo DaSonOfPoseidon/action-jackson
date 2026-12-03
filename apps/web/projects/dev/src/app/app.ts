@@ -1,15 +1,15 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
-import { SiteFrame } from '@aj/shared';
+import { DevFrame } from './frame/dev-frame';
 
 @Component({
   selector: 'aj-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, SiteFrame],
+  imports: [DevFrame, RouterOutlet],
   template: `
-    <aj-site-frame>
+    <aj-dev-frame>
       <router-outlet />
-    </aj-site-frame>
+    </aj-dev-frame>
   `,
 })
 export class App {}

@@ -82,3 +82,28 @@ test('admin: client-rendered, so index.html is its only page (plus the CSR copy)
   assert.equal(existsSync(join(browser, 'sitemap.xml')), false);
   assert.equal(existsSync(join(browser, '404.html')), false);
 });
+
+// The dev site is the portfolio: its pages are real files (the edge serves a folder's index.html), one for each project, and its
+// resume PDF is copied from projects/dev/public.
+test('dev: has a page for each of its routes and for each of the 14 projects, the resume PDF, and lists them all in the sitemap', () => {
+  const browser = join(dist, 'dev', 'browser');
+  const host = hostOf('dev');
+  const projects = JSON.parse(read(resolve(root, 'projects/dev/src/app/data/projects.json')));
+  assert.equal(projects.length, 14);
+  const routes = ['', 'projects', ...projects.map((project) => `projects/${project.slug}`), 'about', 'resume'];
+  for (const route of routes) {
+    assert.ok(existsSync(join(browser, route, 'index.html')), `${route || '/'} has no index.html`);
+  }
+  assert.equal(readFileSync(join(browser, 'resume.pdf')).subarray(0, 5).toString('latin1'), '%PDF-');
+  const urls = [...read(join(browser, 'sitemap.xml')).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
+  for (const route of routes) {
+    assert.ok(urls.includes(`https://${host}/${route}`), `the sitemap lacks /${route}`);
+  }
+  assert.equal(urls.length, routes.length, urls.join(' '));
+  // A project's page has its title as the one h1 and names its own canonical URL.
+  for (const project of projects) {
+    const html = read(join(browser, 'projects', project.slug, 'index.html'));
+    assert.equal((html.match(/<h1[ >]/g) ?? []).length, 1, project.slug);
+    assert.ok(html.includes(`<link rel="canonical" href="https://${host}/projects/${project.slug}">`), project.slug);
+  }
+});

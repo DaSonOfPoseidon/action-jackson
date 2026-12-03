@@ -1,0 +1,761 @@
+/* The dev site's look: the developer portfolio. A near-black page, violet as the one colour, Bricolage Grotesque (the name,
+   headings and project titles, 800 at 75% width) and Instrument Sans for text. No gradients, no shadows, no all-caps labels,
+   no monospace type, no motion but a hover colour.
+
+   Colours that carry text come from the theme tokens (--aj-*, lib/theme/tokens-dev.ts), so tokens.spec.ts checks every pair
+   this file uses. The rule colour is a border and never behind text, so it is a plain value. */
+
+/* ---- Base ---- */
+:root {
+  --font-display: 'Bricolage Grotesque', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-body: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --rule: #2a2540;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font-body);
+  font-size: 100%;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-size: 1.0625rem;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  overflow-wrap: break-word;
+}
+
+a {
+  color: inherit;
+}
+
+/* The ring is the text colour, off the element by 3px, so it shows on the page, on a hovered row and on a violet button. */
+:focus-visible {
+  outline: 2px solid var(--aj-focus);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- Layout ---- */
+.dev-frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.dev-frame > main {
+  flex: 1;
+}
+
+/* A direct child of the column (the footer) would shrink to its text and sit in the middle. */
+.dev-frame > .wrap {
+  width: 100%;
+}
+
+main:focus {
+  outline: none;
+}
+
+.wrap {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding-inline: 2rem;
+}
+
+.print-only {
+  display: none;
+}
+
+/* ---- Header and footer ---- */
+.top .bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0 1.5rem;
+  padding-block: 1.25rem;
+}
+
+.top .home {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-stretch: 80%;
+  font-size: 1.25rem;
+  text-decoration: none;
+}
+
+.top nav {
+  display: flex;
+  gap: 1.75rem;
+}
+
+.top nav a {
+  padding-block: 0.4rem;
+  color: var(--aj-text-muted);
+  text-decoration: none;
+}
+
+.top nav a:hover {
+  color: var(--aj-text);
+}
+
+.top nav a[aria-current] {
+  color: var(--aj-text);
+  box-shadow: inset 0 -2px var(--aj-link);
+}
+
+.site-footer {
+  padding-block: 2rem 3rem;
+  color: var(--aj-text-muted);
+  font-size: 0.9rem;
+}
+
+/* ---- Buttons and links ---- */
+.btn {
+  display: inline-block;
+  padding: 0.8rem 1.3rem;
+  border-radius: 999px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.btn.solid {
+  background: var(--aj-accent);
+  color: var(--aj-on-accent);
+}
+
+.btn.solid:hover {
+  background: var(--aj-accent-deep);
+  color: var(--aj-on-accent);
+}
+
+.btn.line {
+  box-shadow: inset 0 0 0 1.5px var(--aj-link);
+  color: var(--aj-link);
+}
+
+.btn.line:hover {
+  background: var(--aj-surface);
+}
+
+.ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.more {
+  display: inline-block;
+  margin-top: 1.5rem;
+  color: var(--aj-link);
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+
+/* ---- Headings ---- */
+h2 {
+  font-stretch: 85%;
+  font-size: 1.5rem;
+  margin: 4rem 0 1rem;
+}
+
+.page-head {
+  padding-block: 4rem 3rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.page-head h1 {
+  font-weight: 800;
+  font-stretch: 75%;
+  font-variation-settings: 'opsz' 96;
+  font-size: clamp(3rem, 11vw, 7rem);
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+}
+
+.page-head .lede,
+.page-head .tag {
+  margin-top: 1.5rem;
+  max-width: 34ch;
+  font-size: 1.5rem;
+  line-height: 1.4;
+}
+
+.page-head .meta {
+  margin-top: 1rem;
+}
+
+/* ---- Home: the hero ---- */
+.hero {
+  padding-block: 4rem 3.5rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.hero h1 {
+  font-weight: 800;
+  font-stretch: 75%;
+  font-variation-settings: 'opsz' 96;
+  font-size: clamp(4rem, 15vw, 12.5rem);
+  line-height: 0.82;
+  letter-spacing: -0.035em;
+  color: var(--aj-link);
+}
+
+.hero h1 span {
+  display: block;
+  color: var(--aj-text);
+}
+
+.intro {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 3rem;
+  margin-top: 3rem;
+  align-items: end;
+}
+
+.intro .lede {
+  max-width: 34ch;
+  font-size: 1.5rem;
+  line-height: 1.4;
+}
+
+.facts {
+  padding-left: 1.25rem;
+  border-left: 2px solid var(--aj-link);
+  color: var(--aj-text-muted);
+}
+
+.facts div + div {
+  margin-top: 0.5rem;
+}
+
+.facts dt {
+  color: var(--aj-text);
+  font-weight: 600;
+}
+
+/* ---- Project meta: the kind and the access words ---- */
+.meta {
+  display: flex;
+  gap: 1.25rem;
+  color: var(--aj-text-muted);
+  font-size: 0.95rem;
+}
+
+.meta .kind {
+  color: var(--aj-link);
+}
+
+/* ---- Home: selected work ---- */
+.feat {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 3.5rem;
+  align-items: start;
+  padding-block: 3rem;
+  border-top: 1px solid var(--rule);
+}
+
+.feat.flip .head {
+  order: 2;
+}
+
+.feat h3 {
+  font-weight: 800;
+  font-stretch: 75%;
+  font-variation-settings: 'opsz' 96;
+  font-size: clamp(2.75rem, 6vw, 4.75rem);
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+}
+
+.feat .tag {
+  margin-top: 1rem;
+  max-width: 30ch;
+  font-size: 1.3rem;
+  line-height: 1.4;
+}
+
+.feat .meta {
+  margin-top: 1rem;
+}
+
+.feat .body p {
+  max-width: 60ch;
+  color: var(--aj-text-muted);
+}
+
+.feat .body .st {
+  margin-top: 1rem;
+  color: var(--aj-text);
+}
+
+.feat .body a {
+  display: inline-block;
+  margin-top: 1rem;
+  color: var(--aj-link);
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+
+/* ---- The index: more projects, and a group of the projects page ---- */
+.index {
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+
+.row a {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.3fr) 11rem;
+  gap: 2rem;
+  align-items: baseline;
+  padding: 1.4rem 0.75rem;
+  border-bottom: 1px solid var(--rule);
+  text-decoration: none;
+}
+
+.row a:hover,
+.row a:focus-visible {
+  background: var(--aj-surface);
+  outline-offset: -2px;
+}
+
+.row a:hover .t {
+  color: var(--aj-link);
+}
+
+.row .t {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-stretch: 80%;
+  font-size: 2rem;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  overflow-wrap: break-word;
+}
+
+.row .d {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.row .st {
+  color: var(--aj-text-muted);
+  font-size: 0.95rem;
+}
+
+.row .meta {
+  flex-direction: column;
+  gap: 0;
+  text-align: right;
+}
+
+.row .meta .kind {
+  color: var(--aj-text-muted);
+}
+
+/* ---- Skills ---- */
+.skills {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2rem 3rem;
+}
+
+.skills h3 {
+  margin-bottom: 0.35rem;
+  font-stretch: 85%;
+  font-size: 1.125rem;
+}
+
+.skills p {
+  color: var(--aj-text-muted);
+}
+
+/* ---- Contact ---- */
+.contact {
+  margin-block-start: 5rem;
+  padding-block: 3.5rem;
+  border-top: 1px solid var(--rule);
+}
+
+.contact h2 {
+  max-width: 14ch;
+  margin: 0;
+  font-weight: 800;
+  font-stretch: 75%;
+  font-size: clamp(2.5rem, 7vw, 5rem);
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+}
+
+/* ---- Lists that are not an index ---- */
+.plain {
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+
+.plain li {
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* ---- A project's page ---- */
+.detail {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 3.5rem;
+  padding-block: 1rem 3rem;
+}
+
+.detail section + section {
+  margin-top: 2.5rem;
+}
+
+.detail p {
+  max-width: 60ch;
+  color: var(--aj-text-muted);
+}
+
+.project-links {
+  padding-bottom: 2rem;
+}
+
+.project-links .ctas {
+  margin-top: 0;
+}
+
+/* ---- About ---- */
+.bio {
+  padding-top: 3rem;
+}
+
+.bio p {
+  max-width: 60ch;
+  color: var(--aj-text-muted);
+}
+
+.bio p + p {
+  margin-top: 1rem;
+}
+
+.bio p.lede {
+  max-width: 34ch;
+  color: var(--aj-text);
+  font-size: 1.5rem;
+  line-height: 1.4;
+}
+
+.timeline li {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 2rem;
+  padding: 1.2rem 0.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.timeline .years {
+  color: var(--aj-text-muted);
+}
+
+.timeline .what {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.timeline .t {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-stretch: 80%;
+  font-size: 1.6rem;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.timeline .place,
+.timeline .note {
+  color: var(--aj-text-muted);
+}
+
+/* ---- The resume ---- */
+.resume-head .contact-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.75rem;
+  margin-top: 1.5rem;
+  list-style: none;
+  color: var(--aj-text-muted);
+}
+
+.resume .job {
+  padding-block: 1.5rem;
+  border-top: 1px solid var(--rule);
+}
+
+.resume .job h3 {
+  font-stretch: 80%;
+  font-size: 1.6rem;
+  line-height: 1.1;
+}
+
+.resume .role {
+  margin-top: 1.25rem;
+}
+
+.resume .role h4 {
+  font-size: 1.125rem;
+}
+
+.resume .when {
+  color: var(--aj-text-muted);
+  font-size: 0.95rem;
+}
+
+.resume .job .plain {
+  margin-top: 0.5rem;
+  padding-left: 1.25rem;
+  list-style: disc;
+  border-top: 0;
+}
+
+.resume .job .plain li {
+  padding: 0.15rem 0;
+  border-bottom: 0;
+}
+
+.skill-line {
+  margin: 0.15rem 0;
+}
+
+/* ---- Narrow screens ---- */
+@media (max-width: 48rem) {
+  .wrap {
+    padding-inline: 1.25rem;
+  }
+
+  .top nav {
+    flex-basis: 100%;
+    gap: 1.25rem;
+    font-size: 0.95rem;
+  }
+
+  .page-head {
+    padding-block: 2.5rem 2rem;
+  }
+
+  .page-head .lede,
+  .page-head .tag {
+    font-size: 1.25rem;
+  }
+
+  .hero {
+    padding-block: 2.5rem;
+  }
+
+  .intro {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+
+  .intro .lede {
+    font-size: 1.25rem;
+  }
+
+  .feat {
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+    padding-block: 2.25rem;
+  }
+
+  .feat.flip .head {
+    order: 0;
+  }
+
+  .row a {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.4rem;
+    padding: 1.2rem 0.25rem;
+  }
+
+  .row .meta {
+    flex-direction: row;
+    gap: 1rem;
+    text-align: left;
+  }
+
+  .skills,
+  .detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .detail {
+    gap: 0;
+  }
+
+  .timeline li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+    padding-inline: 0.25rem;
+  }
+}
+
+/* ---- Print: the resume page becomes the PDF (scripts/resume-pdf.sh) ---- */
+@page {
+  size: Letter;
+  margin: 0.5in;
+}
+
+@media print {
+  /* White paper and dark ink: the tokens are redefined, so every var(--aj-*) in this file turns dark on white (#111 on #fff
+     is 18:1, #333 is 12.6:1, the violet #3b1a8a is 12:1). html:root outranks the theme's :root rule. */
+  html:root {
+    --aj-bg: #ffffff;
+    --aj-surface: #ffffff;
+    --aj-surface-raised: #ffffff;
+    --aj-text: #111111;
+    --aj-text-muted: #333333;
+    --aj-link: #3b1a8a;
+    --rule: #bbbbbb;
+  }
+
+  html {
+    font-size: 9.5pt;
+    line-height: 1.3;
+  }
+
+  body {
+    font-size: 1rem;
+  }
+
+  .top,
+  .site-footer,
+  aj-offline-banner,
+  aj-skip-link,
+  .screen-only {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block;
+  }
+
+  .wrap {
+    max-width: none;
+    padding-inline: 0;
+  }
+
+  .resume-head {
+    padding-block: 0 0.5rem;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .resume-head h1 {
+    font-size: 2.4rem;
+  }
+
+  .resume-head .tag {
+    margin-top: 0.4rem;
+    font-size: 1.1rem;
+  }
+
+  .resume-head .contact-line {
+    margin-top: 0.5rem;
+    gap: 0 1.25rem;
+  }
+
+  .resume h2 {
+    margin: 0.8rem 0 0.3rem;
+    padding-bottom: 0.15rem;
+    border-bottom: 1px solid var(--aj-text);
+    font-size: 1.1rem;
+  }
+
+  .resume .job {
+    padding-block: 0.4rem;
+    border-top: 0;
+  }
+
+  .resume .job h3 {
+    font-size: 1.1rem;
+  }
+
+  .resume .role {
+    margin-top: 0.5rem;
+    break-inside: avoid;
+  }
+
+  .resume .role h4 {
+    font-size: 1rem;
+  }
+
+  .resume .when {
+    font-size: 0.9rem;
+  }
+
+  .resume h2,
+  .resume h3,
+  .resume h4 {
+    break-after: avoid;
+  }
+
+  /* The lists (a role's highlights, the certifications) are plain lines on paper, with no rules between them. */
+  .resume .plain {
+    border-top: 0;
+  }
+
+  .resume .plain li {
+    padding: 0.05rem 0;
+    border-bottom: 0;
+    break-inside: avoid;
+  }
+
+  a {
+    text-decoration: none;
+  }
+}

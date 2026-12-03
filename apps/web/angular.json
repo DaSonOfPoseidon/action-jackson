@@ -207,20 +207,28 @@
             "tsConfig": "projects/dev/tsconfig.app.json",
             "index": "projects/dev/src/index.html",
             "styles": [
-              "projects/shared/src/styles/base.css"
+              "projects/shared/src/styles/base.css",
+              "projects/shared/src/styles/fonts-dev.css",
+              "projects/dev/src/styles.css"
             ],
             "security": {
               "autoCsp": false
             },
             "server": "projects/dev/src/main.server.ts",
-            "outputMode": "static"
+            "outputMode": "static",
+            "assets": [
+              {
+                "glob": "resume.pdf",
+                "input": "projects/dev/public"
+              }
+            ]
           },
           "configurations": {
             "production": {
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "350kB",
+                  "maximumWarning": "400kB",
                   "maximumError": "500kB"
                 },
                 {
