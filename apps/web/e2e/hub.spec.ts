@@ -1,5 +1,6 @@
 // The main site's landing hub: one question and three big buttons, opened through the real edge by its Host name.
 import AxeBuilder from '@axe-core/playwright';
+import { contrastFailures, settled } from './contrast-audit';
 import { isBeacon, pageUrl } from './sites';
 import { expect, test } from './fixtures';
 
@@ -12,12 +13,21 @@ const BUTTONS = [
   { name: 'Developer portfolio', href: 'https://dev.actionjacksoninstalls.com/' },
 ] as const;
 
+// The quiet row under the tiles, in order: About, Blog and the feed on this site, then Jackson's two public profiles.
+const ROW = [
+  { name: 'About', href: '/about' },
+  { name: 'Blog', href: '/blog' },
+  { name: 'RSS', href: '/rss.xml' },
+  { name: 'GitHub', href: 'https://github.com/DaSonOfPoseidon' },
+  { name: 'LinkedIn', href: 'https://www.linkedin.com/in/jackson-keithley-115582213/' },
+] as const;
+
 test.describe('main hub', () => {
   test('asks one question and lists the three sites as buttons, in order, to their production URLs', async ({ page, watched }) => {
     await page.goto(pageUrl(HOST));
     const main = page.locator('main#main');
     await expect(main.getByRole('heading', { level: 1 })).toHaveText('What are you looking for?');
-    const links = main.getByRole('link');
+    const links = main.locator('ul.tiles').getByRole('link');
     await expect(links).toHaveCount(BUTTONS.length);
     for (const [index, button] of BUTTONS.entries()) {
       await expect(links.nth(index)).toHaveText(button.name);
@@ -26,21 +36,44 @@ test.describe('main hub', () => {
     expect(await watched.problems()).toEqual([]);
   });
 
-  test('is a whole screen: no header, footer or skip link, and the page is only the question and the buttons', async ({ page }) => {
+  test('has one quiet row of links under the tiles: About, Blog, RSS, GitHub and LinkedIn, in order', async ({ page, watched }) => {
+    await page.goto(pageUrl(HOST));
+    const nav = page.getByRole('navigation', { name: 'More from Jackson' });
+    await expect(nav).toHaveCount(1);
+    const links = nav.getByRole('link');
+    await expect(links).toHaveCount(ROW.length);
+    for (const [index, item] of ROW.entries()) {
+      await expect(links.nth(index)).toHaveText(item.name);
+      await expect(links.nth(index)).toHaveAttribute('href', item.href);
+    }
+    // It sits under the last tile, and its text is smaller than a tile's.
+    const lastTile = (await page.locator('ul.tiles a').last().boundingBox())!;
+    const first = (await links.first().boundingBox())!;
+    expect(first.y).toBeGreaterThanOrEqual(lastTile.y + lastTile.height);
+    const sizes = await page.evaluate(() => [
+      parseFloat(getComputedStyle(document.querySelector('ul.tiles a')!).fontSize),
+      parseFloat(getComputedStyle(document.querySelector('nav a')!).fontSize),
+    ]);
+    expect(sizes[1]).toBeLessThan(sizes[0]);
+    expect(await watched.problems()).toEqual([]);
+  });
+
+  test('is a whole screen: no header, footer or skip link, and the page is only the question, the buttons and the one row', async ({ page }) => {
     await page.goto(pageUrl(HOST));
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await expect(page.locator('header, footer, nav, a.skip-link')).toHaveCount(0);
-    await expect(page.getByRole('link')).toHaveCount(BUTTONS.length);
+    await expect(page.locator('header, footer, a.skip-link')).toHaveCount(0);
+    await expect(page.locator('nav')).toHaveCount(1);
+    await expect(page.getByRole('link')).toHaveCount(BUTTONS.length + ROW.length);
     // The main element fills the viewport.
     const box = (await page.locator('main#main').boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(page.viewportSize()!.height);
   });
 
-  test('tab order runs through the three buttons and every stop shows a focus ring', async ({ page }) => {
+  test('tab order runs through the three buttons and then the row, and every stop shows a focus ring', async ({ page }) => {
     await page.goto(pageUrl(HOST));
     await expect(page.locator('aj-root')).toHaveAttribute('ng-version', /\d/);
     const stops: string[] = [];
-    for (let i = 0; i < BUTTONS.length; i += 1) {
+    for (let i = 0; i < BUTTONS.length + ROW.length; i += 1) {
       await page.keyboard.press('Tab');
       stops.push(
         await page.evaluate(() => {
@@ -50,7 +83,7 @@ test.describe('main hub', () => {
         }),
       );
     }
-    expect(stops).toEqual(BUTTONS.map((button) => `${button.name}|ring`));
+    expect(stops).toEqual([...BUTTONS, ...ROW].map((link) => `${link.name}|ring`));
   });
 
   test('has no horizontal scroll at 320px, and the page is laid out at 1920px', async ({ page }) => {
@@ -110,4 +143,21 @@ test.describe('main hub', () => {
     // The offline banner's text never appears, and its live region stays empty.
     await expect(page.locator('aj-offline-banner .notice')).toHaveCount(0);
   });
+
+  // axe cannot judge text on the hub's glows, so this reads the pixels behind every piece of text (contrast-audit.ts), the quiet row
+  // included: the darkest and the lightest point behind it must both pass AAA.
+  for (const [name, size] of [
+    ['desktop', { width: 1440, height: 900 }],
+    ['mobile', { width: 390, height: 844 }],
+    ['narrow', { width: 320, height: 640 }],
+  ] as const) {
+    test(`every piece of text, the quiet row included, meets AAA against what is drawn behind it, ${name}`, async ({ page, browser }) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize(size);
+      await page.goto(pageUrl(HOST));
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await settled(page);
+      expect(await contrastFailures(page, browser)).toEqual([]);
+    });
+  }
 });
