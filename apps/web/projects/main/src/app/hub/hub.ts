@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { OfflineBanner, siteByKey, siteUrl, type SiteKey } from '@aj/shared';
+import { RouterLink } from '@angular/router';
+import { OfflineBanner, SOCIALS, siteByKey, siteUrl, type SiteKey } from '@aj/shared';
 
 // The buttons, in order. The words are the hub's own (it is asking a question), not the sites' names for themselves.
 const CHOICES: readonly { readonly key: Extract<SiteKey, 'lan' | 'car' | 'dev'>; readonly label: string }[] = [
@@ -8,19 +9,20 @@ const CHOICES: readonly { readonly key: Extract<SiteKey, 'lan' | 'car' | 'dev'>;
   { key: 'dev', label: 'Developer portfolio' },
 ];
 
-// The landing page of the main site: one question and a big button for each other public site. It is its own whole
-// screen (no page frame, see app.routes.ts), and static: it makes no API call (invariant 6). The offline banner is
+// The landing page of the main site: one question and a big button for each other public site, and under them one quiet row
+// of links (About, Blog, RSS, and Jackson's two public profiles). It is its own whole screen (no page frame, see
+// app.routes.ts: the row is a nav of its own, not a header), and static: it makes no API call (invariant 6). The offline banner is
 // kept, positioned over the top edge, because it is empty until the API is down and must not shift the centred content.
 @Component({
   selector: 'aj-hub',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OfflineBanner],
+  imports: [OfflineBanner, RouterLink],
   styleUrl: './hub.css',
   template: `
     <main id="main">
       <aj-offline-banner />
       <h1>What are you looking for?</h1>
-      <ul>
+      <ul class="tiles">
         @for (choice of choices; track choice.key) {
           <li>
             <a [class]="choice.key" [href]="choice.href">
@@ -46,10 +48,24 @@ const CHOICES: readonly { readonly key: Extract<SiteKey, 'lan' | 'car' | 'dev'>;
           </li>
         }
       </ul>
+      <nav aria-label="More from Jackson">
+        <ul>
+          <li><a routerLink="/about">About</a></li>
+          <li><a routerLink="/blog">Blog</a></li>
+          <li><a href="/rss.xml">RSS</a></li>
+          @for (social of profiles; track social.key) {
+            <li>
+              <a [href]="social.href" rel="noopener">{{ social.label }}</a>
+            </li>
+          }
+        </ul>
+      </nav>
     </main>
   `,
 })
 export class Hub {
   // Each button links to the site's production URL (the registry's, never a hand-written one).
+  protected readonly profiles = SOCIALS.filter((social) => social.key !== 'email');
+
   protected readonly choices = CHOICES.map((choice) => ({ ...choice, href: siteUrl(siteByKey(choice.key)) }));
 }
