@@ -107,3 +107,51 @@ test('dev: has a page for each of its routes and for each of the 14 projects, th
     assert.ok(html.includes(`<link rel="canonical" href="https://${host}/projects/${project.slug}">`), project.slug);
   }
 });
+
+// The main site: the hub, the About page, the blog list and one page for each post (real files: the edge serves a folder's
+// index.html), the photo, and the RSS feed, which the sitemap does not list.
+test('main: has a page for the hub, about, the blog and each post, the photo and the feed, and lists exactly the pages in the sitemap', () => {
+  const browser = join(dist, 'main', 'browser');
+  const host = hostOf('main');
+  const posts = JSON.parse(read(resolve(root, 'projects/main/src/app/data/posts.generated.json')));
+  assert.ok(posts.length >= 1);
+  const routes = ['', 'about', 'blog', ...posts.map((post) => `blog/${post.slug}`)];
+  const urls = [...read(join(browser, 'sitemap.xml')).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
+  assert.deepEqual([...urls].sort(), routes.map((route) => `https://${host}/${route}`).sort(), 'the sitemap is not exactly the routes and the posts');
+  assert.equal(readFileSync(join(browser, 'jackson.jpg')).subarray(0, 2).toString('hex'), 'ffd8');
+  for (const route of routes) {
+    const html = read(join(browser, route, 'index.html'));
+    assert.equal((html.match(/<h1[ >]/g) ?? []).length, 1, `/${route}: not one h1`);
+    assert.ok(html.includes(`<link rel="canonical" href="https://${host}/${route}">`), `/${route}: no canonical`);
+    assert.ok(html.includes('<link rel="alternate" type="application/rss+xml" title="Action Jackson blog" href="/rss.xml">'), `/${route}: no feed link`);
+  }
+  assert.match(read(join(browser, '404.html')), /<link rel="alternate" type="application\/rss\+xml"/);
+  // Structured data: a Person on About, a BlogPosting on each post.
+  assert.match(read(join(browser, 'about', 'index.html')), /"@type":"Person"/);
+  for (const post of posts) {
+    const html = read(join(browser, 'blog', post.slug, 'index.html'));
+    assert.match(html, /"@type":"BlogPosting"/, post.slug);
+    assert.ok(html.includes(`<time datetime="${post.date}">`), post.slug);
+  }
+  // The blog list links every post.
+  const list = read(join(browser, 'blog', 'index.html'));
+  for (const post of posts) {
+    assert.ok(list.includes(`href="/blog/${post.slug}"`), `the blog list lacks ${post.slug}`);
+  }
+});
+
+test('main: rss.xml is RSS 2.0 with one item for each post, absolute https links and escaped text, and is not in the sitemap', () => {
+  const browser = join(dist, 'main', 'browser');
+  const host = hostOf('main');
+  const posts = JSON.parse(read(resolve(root, 'projects/main/src/app/data/posts.generated.json')));
+  const xml = read(join(browser, 'rss.xml'));
+  assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<rss version="2\.0"/);
+  assert.doesNotMatch(xml, /&(?!(amp|lt|gt|quot|apos|#\d+);)/, 'an unescaped &');
+  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => m[1]);
+  assert.equal(items.length, posts.length);
+  for (const [index, post] of posts.entries()) {
+    assert.ok(items[index].includes(`<link>https://${host}/blog/${post.slug}</link>`), post.slug);
+    assert.ok(items[index].includes(`<guid isPermaLink="true">https://${host}/blog/${post.slug}</guid>`), post.slug);
+  }
+  assert.ok(!read(join(browser, 'sitemap.xml')).includes('rss.xml'));
+});

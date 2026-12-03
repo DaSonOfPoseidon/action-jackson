@@ -1,0 +1,75 @@
+/* The blog's list: a measured column of posts, each its day, a big title and its summary, divided by a rule (no cards). */
+section {
+  max-width: 44rem;
+  padding-top: 1rem;
+}
+
+h1 {
+  margin: 0 0 1rem;
+  font-weight: 700;
+  font-size: clamp(2.4rem, 6vw, 4.2rem);
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+}
+
+p {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.7;
+}
+
+.lede {
+  color: var(--aj-text-muted);
+  font-size: 1.2rem;
+  line-height: 1.55;
+}
+
+a {
+  color: var(--aj-link);
+  text-underline-offset: 0.2em;
+}
+
+ul {
+  margin: 2.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid #2a2a3a;
+}
+
+li {
+  padding-block: 1.75rem;
+  border-bottom: 1px solid #2a2a3a;
+}
+
+.date {
+  color: var(--aj-text-muted);
+  font-size: 0.95rem;
+}
+
+h2 {
+  margin: 0.25rem 0 0.5rem;
+  font-weight: 700;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  line-height: 1.2;
+  overflow-wrap: break-word;
+}
+
+h2 a {
+  color: var(--aj-text);
+  text-decoration: none;
+}
+
+h2 a:hover {
+  color: var(--aj-link);
+  text-decoration: underline;
+}
+
+.empty {
+  margin-top: 2rem;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--aj-focus);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
