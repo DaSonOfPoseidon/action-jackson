@@ -570,6 +570,11 @@ public sealed class CatalogAdmin(
         string ip,
         CancellationToken cancellationToken)
     {
+        // First, like a save of a parts list, and held to the end of the transaction: a save that started earlier has committed
+        // when the item is read, so the used-by checks below see its parts, and one that starts later waits and finds the item
+        // gone. The delete's own statements then never wait on a row another writer holds.
+        await LockPartsAsync(db, site, cancellationToken);
+
         var current = await db.CatalogItems.AsNoTracking().SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (current is null)
         {
@@ -588,8 +593,8 @@ public sealed class CatalogAdmin(
             return Conflict(blocked);
         }
 
-        // The row's lock first: a save of another item's parts that names this one as a part waits on the foreign key, not on
-        // this row, so the check is repeated after it and the delete itself is the last word (the database refuses a part).
+        // The row's lock, then the check again: the parts lock already keeps a save of a parts list out, so this is the version
+        // check and a backstop, and the delete itself is the last word (the database refuses an item that is still a part).
         var now = AdminWrite.Stepped(clock.GetUtcNow(), current.UpdatedAt);
         var rows = await db.CatalogItems
             .Where(row => row.Id == id && row.UpdatedAt == expectedAt)
@@ -840,10 +845,20 @@ public sealed class CatalogAdmin(
         return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
     }
 
+    // A part row that points at a missing item (23503), or an item that a part row still points at (23001: the keys are
+    // ON DELETE RESTRICT, which Postgres reports as a restrict violation, not as a foreign key violation). The error may be
+    // wrapped, so the whole chain is read.
     private static bool IsForeignKeyViolation(Exception error)
     {
-        var postgres = error as PostgresException ?? (error as DbUpdateException)?.InnerException as PostgresException;
-        return postgres is { SqlState: PostgresErrorCodes.ForeignKeyViolation };
+        for (var e = error; e is not null; e = e.InnerException)
+        {
+            if (e is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsSuperAdmin(HttpContext http) => http.User.IsInRole(AdminRoles.SuperAdmin);

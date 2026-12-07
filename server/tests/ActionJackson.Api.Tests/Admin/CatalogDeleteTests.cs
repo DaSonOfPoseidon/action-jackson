@@ -248,6 +248,32 @@ public class CatalogDeleteTests(SharedAdminHost shared) : CatalogTestBase(shared
         }
     }
 
+    // The delete takes the site's parts lock, the one a save of a parts list holds: with it held elsewhere the lan delete waits
+    // and only then goes through, while the car's delete (the key is per schema) never waits.
+    [DbFact]
+    public async Task A_delete_waits_for_the_sites_parts_lock_and_the_other_site_does_not()
+    {
+        var super = await SignedInSuper();
+        var lan = await SeedItem(Site.Lan);
+        var car = await SeedItem(Site.Car);
+
+        await using var holder = Open(Site.Lan);
+        await using var transaction = await holder.Database.BeginTransactionAsync();
+        await holder.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended('lan:catalog-parts', 0))");
+
+        var lanDelete = Delete(super, "lan", lan.Id, lan.UpdatedAt);
+        using var carDelete = await Delete(super, "car", car.Id, car.UpdatedAt);
+        await Task.Delay(500);
+
+        Assert.Equal(HttpStatusCode.NoContent, carDelete.StatusCode);
+        Assert.False(lanDelete.IsCompleted, "the lan delete did not wait for the parts lock");
+
+        await transaction.CommitAsync();
+        using var done = await lanDelete.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(HttpStatusCode.NoContent, done.StatusCode);
+        Assert.False(await Exists(Site.Lan, lan.Id));
+    }
+
     // How many server errors the lan catalog's routes have recorded so far, and the latest time. An error that comes again is an
     // upsert that raises its count, so the count, not the rows, is what grows.
     private async Task<(long Count, long LastSeenTicks)> CatalogErrors()
