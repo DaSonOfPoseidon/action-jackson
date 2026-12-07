@@ -1,0 +1,104 @@
+/* The About page: text on the left in a measured column, the photo on the right, lit by the hub's three glows (green, orange,
+   violet: the three sites). The glows are decoration with no text on them. Text colours come from the token pairs. */
+article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 18rem);
+  gap: 3rem 4.5rem;
+  align-items: start;
+  padding-top: 1rem;
+}
+
+.text {
+  max-width: 38rem;
+}
+
+h1 {
+  margin: 0 0 1.5rem;
+  font-weight: 700;
+  font-size: clamp(2.4rem, 6vw, 4.2rem);
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0 0 1.15rem;
+  font-size: 1.0625rem;
+  line-height: 1.7;
+}
+
+.lede {
+  font-size: 1.3rem;
+  line-height: 1.55;
+}
+
+p a {
+  color: var(--aj-link);
+  text-underline-offset: 0.2em;
+}
+
+ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The hub's outline button, smaller. */
+ul a {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0.7rem 1.1rem;
+  border: 1px solid #2a2a3a;
+  border-radius: 0.6rem;
+  background: var(--aj-surface);
+  color: var(--aj-text);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+ul a:hover {
+  border-color: #16a34a;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--aj-focus);
+  outline-offset: 3px;
+}
+
+.photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  object-position: 50% 28%;
+  border: 1px solid #2a2a3a;
+  border-radius: 0.8rem;
+  box-shadow:
+    -1.2rem 0.6rem 4rem -0.8rem rgba(22, 163, 74, 0.4),
+    1.2rem 1rem 4rem -0.8rem rgba(147, 51, 234, 0.35),
+    0 2.2rem 4rem -1.2rem rgba(234, 88, 12, 0.35);
+}
+
+@media (max-width: 52rem) {
+  article {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+  }
+
+  .photo {
+    order: -1;
+    width: 11rem;
+  }
+}
+
+@media (forced-colors: active) {
+  ul a {
+    border-color: LinkText;
+  }
+}

@@ -28,7 +28,13 @@
               "autoCsp": false
             },
             "server": "projects/main/src/main.server.ts",
-            "outputMode": "static"
+            "outputMode": "static",
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "projects/main/public"
+              }
+            ]
           },
           "configurations": {
             "production": {
