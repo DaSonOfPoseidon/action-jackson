@@ -420,7 +420,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   9999.99; the purchase link is an absolute http or https address (it is shown as a link). A parts list has 0 to 50 parts of this
   site, none twice, none the item itself, and **no loop** (an item that already needs this one, directly or through others, is a 400
   on `components[i].componentId`); a save takes the site's parts lock first and reads the other lists after it, so two saves cannot
-  each pass against the other's old list. The table keeps no order, so parts are listed by code. **Effects:** a price change applies
+  each pass against the other's old list, and **a delete takes the same lock first**, so a delete and a save of a parts list that names the item take
+  turns (a delete that waits finds the part and is a 409; a save that waits finds the item gone, a 400) and never end as a 500. The table keeps no order, so parts are listed by code. **Effects:** a price change applies
   at once to the public calculator and to new quotes; a quote already saved keeps its prices until an admin saves it again in the
   builder, and an invoice never changes; **no email** is queued for any of it.
 - Admin telemetry (`Admin/TelemetryAdmin.cs`; read-only, on `MapAdmin()`, no audit row: nothing is written). `GET

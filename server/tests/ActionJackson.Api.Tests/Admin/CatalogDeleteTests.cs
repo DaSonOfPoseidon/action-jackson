@@ -212,28 +212,117 @@ public class CatalogDeleteTests(SharedAdminHost shared) : CatalogTestBase(shared
         Assert.True(await Exists(Site.Lan, made.Id));
     }
 
+    // The two writers start together, 20 times on fresh items. A 500 is recorded in core.server_errors before the answer goes out,
+    // and that table is shared across the collection, so only the rows of the lan catalog's paths are counted. The test reads the
+    // type and the stack of any new one, not only the status.
     [DbFact]
     public async Task A_part_added_while_the_delete_waits_is_a_409_and_never_a_500()
     {
         var super = await SignedInSuper();
         var admin = await SignedIn();
+        var before = await CatalogErrors();
+
+        for (var round = 0; round < 20; round++)
+        {
+            var parent = await SeedItem(Site.Lan);
+            var victim = await SeedItem(Site.Lan);
+
+            var calls = await Task.WhenAll(
+                Delete(super, "lan", victim.Id, victim.UpdatedAt),
+                PutParts(admin, "lan", parent.Id, parent.UpdatedAt, (victim.Id, 1m)));
+
+            // The delete went first (the list then names a part that is gone: a 400, or a 409 when the database refused the row),
+            // or the list did (the delete is a 409 naming the item that uses it).
+            var statuses = calls.Select(call => call.StatusCode).ToArray();
+            foreach (var call in calls)
+            {
+                call.Dispose();
+            }
+
+            var recorded = await NewCatalogErrors(before);
+            Assert.True(
+                (statuses[0] == HttpStatusCode.NoContent && statuses[1] is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
+                || (statuses[0] == HttpStatusCode.Conflict && statuses[1] == HttpStatusCode.OK),
+                $"round {round}: {string.Join(", ", statuses)}\n{recorded}");
+            Assert.True(recorded.Length == 0, $"round {round}: a server error was recorded\n{recorded}");
+        }
+    }
+
+    // The delete takes the site's parts lock, the one a save of a parts list holds: with it held elsewhere the lan delete waits
+    // and only then goes through, while the car's delete (the key is per schema) never waits.
+    [DbFact]
+    public async Task A_delete_waits_for_the_sites_parts_lock_and_the_other_site_does_not()
+    {
+        var super = await SignedInSuper();
+        var lan = await SeedItem(Site.Lan);
+        var car = await SeedItem(Site.Car);
+
+        await using var holder = Open(Site.Lan);
+        await using var transaction = await holder.Database.BeginTransactionAsync();
+        await holder.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended('lan:catalog-parts', 0))");
+
+        var lanDelete = Delete(super, "lan", lan.Id, lan.UpdatedAt);
+        using var carDelete = await Delete(super, "car", car.Id, car.UpdatedAt);
+        await Task.Delay(500);
+
+        Assert.Equal(HttpStatusCode.NoContent, carDelete.StatusCode);
+        Assert.False(lanDelete.IsCompleted, "the lan delete did not wait for the parts lock");
+
+        await transaction.CommitAsync();
+        using var done = await lanDelete.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(HttpStatusCode.NoContent, done.StatusCode);
+        Assert.False(await Exists(Site.Lan, lan.Id));
+    }
+
+    // The backstop, for a part row made by a path that does not take the parts lock: it is written, not yet committed, after the
+    // delete's used-by checks, and the delete's own statement waits for it, then the database refuses the item (23001, restrict:
+    // the keys are ON DELETE RESTRICT). That is a 409 with the backstop's sentence, never a 500.
+    [DbFact]
+    public async Task A_part_row_committed_while_the_delete_runs_is_a_409_even_without_the_lock()
+    {
+        var super = await SignedInSuper();
         var parent = await SeedItem(Site.Lan);
         var victim = await SeedItem(Site.Lan);
+        var before = await CatalogErrors();
 
-        var calls = await Task.WhenAll(
-            Delete(super, "lan", victim.Id, victim.UpdatedAt),
-            PutParts(admin, "lan", parent.Id, parent.UpdatedAt, (victim.Id, 1m)));
+        await using var writer = Open(Site.Lan);
+        await using var transaction = await writer.Database.BeginTransactionAsync();
+        writer.CatalogItemComponents.Add(new CatalogItemComponent { ParentId = parent.Id, ComponentId = victim.Id, Quantity = 1m });
+        await writer.SaveChangesAsync();
 
-        // The delete went first (the list then names a part that is gone: a 400, or a 409 when the database refused the row), or
-        // the list did (the delete is a 409 naming the item that uses it).
-        var statuses = calls.Select(call => call.StatusCode).ToArray();
-        Assert.True(
-            (statuses[0] == HttpStatusCode.NoContent && statuses[1] is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
-            || (statuses[0] == HttpStatusCode.Conflict && statuses[1] == HttpStatusCode.OK),
-            string.Join(", ", statuses));
-        foreach (var call in calls)
+        var delete = Delete(super, "lan", victim.Id, victim.UpdatedAt);
+        await Task.Delay(1000);
+        Assert.False(delete.IsCompleted, "the delete did not wait for the part row");
+        await transaction.CommitAsync();
+
+        using var response = await delete.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal("Another item just took this one as a part. Reload the page.", await DetailOf(response, HttpStatusCode.Conflict));
+        Assert.True(await Exists(Site.Lan, victim.Id));
+        Assert.Equal(before.Count, (await CatalogErrors()).Count);
+    }
+
+    // How many server errors the lan catalog's routes have recorded so far, and the latest time. An error that comes again is an
+    // upsert that raises its count, so the count, not the rows, is what grows.
+    private async Task<(long Count, long LastSeenTicks)> CatalogErrors()
+    {
+        await using var core = database.Core();
+        var rows = await core.ServerErrors.AsNoTracking().Where(error => error.Path.StartsWith("/api/admin/lan/catalog/")).ToListAsync();
+        return (rows.Sum(error => (long)error.Count), rows.Select(error => error.LastSeen.UtcTicks).DefaultIfEmpty(0).Max());
+    }
+
+    private async Task<string> NewCatalogErrors((long Count, long LastSeenTicks) before)
+    {
+        if ((await CatalogErrors()).Count == before.Count)
         {
-            call.Dispose();
+            return "";
         }
+
+        await using var core = database.Core();
+        var rows = await core.ServerErrors.AsNoTracking().Where(error => error.Path.StartsWith("/api/admin/lan/catalog/")).ToListAsync();
+        var text = string.Join(
+            "\n",
+            rows.Where(error => error.LastSeen.UtcTicks > before.LastSeenTicks)
+                .Select(error => $"{error.Path}: {error.Type}: {error.Message}\n{error.Stack}"));
+        return text.Length == 0 ? "(the count rose, no row is newer)" : text;
     }
 }
