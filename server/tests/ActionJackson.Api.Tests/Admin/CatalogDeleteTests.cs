@@ -212,28 +212,64 @@ public class CatalogDeleteTests(SharedAdminHost shared) : CatalogTestBase(shared
         Assert.True(await Exists(Site.Lan, made.Id));
     }
 
+    // The two writers start together, 20 times on fresh items. A 500 is recorded in core.server_errors before the answer goes out,
+    // and that table is shared across the collection, so only the rows of the lan catalog's paths are counted. The test reads the
+    // type and the stack of any new one, not only the status.
     [DbFact]
     public async Task A_part_added_while_the_delete_waits_is_a_409_and_never_a_500()
     {
         var super = await SignedInSuper();
         var admin = await SignedIn();
-        var parent = await SeedItem(Site.Lan);
-        var victim = await SeedItem(Site.Lan);
+        var before = await CatalogErrors();
 
-        var calls = await Task.WhenAll(
-            Delete(super, "lan", victim.Id, victim.UpdatedAt),
-            PutParts(admin, "lan", parent.Id, parent.UpdatedAt, (victim.Id, 1m)));
-
-        // The delete went first (the list then names a part that is gone: a 400, or a 409 when the database refused the row), or
-        // the list did (the delete is a 409 naming the item that uses it).
-        var statuses = calls.Select(call => call.StatusCode).ToArray();
-        Assert.True(
-            (statuses[0] == HttpStatusCode.NoContent && statuses[1] is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
-            || (statuses[0] == HttpStatusCode.Conflict && statuses[1] == HttpStatusCode.OK),
-            string.Join(", ", statuses));
-        foreach (var call in calls)
+        for (var round = 0; round < 20; round++)
         {
-            call.Dispose();
+            var parent = await SeedItem(Site.Lan);
+            var victim = await SeedItem(Site.Lan);
+
+            var calls = await Task.WhenAll(
+                Delete(super, "lan", victim.Id, victim.UpdatedAt),
+                PutParts(admin, "lan", parent.Id, parent.UpdatedAt, (victim.Id, 1m)));
+
+            // The delete went first (the list then names a part that is gone: a 400, or a 409 when the database refused the row),
+            // or the list did (the delete is a 409 naming the item that uses it).
+            var statuses = calls.Select(call => call.StatusCode).ToArray();
+            foreach (var call in calls)
+            {
+                call.Dispose();
+            }
+
+            var recorded = await NewCatalogErrors(before);
+            Assert.True(
+                (statuses[0] == HttpStatusCode.NoContent && statuses[1] is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
+                || (statuses[0] == HttpStatusCode.Conflict && statuses[1] == HttpStatusCode.OK),
+                $"round {round}: {string.Join(", ", statuses)}\n{recorded}");
+            Assert.True(recorded.Length == 0, $"round {round}: a server error was recorded\n{recorded}");
         }
+    }
+
+    // How many server errors the lan catalog's routes have recorded so far, and the latest time. An error that comes again is an
+    // upsert that raises its count, so the count, not the rows, is what grows.
+    private async Task<(long Count, long LastSeenTicks)> CatalogErrors()
+    {
+        await using var core = database.Core();
+        var rows = await core.ServerErrors.AsNoTracking().Where(error => error.Path.StartsWith("/api/admin/lan/catalog/")).ToListAsync();
+        return (rows.Sum(error => (long)error.Count), rows.Select(error => error.LastSeen.UtcTicks).DefaultIfEmpty(0).Max());
+    }
+
+    private async Task<string> NewCatalogErrors((long Count, long LastSeenTicks) before)
+    {
+        if ((await CatalogErrors()).Count == before.Count)
+        {
+            return "";
+        }
+
+        await using var core = database.Core();
+        var rows = await core.ServerErrors.AsNoTracking().Where(error => error.Path.StartsWith("/api/admin/lan/catalog/")).ToListAsync();
+        var text = string.Join(
+            "\n",
+            rows.Where(error => error.LastSeen.UtcTicks > before.LastSeenTicks)
+                .Select(error => $"{error.Path}: {error.Type}: {error.Message}\n{error.Stack}"));
+        return text.Length == 0 ? "(the count rose, no row is newer)" : text;
     }
 }
