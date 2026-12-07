@@ -506,8 +506,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `npm audit signatures`. Runtime dependencies are Angular (`@angular/forms` included: the lan form uses Signal Forms, a stable API in 22.3, so its own `@standard-schema/spec` and `zod` come with it), rxjs and tslib only. No zone.js, no external fonts, icon kits or CDNs (a site may self-host its own fonts: Syne and Figtree are main's, Unbounded
   and Outfit are lan's, Bricolage Grotesque and Instrument Sans are dev's; they live in `apps/web/projects/shared/src/fonts/` as woff2 with their OFL licences, wired in by
   `shared/src/styles/fonts.css`, `fonts-lan.css` and `fonts-dev.css`, and served from the site's own origin; lan sets no monospace type at all).
-- npm scripts: `npm test` (Vitest for `shared`, `lan`, `dev` and `admin`, then `node --test` for the build scripts), `npm run build` (every app, then
-  `scripts/csp.mjs`, then `scripts/seo.mjs`), `npm run test:dist` (checks the build output). The output is
+- npm scripts: `npm test` (Vitest for `shared`, `main`, `lan`, `dev` and `admin`, then `node --test` for the build scripts), `npm run build` (every app, then
+  `scripts/csp.mjs`, `scripts/seo.mjs` and `scripts/feed.mjs`), `npm run blog` (the blog's Markdown, below), `npm run test:dist` (checks the build output). The output is
   `apps/web/dist/<key>/browser`, which `scripts/stage-sites.sh` stages for the edge (the Pi deploy and the e2e run use it). The admin's
   unit tests run six files at a time (`projects/admin/vitest.config.mts`): vitest starts a jsdom worker per core, and with the
   admin's 35 spec files on 24 cores they went over the 4 GiB of `scripts/node.sh`.
@@ -711,7 +711,39 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   are per test, never shared with the lan `@up` blocks; the budget of each address is written at the top of the spec. A test
   that fails a sign-in on purpose uses an email nobody has unless it is the one wrong password of the run (five on the real
   account lock it for 30 minutes).
-- Each site stands alone: there is no cross-site navigation, and only the main hub's tiles link to the other sites.
+- Each site stands alone: there is no cross-site navigation, and only the main hub's tiles, and the one link in main's About page to the
+  developer portfolio (the resume and work history live there, and are not copied), link to the other sites.
+- The main app is the hub (`/`) plus three pages in a slim frame (`frame/main-frame.ts`: skip link, a header with the name and About / Blog
+  with the current page marked `aria-current="page"`, the offline banner, `<main id="main">`, a footer with the RSS feed and Jackson's two
+  public profiles; the not-found page has it too). The hub keeps its full-screen look, with no header, footer or skip link, and, pinned to the bottom of the
+  screen (on a short screen it follows the tiles), one quiet row, a `<nav aria-label="More from Jackson">`: About, Blog and RSS only (the
+  profiles are on the About page and in the footer). `/about` is personal
+  (his photo, age, fiancé Emily, the cats Oliver and Mae; **never** the old phone number or the university email; the text is in
+  `projects/main/src/app/data/copy.ts`, and a visible `PLACEHOLDER` marks what Jackson has not written), with a Person JSON-LD. The photo is
+  `projects/main/public/jackson.jpg`, committed **with no metadata** (EXIF and GPS stripped, upright, at most 800 px, under 100 KB;
+  `scripts/main-photo.test.mjs` checks it): process a new one the same way, never commit the original. `/blog` lists the posts and `/blog/<slug>`
+  is a post, with a BlogPosting JSON-LD. The About page, the blog and a post are lazy routes, so the hub's bundle holds none of their text;
+  `blog/:slug` matches only a slug of a post (`canMatch`, so any other path is the not-found page) and is prerendered once for each
+  post. Dates are date-only (`YYYY-MM-DD`) and shown through `Intl.DateTimeFormat` in UTC, so no time zone moves the day. The look is
+  main's own theme only (Syne and Figtree, `MAIN_TOKENS`), with a reading column of about 65 characters.
+- **Adding a blog post** (the Markdown is converted at build time, never in the browser): write
+  `apps/web/projects/main/content/blog/<slug>.md` (the slug is the file name: lower case words joined by single hyphens) that starts with a
+  front matter block of `title`, `date` (a real `YYYY-MM-DD`, 2000 to 2099) and `summary`, then the Markdown. Start headings at `##` (the title
+  is the page's h1; a `#` heading fails the build). Raw HTML in the Markdown is **escaped, not passed through**, and a link or image with a
+  scheme other than http, https or mailto loses its address, as does a link that is only a `#fragment` (the page's base is `/`, so it would go to the hub).
+  A post's image is a file you put in `projects/main/public/` (which the build copies whole) and write as `![alt](/<name>.<ext>)` (png, jpg, jpeg, gif, webp, avif or svg, the types the edge
+  serves; no dot-prefixed name): any other address that looks like a file of this site (no slash, a query, `..`, a name that is not a file
+  there or has another type) fails the build, and a remote picture shows only its alt text, since the edge's CSP allows only `img-src 'self' data:`. A
+  task list shows `[x]` or `[ ]` as text (the sanitizer strips a checkbox), and a table scrolls inside its own box. Then run **`scripts/node.sh npm run blog`**, which rewrites
+  `projects/main/src/app/data/posts.generated.json` (newest first, ties by slug); commit the post and that file together. `npm test` fails
+  with "run scripts/node.sh npm run blog" when the JSON is not what the files give now, and the script exits non-zero naming the file for a
+  bad slug, a missing or empty field, a date that is not a real calendar day, a duplicate slug or a file that is not `.md`. `marked` is the
+  one dependency, pinned exactly and a **devDependency** (the runtime dependencies stay Angular, rxjs and tslib).
+- The RSS feed is `/rss.xml` of the main host, written after the build by `scripts/feed.mjs` from `posts.generated.json`: RSS 2.0, the channel
+  link `https://actionjacksoninstalls.com/blog`, one `<item>` for each post with an absolute `link`, a `guid isPermaLink="true"`, a `pubDate` (RFC 822,
+  00:00 UTC of the post's day) and the summary as `description`, every text XML-escaped. It is not in the sitemap. The edge serves it
+  through its content type table (`.xml`), and `e2e/main.spec.ts` asserts the type. Every main page has the `<link rel="alternate">` to it
+  (`index.html`).
 - The dev app is Jackson's portfolio, at the legacy paths: `/`, `/projects`, `/projects/<slug>` (prerendered once per project through
   `getPrerenderParams` in `app.routes.server.ts`; a slug that is not a project falls through to the not-found route), `/about` and
   `/resume`. Its look is purple on near-black, one colour, with Bricolage Grotesque and Instrument Sans self-hosted

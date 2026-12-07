@@ -9,16 +9,33 @@ main {
   position: relative;
   box-sizing: border-box;
   min-height: 100svh;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 2.75rem;
-  padding: 3rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 3rem 1.5rem 1rem;
   line-height: normal;
   background:
     radial-gradient(at 20% 10%, rgba(88, 28, 135, 0.22) 0%, transparent 55%),
     radial-gradient(at 100% 55%, rgba(154, 52, 18, 0.26) 0%, transparent 50%),
     radial-gradient(at 50% 100%, rgba(20, 83, 45, 0.3) 0%, transparent 60%);
+}
+
+/* The question and the tiles are centred in the space above the row of links, which is pinned to the bottom of the screen (on a short
+   screen it simply follows the tiles). The empty block above them is the row's height, so the centre is the screen's, as before. */
+main::before {
+  content: '';
+  flex: none;
+  height: 2.6rem;
+}
+
+.ask {
+  align-self: stretch;
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2.75rem;
 }
 
 /* Empty until the API is down: laid over the top edge so it never moves the centred content. */
@@ -39,7 +56,7 @@ h1 {
   text-wrap: balance;
 }
 
-ul {
+.tiles {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -50,7 +67,7 @@ ul {
 }
 
 /* The original site's outline button, with each site's colour on its icon and its hover edge. */
-a {
+.tiles a {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -87,16 +104,49 @@ svg {
   color: var(--aj-dev-accent);
 }
 
-a:hover {
+.tiles a:hover {
   border-color: var(--edge);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.05),
     0 0 22px var(--glow);
 }
 
-a:focus-visible {
+.tiles a:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 3px;
+}
+
+/* The quiet row under the tiles: small plain text links, no boxes, nothing that competes with the question. It is quiet by size and
+   by having no box, not by colour: it sits on the hub's glows, where the muted text colour measures under 7:1 at the bottom of a
+   narrow screen (e2e/hub.spec.ts reads the pixels), so its text is the text colour. */
+nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 1.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+nav a {
+  display: inline-block;
+  padding: 0.65rem 0.1rem;
+  color: var(--aj-text);
+  font-size: 0.95rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+nav a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+nav a:focus-visible {
+  outline: 2px solid var(--aj-focus);
+  outline-offset: 3px;
+  border-radius: 2px;
 }
 
 .lan {
@@ -118,12 +168,12 @@ a:focus-visible {
 }
 
 @media (max-width: 40rem) {
-  ul {
+  .tiles {
     flex-direction: column;
     align-self: stretch;
   }
 
-  a {
+  .tiles a {
     width: 100%;
     justify-content: center;
     gap: 0.8rem;
@@ -132,13 +182,13 @@ a:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  a {
+  .tiles a {
     transition: none;
   }
 }
 
 @media (forced-colors: active) {
-  a {
+  .tiles a {
     border-color: LinkText;
   }
 }

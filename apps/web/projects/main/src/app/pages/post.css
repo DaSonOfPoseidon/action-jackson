@@ -1,0 +1,180 @@
+/* A post: a measured reading column (about 65 characters), a comfortable line height and styled headings, lists, links, code and
+   quotes. Not encapsulated (the rules must reach the HTML inside .prose), so every rule is under aj-post. Text colours come from the
+   token pairs (text, muted and link on the page; text and link on the surface for code); rules and edges carry no text. */
+aj-post article {
+  max-width: 44rem;
+  padding-top: 1rem;
+}
+
+aj-post .back {
+  display: inline-block;
+  margin-bottom: 1.5rem;
+  padding-block: 0.4rem;
+  color: var(--aj-text-muted);
+}
+
+aj-post header {
+  margin-bottom: 2.25rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid #2a2a3a;
+}
+
+aj-post h1 {
+  margin: 0 0 0.75rem;
+  font-weight: 700;
+  font-size: clamp(1.45rem, 5.2vw, 2.6rem);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+aj-post header p {
+  margin: 0;
+  color: var(--aj-text-muted);
+}
+
+aj-post .prose {
+  max-width: 65ch;
+  font-size: 1.125rem;
+  line-height: 1.75;
+  overflow-wrap: break-word;
+}
+
+aj-post .prose > :first-child {
+  margin-top: 0;
+}
+
+aj-post .prose p,
+aj-post .prose ul,
+aj-post .prose ol,
+aj-post .prose pre,
+aj-post .prose blockquote {
+  margin: 0 0 1.35rem;
+}
+
+aj-post .prose h2 {
+  margin: 2.75rem 0 0.9rem;
+  font-weight: 700;
+  font-size: 1.7rem;
+  line-height: 1.25;
+}
+
+aj-post .prose h3 {
+  margin: 2rem 0 0.7rem;
+  font-weight: 700;
+  font-size: 1.3rem;
+  line-height: 1.3;
+}
+
+aj-post .prose h4,
+aj-post .prose h5,
+aj-post .prose h6 {
+  margin: 1.6rem 0 0.6rem;
+  font-size: 1.1rem;
+}
+
+aj-post .prose ul,
+aj-post .prose ol {
+  padding-left: 1.5rem;
+}
+
+aj-post .prose li {
+  margin-bottom: 0.4rem;
+}
+
+aj-post .prose a,
+aj-post .back {
+  text-underline-offset: 0.2em;
+}
+
+aj-post .prose a {
+  color: var(--aj-link);
+}
+
+aj-post .prose code {
+  padding: 0.12em 0.4em;
+  border-radius: 0.3rem;
+  background: var(--aj-surface);
+  color: var(--aj-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+/* A code block wraps inside itself: it never makes the page scroll sideways, and needs no scroll bar of its own. */
+aj-post .prose pre {
+  padding: 1rem 1.15rem;
+  border: 1px solid #2a2a3a;
+  border-radius: 0.6rem;
+  background: var(--aj-surface);
+  color: var(--aj-text);
+  font-size: 0.95rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+aj-post .prose pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+
+aj-post .prose blockquote {
+  padding: 0.1rem 0 0.1rem 1.25rem;
+  border-left: 3px solid var(--aj-accent);
+  color: var(--aj-text-muted);
+}
+
+aj-post .prose blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+aj-post .prose hr {
+  margin: 2.5rem 0;
+  border: 0;
+  border-top: 1px solid #2a2a3a;
+}
+
+/* A table is its own scroll box when it is wider than the column: the page itself never scrolls sideways. */
+aj-post .prose table {
+  display: block;
+  max-width: 100%;
+  margin: 0 0 1.35rem;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+aj-post .prose th,
+aj-post .prose td {
+  padding: 0.5rem 0.8rem;
+  border: 1px solid #2a2a3a;
+  vertical-align: top;
+}
+
+/* A column the author aligned (`|---:|`) arrives as an align attribute, which this must not override; a header cell is centred by the
+   browser's own style when it has none, so only the cells without one start at the left. */
+aj-post .prose th:not([align]),
+aj-post .prose td:not([align]) {
+  text-align: left;
+}
+
+aj-post .prose th {
+  background: var(--aj-surface);
+  color: var(--aj-text);
+}
+
+aj-post .prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.6rem;
+}
+
+aj-post a:focus-visible {
+  outline: 2px solid var(--aj-focus);
+  outline-offset: 3px;
+  border-radius: 2px;
+}

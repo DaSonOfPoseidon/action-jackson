@@ -3,9 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "test": "ng test shared --no-watch && ng test lan --no-watch && ng test dev --no-watch && ng test admin --no-watch && node --test \"scripts/*.test.mjs\"",
-    "build": "for app in main lan car dev admin; do ng build $app || exit 1; done && node scripts/csp.mjs dist && node scripts/seo.mjs dist",
+    "test": "ng test shared --no-watch && ng test main --no-watch && ng test lan --no-watch && ng test dev --no-watch && ng test admin --no-watch && node --test \"scripts/*.test.mjs\"",
+    "build": "for app in main lan car dev admin; do ng build $app || exit 1; done && node scripts/csp.mjs dist && node scripts/seo.mjs dist && node scripts/feed.mjs dist",
     "test:dist": "node --test \"scripts/*.dist-test.mjs\"",
+    "blog": "node scripts/blog.mjs",
     "e2e": "playwright test"
   },
   "dependencies": {
@@ -28,6 +29,7 @@
     "@playwright/test": "1.65.1",
     "@types/node": "24.19.2",
     "jsdom": "31.0.1",
+    "marked": "18.4.0",
     "typescript": "6.0.3",
     "vitest": "5.1.1"
   }

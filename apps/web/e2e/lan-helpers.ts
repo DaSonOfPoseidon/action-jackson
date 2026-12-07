@@ -7,7 +7,10 @@ import { expect } from './fixtures';
 export const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag2aaa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 // Waits until the page is hydrated. A click on the skip link is handled only by the bootstrapped app: it cancels the
-// click and focuses <main>. (Same proof as sites.spec.ts.)
+// click and focuses <main>. (Same proof as sites.spec.ts.) A click that lands before that would follow the link's own "#main",
+// which with <base href="/"> means "/#main": a page load of the home page, and so a different page than the one under test
+// (the main site's /about turned into the hub, 2 runs in 60). So the probe is a click that this function itself cancels, after
+// reading whether the app's handler had: it never navigates, hydrated or not.
 export async function hydrated(page: Page): Promise<void> {
   await expect
     .poll(
@@ -15,8 +18,15 @@ export async function hydrated(page: Page): Promise<void> {
         page.evaluate(() => {
           (document.activeElement as HTMLElement | null)?.blur();
           const link = document.querySelector<HTMLAnchorElement>('a.skip-link');
-          const notCancelled = link?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-          return { cancelled: notCancelled === false, focused: document.activeElement?.id };
+          let cancelled = false;
+          const probe = (event: Event) => {
+            cancelled = event.defaultPrevented;
+            event.preventDefault();
+          };
+          document.addEventListener('click', probe, { once: true });
+          link?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+          document.removeEventListener('click', probe);
+          return { cancelled, focused: document.activeElement?.id };
         }),
       { timeout: 15_000 },
     )
