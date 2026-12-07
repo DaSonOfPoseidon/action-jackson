@@ -19,34 +19,64 @@ public static class BusinessEndpoints
         return services;
     }
 
-    // Throws at startup for a site that has no option lists yet (car arrives with its own unit).
+    // Maps a business site's public routes. Lan has the whole set; car has the forms and the booking, and no price
+    // routes yet (its quote is a request that the admin prices). Throws at startup for any other site, or when the
+    // site's option file is wrong.
     public static IEndpointRouteBuilder MapPublicForms(this IEndpointRouteBuilder app, Site site)
     {
-        _ = SiteOptions.For(site);
+        switch (site)
+        {
+            case Site.Lan:
+                _ = SiteOptions.For(site);
+                break;
+            case Site.Car:
+                _ = CarOptions.Instance;
+                break;
+            default:
+                throw new InvalidOperationException($"The {site.Schema()} site has no public forms.");
+        }
+
         var group = app.MapGroup($"/api/{site.Schema()}");
 
-        group.MapGet(
-                "/quotes/pricing",
-                (PublicForms forms, CancellationToken cancellationToken) => forms.PricingAsync(site, cancellationToken))
-            .RequireRateLimiting(RateLimitPolicies.CatalogRead);
+        if (site == Site.Lan)
+        {
+            group.MapGet(
+                    "/quotes/pricing",
+                    (PublicForms forms, CancellationToken cancellationToken) => forms.PricingAsync(site, cancellationToken))
+                .RequireRateLimiting(RateLimitPolicies.CatalogRead);
 
-        group.MapPost(
-                "/quotes/calculate",
-                (PublicForms forms, HttpRequest request, CancellationToken cancellationToken) =>
-                    forms.CalculateAsync(site, request, cancellationToken))
-            .RequireRateLimiting(RateLimitPolicies.QuoteCalculate);
+            group.MapPost(
+                    "/quotes/calculate",
+                    (PublicForms forms, HttpRequest request, CancellationToken cancellationToken) =>
+                        forms.CalculateAsync(site, request, cancellationToken))
+                .RequireRateLimiting(RateLimitPolicies.QuoteCalculate);
 
-        group.MapPost(
-                "/quotes",
-                (PublicForms forms, HttpContext http, CancellationToken cancellationToken) =>
-                    forms.CreateQuoteAsync(site, http, cancellationToken))
-            .RequireRateLimiting(RateLimitPolicies.QuoteCreate);
+            group.MapPost(
+                    "/quotes",
+                    (PublicForms forms, HttpContext http, CancellationToken cancellationToken) =>
+                        forms.CreateQuoteAsync(site, http, cancellationToken))
+                .RequireRateLimiting(RateLimitPolicies.QuoteCreate);
 
-        group.MapPost(
-                "/consultations",
-                (PublicForms forms, HttpContext http, CancellationToken cancellationToken) =>
-                    forms.CreateConsultationAsync(site, http, cancellationToken))
-            .RequireRateLimiting(RateLimitPolicies.ConsultationCreate);
+            group.MapPost(
+                    "/consultations",
+                    (PublicForms forms, HttpContext http, CancellationToken cancellationToken) =>
+                        forms.CreateConsultationAsync(site, http, cancellationToken))
+                .RequireRateLimiting(RateLimitPolicies.ConsultationCreate);
+        }
+        else
+        {
+            group.MapPost(
+                    "/quotes",
+                    (PublicForms forms, HttpContext http, CancellationToken cancellationToken) =>
+                        forms.CreateCarQuoteAsync(http, cancellationToken))
+                .RequireRateLimiting(RateLimitPolicies.QuoteCreate);
+
+            group.MapPost(
+                    "/consultations",
+                    (PublicForms forms, HttpContext http, CancellationToken cancellationToken) =>
+                        forms.CreateCarConsultationAsync(http, cancellationToken))
+                .RequireRateLimiting(RateLimitPolicies.ConsultationCreate);
+        }
 
         group.MapGet(
                 "/availability",

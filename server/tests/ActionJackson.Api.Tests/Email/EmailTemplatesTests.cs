@@ -119,6 +119,36 @@ public class EmailTemplatesTests
     }
 
     [Fact]
+    public void Quote_admin_without_a_deposit_leaves_that_line_out_too()
+    {
+        var email = EmailTemplates.Render(new QuoteAdminModel(
+            Site.Car, "20260002", "Car install", "Pat", "p@example.com", null, [new("Vehicle", "2019 Ford F-150")], null, null, [], "203.0.113.9", At));
+
+        Assert.StartsWith("[car] ", email.Subject);
+        Assert.Contains("Vehicle: 2019 Ford F-150", email.TextBody);
+        Assert.DoesNotContain("Total Cost", email.TextBody);
+        Assert.DoesNotContain("Deposit Required", email.TextBody);
+        Assert.DoesNotContain("Home Info", email.TextBody);
+    }
+
+    [Fact]
+    public void Car_consultation_admin_has_the_vehicle_services_and_message_and_no_property_section()
+    {
+        var email = EmailTemplates.Render(new CarConsultationAdminModel(
+            Site.Car, "20260003", "Pat Lee", "pat@example.com", null, "2019 Ford F-150 XLT", ["Car audio", "Remote start"], "<b>hi</b>", "203.0.113.9", At));
+
+        Assert.Equal("consultation-admin", email.Template);
+        Assert.Equal("[car] New Consultation Request #20260003", email.Subject);
+        Assert.Contains("Vehicle: 2019 Ford F-150 XLT", email.TextBody);
+        Assert.Contains("Interested Services: Car audio, Remote start", email.TextBody);
+        Assert.Contains("Message: <b>hi</b>", email.TextBody);
+        Assert.DoesNotContain("Square Footage", email.TextBody);
+        Assert.DoesNotContain("Package Interest", email.TextBody);
+        Assert.DoesNotContain("Phone:", email.TextBody);
+        Assert.DoesNotContain("<b>hi</b>", email.HtmlBody);
+    }
+
+    [Fact]
     public void Booking_confirmation_renders_the_appointment_in_chicago_time()
     {
         // The US switch to daylight time is 2026-03-08 at 02:00 local, so 08:30 UTC is 03:30 CDT (UTC-5).

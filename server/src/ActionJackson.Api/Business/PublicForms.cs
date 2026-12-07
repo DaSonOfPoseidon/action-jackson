@@ -17,7 +17,7 @@ namespace ActionJackson.Api.Business;
 // A write is one transaction across the site's schema and core (the email outbox), and it takes an advisory
 // lock per site and email first, so the cooldown check and the customer lookup of two requests for the same
 // email cannot interleave. A taken number aborts that transaction, so each attempt is a new one.
-internal sealed class PublicForms(
+internal sealed partial class PublicForms(
     IServiceProvider services,
     CoreDbContext core,
     EmailOutboxWriter outbox,
@@ -230,26 +230,15 @@ internal sealed class PublicForms(
                 await LockEmailAsync(db, site, email, token);
                 var now = clock.GetUtcNow();
                 var cutoff = now - Cooldown;
-                var recent = await db.Quotes.AnyAsync(
-                    existing => existing.CreatedAt > cutoff
-                        && db.Customers.Any(customer => customer.Id == existing.CustomerId && customer.Email.ToLower() == email),
-                    token);
-                if (recent)
+                if (await HasRecentQuoteAsync(db, email, cutoff, token))
                 {
                     throw new CooldownException();
                 }
 
-                // An existing customer is reused as it is: anyone can type someone else's email, so a
-                // public request never changes a customer row. What the visitor typed stays in the details.
-                var customerId = await db.Customers
-                    .Where(customer => customer.Email.ToLower() == email)
-                    .OrderBy(customer => customer.CreatedAt)
-                    .ThenBy(customer => customer.Id)
-                    .Select(customer => (Guid?)customer.Id)
-                    .FirstOrDefaultAsync(token);
-                if (customerId is null)
-                {
-                    var created = new Customer
+                var customerId = await ReuseOrAddCustomerAsync(
+                    db,
+                    email,
+                    () => new Customer
                     {
                         Name = name,
                         Email = email,
@@ -260,15 +249,13 @@ internal sealed class PublicForms(
                         PostalCode = zip,
                         CreatedAt = now,
                         UpdatedAt = now,
-                    };
-                    db.Customers.Add(created);
-                    customerId = created.Id;
-                }
+                    },
+                    token);
 
                 var quote = new Quote
                 {
                     QuoteNumber = assigned,
-                    CustomerId = customerId.Value,
+                    CustomerId = customerId,
                     Status = QuoteStatus.Pending,
                     Kind = kind,
                     DiscountPercent = 0m,
@@ -323,6 +310,37 @@ internal sealed class PublicForms(
         {
             return TooSoon();
         }
+    }
+
+    // Whether this email already has a quote newer than the cutoff (the cooldown).
+    internal static Task<bool> HasRecentQuoteAsync(BusinessDbContext db, string email, DateTimeOffset cutoff, CancellationToken cancellationToken) =>
+        db.Quotes.AnyAsync(
+            existing => existing.CreatedAt > cutoff
+                && db.Customers.Any(customer => customer.Id == existing.CustomerId && customer.Email.ToLower() == email),
+            cancellationToken);
+
+    // An existing customer is reused as it is: anyone can type someone else's email, so a public request never
+    // changes a customer row. What the visitor typed stays in the quote's details. A new customer is added by `create`.
+    internal static async Task<Guid> ReuseOrAddCustomerAsync(
+        BusinessDbContext db,
+        string email,
+        Func<Customer> create,
+        CancellationToken cancellationToken)
+    {
+        var existing = await db.Customers
+            .Where(customer => customer.Email.ToLower() == email)
+            .OrderBy(customer => customer.CreatedAt)
+            .ThenBy(customer => customer.Id)
+            .Select(customer => (Guid?)customer.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (existing is { } id)
+        {
+            return id;
+        }
+
+        var created = create();
+        db.Customers.Add(created);
+        return created.Id;
     }
 
     // The active catalog items the calculator knows. Read once per request, so the validator and the

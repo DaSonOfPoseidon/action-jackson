@@ -81,9 +81,10 @@ app.MapGet("/healthz", async (IConfiguration configuration, ILoggerFactory logge
     }
 });
 
-// The public forms of the lan site: /api/lan/consultations and /api/lan/quotes/*. /api/car/* stays a 404
-// until the car site arrives.
+// The public forms of the lan site (/api/lan/consultations, /api/lan/quotes/*, availability and appointments) and of
+// the car site (the same, but its quote is a request and it has no /quotes/pricing or /quotes/calculate yet).
 app.MapPublicForms(Site.Lan);
+app.MapPublicForms(Site.Car);
 
 // The telemetry beacon of every public site, /api/{site}/beacon: page views, web vitals and browser errors.
 app.MapBeacon();

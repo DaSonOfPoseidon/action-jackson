@@ -78,14 +78,6 @@ public class ConsultationEndpointTests(TestDatabase database) : IClassFixture<Te
     }
 
     [DbFact]
-    public async Task There_is_no_car_route_yet()
-    {
-        using var response = await host.Post("/api/car/consultations", Forms.Consultation());
-
-        await FormsHost.AssertProblem(response, HttpStatusCode.NotFound);
-    }
-
-    [DbFact]
     public async Task An_admin_notice_and_an_acknowledgement_are_queued_in_the_same_transaction()
     {
         var email = Forms.NewEmail();
