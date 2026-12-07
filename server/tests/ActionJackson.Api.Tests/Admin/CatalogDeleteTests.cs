@@ -274,6 +274,33 @@ public class CatalogDeleteTests(SharedAdminHost shared) : CatalogTestBase(shared
         Assert.False(await Exists(Site.Lan, lan.Id));
     }
 
+    // The backstop, for a part row made by a path that does not take the parts lock: it is written, not yet committed, after the
+    // delete's used-by checks, and the delete's own statement waits for it, then the database refuses the item (23001, restrict:
+    // the keys are ON DELETE RESTRICT). That is a 409 with the backstop's sentence, never a 500.
+    [DbFact]
+    public async Task A_part_row_committed_while_the_delete_runs_is_a_409_even_without_the_lock()
+    {
+        var super = await SignedInSuper();
+        var parent = await SeedItem(Site.Lan);
+        var victim = await SeedItem(Site.Lan);
+        var before = await CatalogErrors();
+
+        await using var writer = Open(Site.Lan);
+        await using var transaction = await writer.Database.BeginTransactionAsync();
+        writer.CatalogItemComponents.Add(new CatalogItemComponent { ParentId = parent.Id, ComponentId = victim.Id, Quantity = 1m });
+        await writer.SaveChangesAsync();
+
+        var delete = Delete(super, "lan", victim.Id, victim.UpdatedAt);
+        await Task.Delay(1000);
+        Assert.False(delete.IsCompleted, "the delete did not wait for the part row");
+        await transaction.CommitAsync();
+
+        using var response = await delete.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal("Another item just took this one as a part. Reload the page.", await DetailOf(response, HttpStatusCode.Conflict));
+        Assert.True(await Exists(Site.Lan, victim.Id));
+        Assert.Equal(before.Count, (await CatalogErrors()).Count);
+    }
+
     // How many server errors the lan catalog's routes have recorded so far, and the latest time. An error that comes again is an
     // upsert that raises its count, so the count, not the rows, is what grows.
     private async Task<(long Count, long LastSeenTicks)> CatalogErrors()

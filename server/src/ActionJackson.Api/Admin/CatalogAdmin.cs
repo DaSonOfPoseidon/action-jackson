@@ -572,7 +572,8 @@ public sealed class CatalogAdmin(
     {
         // First, like a save of a parts list, and held to the end of the transaction: a save that started earlier has committed
         // when the item is read, so the used-by checks below see its parts, and one that starts later waits and finds the item
-        // gone. The delete's own statements then never wait on a row another writer holds.
+        // gone. Only the saves of parts lists are kept out: another writer of the item's own row (an edit, the active switch)
+        // is told apart by the version check below, and a part row made by a path that skips this lock is the backstop's case.
         await LockPartsAsync(db, site, cancellationToken);
 
         var current = await db.CatalogItems.AsNoTracking().SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
