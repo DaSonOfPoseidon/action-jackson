@@ -46,7 +46,9 @@ PLACEHOLDER: what it was like to switch to ASP.NET Core and Angular after Node, 
 The sites count visits and record page speed and browser errors, but without a cookie, an identifier or an IP address.
 A page sends a small report to the API. For a visit the server keeps the page, the host of the site you came from, a
 coarse device class, the country and the time; for page speed, the page and the timing; for a browser error, the
-message, the page and the browser's name and version string. It never keeps who you are. A browser that sends *Do Not
+kind of error, its message, the page, the error's stack trace (the list of functions that were running when it
+failed, cut to a few thousand characters) and the browser's name and version string, with a count of how often the same
+error happened. It never keeps who you are. A browser that sends *Do Not
 Track* or *Global Privacy Control* sends nothing at all.
 
 ## Contrast you can read

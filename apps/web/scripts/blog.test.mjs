@@ -1,9 +1,9 @@
 // The blog pipeline: Markdown posts (projects/main/content/blog/*.md) become the committed JSON the main app imports
 // (projects/main/src/app/data/posts.generated.json). node --test, no dependency but marked (a devDependency).
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { CONTENT_DIR, GENERATED_FILE, buildPosts, generate, parseFrontMatter, readEntries, renderPosts } from './blog.mjs';
 
@@ -113,7 +113,12 @@ test('raw html after an inline <code>, <kbd>, <pre> or <script> tag is escaped t
 function withPublic(files, run) {
   const dir = mkdtempSync(join(tmpdir(), 'public-'));
   try {
-    for (const file of files) writeFileSync(join(dir, file), 'x');
+    for (const file of files) {
+      if (file === 'sub') continue;
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), 'x');
+    }
+    mkdirSync(join(dir, 'sub'), { recursive: true });
     return run(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -141,14 +146,22 @@ test('a link or image with a script, data or other unsafe scheme, a remote image
 });
 
 test('an image of this site must be a file of projects/main/public, or the build fails naming the post', () => {
-  withPublic(['pic.png'], (publicDir) => {
+  withPublic(['pic.png', 'photo.JPG', 'sub/deep.webp', 'rack', 'rack.heic', '.hidden.png', 'my pic.png'], (publicDir) => {
     assert.throws(() => buildPosts([entry('p.md', {}, '![x](/missing.png)\n')], publicDir), /p\.md.*\/missing\.png/s);
-    // A path that is not plain segments (a parent folder, an escape, a query) is never an image: its alt text stands in.
-    for (const href of ['/../etc/passwd', '/%2e%2e/x.png', '/pic.png?x=1', '/a/../pic.png']) {
-      const [one] = buildPosts([entry('p.md', {}, `![x](${href})\n`)], publicDir);
-      assert.equal(one.html, '<p>x</p>', href);
+    // Anything that looks like a file of this site (no scheme, or one slash then a path) is held to the rule, never quietly turned into
+    // its alt text: a query, a parent folder, an escape, a missing slash or extension, a name with a space, a dot-prefixed name, a file
+    // the edge does not serve (it answers a 404 for a type outside its table) and a folder all fail the build, naming the post and the path.
+    for (const href of ['/pic.png?x=1', '/pic.png#a', '/a/../pic.png', '/../etc/passwd', '/%2e%2e/x.png', '/my%20pic.png', '/my pic.png', '/rack', '/rack.heic', '/.hidden.png', '/sub', '/sub/', '/', '/./pic.png', 'pic.png', './pic.png', '../pic.png', '\\pic.png', '/\\pic.png']) {
+      assert.throws(() => buildPosts([entry('p.md', {}, `![x](<${href}>)\n`)], publicDir), (error) => error.message.includes('p.md') && error.message.includes(href), href);
+    }
+    // A picture that is on another host or in another scheme is never fetched: its alt text stands in, as before.
+    for (const href of ['https://example.com/a.png', 'http://example.com/a.png', '//evil.example/x.png', 'data:image/png;base64,AAAA', 'javascript:alert(1)']) {
+      assert.equal(buildPosts([entry('p.md', {}, `![x](${href})\n`)], publicDir)[0].html, '<p>x</p>', href);
     }
     assert.equal(buildPosts([entry('p.md', {}, '![x](/pic.png)\n')], publicDir)[0].html, '<p><img src="/pic.png" alt="x"></p>');
+    // A type the edge serves, in any case, and a file in a folder.
+    assert.match(buildPosts([entry('p.md', {}, '![x](/photo.JPG)\n')], publicDir)[0].html, /<img src="\/photo\.JPG"/);
+    assert.match(buildPosts([entry('p.md', {}, '![x](/sub/deep.webp)\n')], publicDir)[0].html, /<img src="\/sub\/deep\.webp"/);
   });
 });
 

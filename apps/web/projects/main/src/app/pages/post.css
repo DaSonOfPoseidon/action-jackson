@@ -152,8 +152,14 @@ aj-post .prose th,
 aj-post .prose td {
   padding: 0.5rem 0.8rem;
   border: 1px solid #2a2a3a;
-  text-align: left;
   vertical-align: top;
+}
+
+/* A column the author aligned (`|---:|`) arrives as an align attribute, which this must not override; a header cell is centred by the
+   browser's own style when it has none, so only the cells without one start at the left. */
+aj-post .prose th:not([align]),
+aj-post .prose td:not([align]) {
+  text-align: left;
 }
 
 aj-post .prose th {

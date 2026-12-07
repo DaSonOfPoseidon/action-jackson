@@ -4,7 +4,8 @@
 //
 // A post is <slug>.md: a front matter block (title, date as YYYY-MM-DD, summary), then Markdown. The slug is the file name
 // and must be lower case words joined by single hyphens. Raw HTML in the Markdown is escaped, never passed through, and a
-// link or image with any scheme but http, https or mailto loses its address. The title is the page's h1, so the body has
+// link or image with any scheme but http, https or mailto loses its address. An image that looks like a file of this site must be
+// one of projects/main/public, of a type the edge serves, or the build fails. The title is the page's h1, so the body has
 // no "#" heading. Anything wrong makes the script exit non-zero and name the file. Needs `marked` (a devDependency).
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -83,14 +84,26 @@ function safeUrl(href) {
   }
 }
 
-// An image is a file of this site (projects/main/public, which angular.json copies as it is): the edge's CSP is `img-src 'self' data:`,
-// so a remote picture would only show broken. The path is plain segments, no `..`, no query and no escape, and the file must exist, so
-// a typo fails the build naming the post instead of showing a broken image.
+// The image types the edge serves (SiteFiles.cs answers a 404 for a file whose extension is not in ASP.NET's content type table), the ones
+// a post can use: a file of another type would build here and show broken there.
+const IMAGE_TYPES = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg']);
+
+// A path of this site is `/`, then plain segments: letters, digits, `_`, `-` and `.` inside a name, never a segment that starts with a dot
+// (the edge refuses a hidden name and `..`), no query, no fragment, no escape and no space.
+const IMAGE_PATH = /^\/[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/;
+
+// An image address is either another place (a scheme, or `//host`: never fetched, since the edge's CSP is `img-src 'self' data:`, so its
+// alt text stands in) or a file of this site (projects/main/public, which angular.json copies as it is). Anything else, so any address
+// that looks like one of this site's files (`/rack`, `/pic.png?x`, `rack.png`, `/a/../b.png`), must be exactly such a file of a type the
+// edge serves, or the build fails naming the post, instead of a post that quietly shows a word where its picture should be.
 function localImage(file, href, publicDir) {
-  if (!/^\/[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(href) || href.split('/').some((part) => part === '..' || part === '.')) return false;
-  const path = join(publicDir, href);
-  if (!existsSync(path) || !statSync(path).isFile()) {
-    throw new Error(`${file}: the image "${href}" is not a file of projects/main/public (an image is written /<name>.<ext> and lives there)`);
+  if (href.startsWith('//') || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(href)) return false;
+  const path = IMAGE_PATH.test(href) ? join(publicDir, href) : null;
+  const type = /\.[A-Za-z0-9]+$/.exec(href)?.[0].toLowerCase();
+  if (!path || !IMAGE_TYPES.has(type) || !existsSync(path) || !statSync(path).isFile()) {
+    throw new Error(
+      `${file}: the image "${href}" is not a file of projects/main/public (an image is written /<name>.<ext> with ${[...IMAGE_TYPES].join(', ')} as the type, and the file lives there)`,
+    );
   }
   return true;
 }
@@ -117,7 +130,7 @@ function makeMarked(file, publicDir) {
       },
       image(token) {
         const alt = escapeHtml(this.parser.parseInline(token.tokens ?? [], this.parser.textRenderer) || token.text, true);
-        if (!safeUrl(token.href) || !localImage(file, token.href, publicDir)) return alt;
+        if (!localImage(file, token.href, publicDir)) return alt;
         const title = token.title ? ` title="${escapeHtml(token.title)}"` : '';
         return `<img src="${escapeHtml(token.href)}" alt="${alt}"${title}>`;
       },

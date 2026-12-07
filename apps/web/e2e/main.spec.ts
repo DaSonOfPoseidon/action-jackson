@@ -237,7 +237,6 @@ test.describe('main pages', () => {
     await expect(main.locator('time')).toHaveText('December 3, 2026');
     await expect(main.getByRole('heading', { level: 2 }).first()).toBeVisible();
     await expect(main.getByRole('link', { name: 'All posts' })).toHaveAttribute('href', '/blog');
-    await expect(main.locator('.prose')).toContainText('PLACEHOLDER');
     // No internal address, port or key is in the post.
     const text = await main.innerText();
     expect(text).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|:\d{4}\b|secret|password/i);
