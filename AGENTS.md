@@ -715,8 +715,9 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   developer portfolio (the resume and work history live there, and are not copied), link to the other sites.
 - The main app is the hub (`/`) plus three pages in a slim frame (`frame/main-frame.ts`: skip link, a header with the name and About / Blog
   with the current page marked `aria-current="page"`, the offline banner, `<main id="main">`, a footer with the RSS feed and Jackson's two
-  public profiles; the not-found page has it too). The hub keeps its full-screen look, with no header, footer or skip link, and under the three tiles one
-  quiet row, a `<nav aria-label="More from Jackson">`: About, Blog, RSS, GitHub and LinkedIn (the last two from `SOCIALS`). `/about` is personal
+  public profiles; the not-found page has it too). The hub keeps its full-screen look, with no header, footer or skip link, and, pinned to the bottom of the
+  screen (on a short screen it follows the tiles), one quiet row, a `<nav aria-label="More from Jackson">`: About, Blog and RSS only (the
+  profiles are on the About page and in the footer). `/about` is personal
   (his photo, age, fiancé Emily, the cats Oliver and Mae; **never** the old phone number or the university email; the text is in
   `projects/main/src/app/data/copy.ts`, and a visible `PLACEHOLDER` marks what Jackson has not written), with a Person JSON-LD. The photo is
   `projects/main/public/jackson.jpg`, committed **with no metadata** (EXIF and GPS stripped, upright, at most 800 px, under 100 KB;

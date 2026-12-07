@@ -13,13 +13,11 @@ const BUTTONS = [
   { name: 'Developer portfolio', href: 'https://dev.actionjacksoninstalls.com/' },
 ] as const;
 
-// The quiet row under the tiles, in order: About, Blog and the feed on this site, then Jackson's two public profiles.
+// The quiet row pinned to the bottom of the screen, in order: About, Blog and the feed. The profiles are on the About page, not here.
 const ROW = [
   { name: 'About', href: '/about' },
   { name: 'Blog', href: '/blog' },
   { name: 'RSS', href: '/rss.xml' },
-  { name: 'GitHub', href: 'https://github.com/DaSonOfPoseidon' },
-  { name: 'LinkedIn', href: 'https://www.linkedin.com/in/jackson-keithley-115582213/' },
 ] as const;
 
 test.describe('main hub', () => {
@@ -36,7 +34,7 @@ test.describe('main hub', () => {
     expect(await watched.problems()).toEqual([]);
   });
 
-  test('has one quiet row of links under the tiles: About, Blog, RSS, GitHub and LinkedIn, in order', async ({ page, watched }) => {
+  test('has one quiet row of links under the tiles: About, Blog and RSS, in order', async ({ page, watched }) => {
     await page.goto(pageUrl(HOST));
     const nav = page.getByRole('navigation', { name: 'More from Jackson' });
     await expect(nav).toHaveCount(1);
@@ -56,6 +54,20 @@ test.describe('main hub', () => {
     ]);
     expect(sizes[1]).toBeLessThan(sizes[0]);
     expect(await watched.problems()).toEqual([]);
+  });
+
+  test('pins the quiet row to the bottom of a tall screen, and on a short screen it follows the tiles without overlapping them', async ({ page }) => {
+    for (const height of [900, 400]) {
+      await page.setViewportSize({ width: 1280, height });
+      await page.goto(pageUrl(HOST));
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      const row = (await page.getByRole('navigation', { name: 'More from Jackson' }).boundingBox())!;
+      const lastTile = (await page.locator('ul.tiles a').last().boundingBox())!;
+      expect(row.y, `row below the tiles at ${height}px`).toBeGreaterThanOrEqual(lastTile.y + lastTile.height);
+      if (height === 900) {
+        expect(row.y + row.height, 'row ends within 40px of the bottom edge').toBeGreaterThanOrEqual(height - 40);
+      }
+    }
   });
 
   test('is a whole screen: no header, footer or skip link, and the page is only the question, the buttons and the one row', async ({ page }) => {
