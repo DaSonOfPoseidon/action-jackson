@@ -31,7 +31,7 @@
             "outputMode": "static",
             "assets": [
               {
-                "glob": "jackson.jpg",
+                "glob": "**/*",
                 "input": "projects/main/public"
               }
             ]

@@ -6,13 +6,15 @@
 // and must be lower case words joined by single hyphens. Raw HTML in the Markdown is escaped, never passed through, and a
 // link or image with any scheme but http, https or mailto loses its address. The title is the page's h1, so the body has
 // no "#" heading. Anything wrong makes the script exit non-zero and name the file. Needs `marked` (a devDependency).
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Marked } from 'marked';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const CONTENT_DIR = resolve(here, '../projects/main/content/blog');
+// The files the site serves as they are (angular.json copies this folder): a post's image is one of them.
+export const PUBLIC_DIR = resolve(here, '../projects/main/public');
 export const GENERATED_FILE = resolve(here, '../projects/main/src/app/data/posts.generated.json');
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -30,8 +32,8 @@ export function isRealDate(text) {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-// "---", "key: value" lines, "---", then the body. A value is bare text, or JSON text in double quotes when it needs
-// leading or trailing spaces or starts with a quote.
+// "---", "key: value" lines, "---", then the body. A value is bare text, or JSON text in double quotes when it
+// starts with a quote. Either way the value is trimmed afterwards, so leading and trailing spaces never survive.
 export function parseFrontMatter(file, text) {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   if (lines[0] !== '---') throw new Error(`${file}: the file must start with a front matter block ("---" on the first line)`);
@@ -81,35 +83,50 @@ function safeUrl(href) {
   }
 }
 
-// An image is the site's own (a path on this host): the edge's CSP is `img-src 'self' data:`, so a remote picture would only show broken.
-const isLocalPath = (href) => /^\/(?!\/)/.test(href);
+// An image is a file of this site (projects/main/public, which angular.json copies as it is): the edge's CSP is `img-src 'self' data:`,
+// so a remote picture would only show broken. The path is plain segments, no `..`, no query and no escape, and the file must exist, so
+// a typo fails the build naming the post instead of showing a broken image.
+function localImage(file, href, publicDir) {
+  if (!/^\/[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(href) || href.split('/').some((part) => part === '..' || part === '.')) return false;
+  const path = join(publicDir, href);
+  if (!existsSync(path) || !statSync(path).isFile()) {
+    throw new Error(`${file}: the image "${href}" is not a file of projects/main/public (an image is written /<name>.<ext> and lives there)`);
+  }
+  return true;
+}
 
-const marked = new Marked({
-  gfm: true,
-  renderer: {
-    html: ({ text }) => escapeHtml(text),
-    // After an inline <code>, <kbd>, <pre> or <script> tag marked keeps the following text as typed (`escaped: true`), and its default
-    // text renderer then prints it unescaped, so escaping here, always, is right. An entity the author typed (`&amp;`) stays one, as in
-    // marked's own escape, and a character reference only ever decodes to text, never to a tag.
-    text(token) {
-      return token.tokens ? this.parser.parseInline(token.tokens) : escapeHtml(token.text, true);
+function makeMarked(file, publicDir) {
+  return new Marked({
+    gfm: true,
+    renderer: {
+      html: ({ text }) => escapeHtml(text),
+      // After an inline <code>, <kbd>, <pre> or <script> tag marked keeps the following text as typed (`escaped: true`), and its default
+      // text renderer then prints it unescaped, so escaping here, always, is right. An entity the author typed (`&amp;`) stays one, as in
+      // marked's own escape, and a character reference only ever decodes to text, never to a tag.
+      text(token) {
+        return token.tokens ? this.parser.parseInline(token.tokens) : escapeHtml(token.text, true);
+      },
+      // The sanitizer behind [innerHTML] strips a form control, so a task list's state is written as text.
+      checkbox: ({ checked }) => (checked ? '[x] ' : '[ ] '),
+      link(token) {
+        const text = this.parser.parseInline(token.tokens);
+        // A fragment-only link would resolve against the page's <base href="/"> to the hub, and the headings have no ids to point at.
+        if (!safeUrl(token.href) || token.href.trim().startsWith('#')) return text;
+        const title = token.title ? ` title="${escapeHtml(token.title)}"` : '';
+        return `<a href="${escapeHtml(token.href)}"${title}>${text}</a>`;
+      },
+      image(token) {
+        const alt = escapeHtml(this.parser.parseInline(token.tokens ?? [], this.parser.textRenderer) || token.text, true);
+        if (!safeUrl(token.href) || !localImage(file, token.href, publicDir)) return alt;
+        const title = token.title ? ` title="${escapeHtml(token.title)}"` : '';
+        return `<img src="${escapeHtml(token.href)}" alt="${alt}"${title}>`;
+      },
     },
-    link(token) {
-      const text = this.parser.parseInline(token.tokens);
-      // A fragment-only link would resolve against the page's <base href="/"> to the hub, and the headings have no ids to point at.
-      if (!safeUrl(token.href) || token.href.trim().startsWith('#')) return text;
-      const title = token.title ? ` title="${escapeHtml(token.title)}"` : '';
-      return `<a href="${escapeHtml(token.href)}"${title}>${text}</a>`;
-    },
-    image(token) {
-      if (!safeUrl(token.href) || !isLocalPath(token.href)) return escapeHtml(token.text);
-      const title = token.title ? ` title="${escapeHtml(token.title)}"` : '';
-      return `<img src="${escapeHtml(token.href)}" alt="${escapeHtml(token.text)}"${title}>`;
-    },
-  },
-});
+  });
+}
 
-function render(file, body) {
+function render(file, body, publicDir) {
+  const marked = makeMarked(file, publicDir);
   const tokens = marked.lexer(body);
   marked.walkTokens(tokens, (token) => {
     if (token.type === 'heading' && token.depth === 1) {
@@ -120,7 +137,7 @@ function render(file, body) {
 }
 
 // `entries` is [{ file, text }]: the file name (<slug>.md) and its content. Newest first, ties by slug.
-export function buildPosts(entries) {
+export function buildPosts(entries, publicDir = PUBLIC_DIR) {
   const seen = new Set();
   const posts = entries.map(({ file, text }) => {
     const match = /^(.*)\.md$/.exec(file);
@@ -132,14 +149,17 @@ export function buildPosts(entries) {
     seen.add(slug);
     const { fields, body } = parseFrontMatter(file, text);
     validateFields(file, fields);
-    return { slug, title: fields.title.trim(), date: fields.date, summary: fields.summary.trim(), html: render(file, body) };
+    return { slug, title: fields.title.trim(), date: fields.date, summary: fields.summary.trim(), html: render(file, body, publicDir) };
   });
   return posts.sort((a, b) => (a.date === b.date ? (a.slug < b.slug ? -1 : 1) : a.date < b.date ? 1 : -1));
 }
 
 // Every file of the folder must be a post, so a stray file or a typo in an extension is an error, never a post that is silently missing.
+// A folder that does not exist (a checkout keeps no empty one) or holds only a .gitkeep is zero posts.
 export function readEntries(dir) {
+  if (!existsSync(dir)) return [];
   return readdirSync(dir)
+    .filter((file) => file !== '.gitkeep')
     .sort()
     .map((file) => {
       if (!file.endsWith('.md')) throw new Error(`${file}: only <slug>.md files belong in ${dir}`);

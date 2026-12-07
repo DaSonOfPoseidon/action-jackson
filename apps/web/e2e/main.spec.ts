@@ -218,8 +218,8 @@ test.describe('main pages', () => {
   test('the blog list: the starter post with its date, summary and link, and the RSS link', async ({ page, request }) => {
     await page.goto(pageUrl(HOST, '/blog'));
     const main = page.locator('main');
-    await expect(main.getByRole('link', { name: POST_TITLE })).toHaveAttribute('href', `/blog/${POST}`);
-    const starter = main.locator('article', { has: page.getByRole('link', { name: POST_TITLE }) });
+    await expect(main.getByRole('link', { name: POST_TITLE, exact: true })).toHaveAttribute('href', `/blog/${POST}`);
+    const starter = main.locator('article', { has: page.getByRole('link', { name: POST_TITLE, exact: true }) });
     await expect(starter.locator('time')).toHaveAttribute('datetime', '2026-12-03');
     await expect(starter.locator('time')).toHaveText('December 3, 2026');
     await expect(main.getByRole('link', { name: 'Subscribe with RSS' })).toHaveAttribute('href', '/rss.xml');

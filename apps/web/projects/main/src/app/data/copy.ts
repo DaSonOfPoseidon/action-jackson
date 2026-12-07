@@ -22,6 +22,3 @@ export const ABOUT_PHOTO = {
   width: 450,
   height: 800,
 } as const;
-
-// The one place the About page sends a reader to another site: the resume and the work history live there, not here.
-export const PORTFOLIO_LINK_TEXT = 'My resume, work history and projects are on my developer portfolio.';

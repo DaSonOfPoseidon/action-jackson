@@ -730,8 +730,10 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `apps/web/projects/main/content/blog/<slug>.md` (the slug is the file name: lower case words joined by single hyphens) that starts with a
   front matter block of `title`, `date` (a real `YYYY-MM-DD`, 2000 to 2099) and `summary`, then the Markdown. Start headings at `##` (the title
   is the page's h1; a `#` heading fails the build). Raw HTML in the Markdown is **escaped, not passed through**, and a link or image with a
-  scheme other than http, https or mailto loses its address, as does an image that is not a path on this site (the edge's CSP allows only
-  `img-src 'self' data:`) and a link that is only a `#fragment` (the page's base is `/`, so it would go to the hub). Then run **`scripts/node.sh npm run blog`**, which rewrites
+  scheme other than http, https or mailto loses its address, as does a link that is only a `#fragment` (the page's base is `/`, so it would go to the hub).
+  A post's image is a file you put in `projects/main/public/` (which the build copies whole) and write as `![alt](/<name>.<ext>)`: a name that is
+  not a file there fails the build, and a remote picture shows only its alt text, since the edge's CSP allows only `img-src 'self' data:`. A
+  task list shows `[x]` or `[ ]` as text (the sanitizer strips a checkbox), and a table scrolls inside its own box. Then run **`scripts/node.sh npm run blog`**, which rewrites
   `projects/main/src/app/data/posts.generated.json` (newest first, ties by slug); commit the post and that file together. `npm test` fails
   with "run scripts/node.sh npm run blog" when the JSON is not what the files give now, and the script exits non-zero naming the file for a
   bad slug, a missing or empty field, a date that is not a real calendar day, a duplicate slug or a file that is not `.md`. `marked` is the

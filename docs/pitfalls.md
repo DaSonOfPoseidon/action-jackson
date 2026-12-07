@@ -81,3 +81,11 @@ A route table imports a constant from the module that also holds a lazy page's t
 ## An e2e test that counts the content the documented workflow adds
 
 A spec asserts exactly one post, one article or a sitemap of fixed routes, while the contributor guide says to add a post by writing a file, so the first real post turns CI red, and a substring assertion on the whole page's markup passes on an unrelated `22` in a class name. Check that a test of content-driven pages derives its expected counts from the same listing the page uses (or asserts at least the known item), and that a fact is looked for in the text a reader sees, in a sentence that only the fact can satisfy. Bit: `apps/web/e2e/main.spec.ts`.
+
+## A content pipeline that accepts what the build or the policy does not deliver
+
+A pipeline lets an author write something the rest of the system cannot serve: an image path the build never copies (angular.json lists one file), a remote picture the CSP blocks, a task list whose checkbox the sanitizer strips, a table with no style, a fragment link that the page's base turns into the hub. The author sees it build, and the reader sees a broken page. Check that each construct the pipeline lets through has a test that follows it to the output (the file exists in the build, the element survives the sanitizer, the page does not scroll), and that the rest is refused or turned into text at build time, naming the file. Bit: `apps/web/scripts/blog.mjs`, `apps/web/angular.json`.
+
+## Published copy that describes the data collected with less than the code stores
+
+A page or post summarises what a feature keeps ("the page, a device class and the country") while the endpoint also stores a referrer host and, for errors, a user-agent string, so the public statement understates it. Check that every sentence about stored data is compared with the endpoint's rules in AGENTS.md (what is stored, and what never is), and lists every kind of record. Bit: `apps/web/projects/main/content/blog/rebuilding-actionjacksoninstalls.md`.

@@ -109,20 +109,57 @@ test('raw html after an inline <code>, <kbd>, <pre> or <script> tag is escaped t
   assert.doesNotMatch(one.html, /&amp;amp;/);
 });
 
+// A throwaway stand-in for projects/main/public holding the files the test names.
+function withPublic(files, run) {
+  const dir = mkdtempSync(join(tmpdir(), 'public-'));
+  try {
+    for (const file of files) writeFileSync(join(dir, file), 'x');
+    return run(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 test('a link or image with a script, data or other unsafe scheme, a remote image and a fragment-only link lose their address', () => {
-  const [one] = buildPosts([
-    entry('p.md', {}, '[a](javascript:alert(1)) [b](data:text/html;base64,AAAA) [c](JaVaScRiPt:alert(1)) ![d](javascript:alert(1)) [e](mailto:a@b.co) [f](/blog) ![g](https://example.com/g.png "G") ![h](/pic.png "H") ![i](//evil.example/x.png) [j](#later)\n'),
-  ]);
-  assert.doesNotMatch(one.html, /javascript:/i);
-  assert.doesNotMatch(one.html, /data:/i);
-  assert.match(one.html, /<a href="mailto:a@b\.co">e<\/a>/);
-  assert.match(one.html, /<a href="\/blog">f<\/a>/);
-  // A remote image would be blocked by the edge's CSP (img-src 'self' data:), so only a path on this host stays an image; a link that is
-  // only a #fragment would go to the hub (the page's base is "/"), so it is plain text.
-  assert.doesNotMatch(one.html, /example\.com|evil\.example/);
-  assert.match(one.html, /<img src="\/pic\.png" alt="h" title="H">/);
-  assert.match(one.html, /<\/a> g <img src="\/pic\.png" alt="h" title="H"> i j<\/p>/);
-  assert.doesNotMatch(one.html, /href="#/);
+  withPublic(['pic.png'], (publicDir) => {
+    const [one] = buildPosts(
+      [
+        entry('p.md', {}, '[a](javascript:alert(1)) [b](data:text/html;base64,AAAA) [c](JaVaScRiPt:alert(1)) ![d](javascript:alert(1)) [e](mailto:a@b.co) [f](/blog) ![g](https://example.com/g.png "G") ![h](/pic.png "H") ![i](//evil.example/x.png) [j](#later)\n'),
+      ],
+      publicDir,
+    );
+    assert.doesNotMatch(one.html, /javascript:/i);
+    assert.doesNotMatch(one.html, /data:/i);
+    assert.match(one.html, /<a href="mailto:a@b\.co">e<\/a>/);
+    assert.match(one.html, /<a href="\/blog">f<\/a>/);
+    // A remote image would be blocked by the edge's CSP (img-src 'self' data:), so only a file of this site stays an image; a link that
+    // is only a #fragment would go to the hub (the page's base is "/"), so it is plain text.
+    assert.doesNotMatch(one.html, /example\.com|evil\.example/);
+    assert.match(one.html, /<\/a> g <img src="\/pic\.png" alt="h" title="H"> i j<\/p>/);
+    assert.doesNotMatch(one.html, /href="#/);
+  });
+});
+
+test('an image of this site must be a file of projects/main/public, or the build fails naming the post', () => {
+  withPublic(['pic.png'], (publicDir) => {
+    assert.throws(() => buildPosts([entry('p.md', {}, '![x](/missing.png)\n')], publicDir), /p\.md.*\/missing\.png/s);
+    // A path that is not plain segments (a parent folder, an escape, a query) is never an image: its alt text stands in.
+    for (const href of ['/../etc/passwd', '/%2e%2e/x.png', '/pic.png?x=1', '/a/../pic.png']) {
+      const [one] = buildPosts([entry('p.md', {}, `![x](${href})\n`)], publicDir);
+      assert.equal(one.html, '<p>x</p>', href);
+    }
+    assert.equal(buildPosts([entry('p.md', {}, '![x](/pic.png)\n')], publicDir)[0].html, '<p><img src="/pic.png" alt="x"></p>');
+  });
+});
+
+test('an image\'s alt text is plain text with its entities kept, and a task list shows its state as text', () => {
+  withPublic(['r.png'], (publicDir) => {
+    const [one] = buildPosts([entry('p.md', {}, '![the *new* rack &amp; switch](/r.png)\n\n- [x] done\n- [ ] todo\n')], publicDir);
+    assert.match(one.html, /alt="the new rack &amp; switch"/);
+    assert.doesNotMatch(one.html, /<input/);
+    assert.match(one.html, /<li>\[x\] done<\/li>/);
+    assert.match(one.html, /<li>\[ \] todo<\/li>/);
+  });
 });
 
 test('zero posts: an empty list, an empty file and a build that still works', () => {
@@ -132,6 +169,17 @@ test('zero posts: an empty list, an empty file and a build that still works', ()
     const out = join(dir, 'posts.json');
     assert.deepEqual(generate(dir, out), []);
     assert.equal(readFileSync(out, 'utf8'), '[]\n');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a missing content folder, or one with only a .gitkeep, is zero posts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'blog-'));
+  try {
+    assert.deepEqual(readEntries(join(dir, 'nowhere')), []);
+    writeFileSync(join(dir, '.gitkeep'), '');
+    assert.deepEqual(readEntries(dir), []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

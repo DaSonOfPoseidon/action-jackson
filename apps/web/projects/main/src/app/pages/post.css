@@ -137,6 +137,30 @@ aj-post .prose hr {
   border-top: 1px solid #2a2a3a;
 }
 
+/* A table is its own scroll box when it is wider than the column: the page itself never scrolls sideways. */
+aj-post .prose table {
+  display: block;
+  max-width: 100%;
+  margin: 0 0 1.35rem;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+aj-post .prose th,
+aj-post .prose td {
+  padding: 0.5rem 0.8rem;
+  border: 1px solid #2a2a3a;
+  text-align: left;
+  vertical-align: top;
+}
+
+aj-post .prose th {
+  background: var(--aj-surface);
+  color: var(--aj-text);
+}
+
 aj-post .prose img {
   max-width: 100%;
   height: auto;

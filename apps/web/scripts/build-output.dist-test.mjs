@@ -133,6 +133,12 @@ test('main: has a page for the hub, about, the blog and each post, the photo and
     assert.match(html, /"@type":"BlogPosting"/, post.slug);
     assert.ok(html.includes(`<time datetime="${post.date}">`), post.slug);
   }
+  // Every image of a post is a file of the build (the blog pipeline checks it exists in projects/main/public).
+  for (const post of posts) {
+    for (const [, src] of post.html.matchAll(/<img src="([^"]+)"/g)) {
+      assert.ok(existsSync(join(browser, src)), `${post.slug}: the image ${src} is not in the build`);
+    }
+  }
   // The blog list links every post.
   const list = read(join(browser, 'blog', 'index.html'));
   for (const post of posts) {
@@ -154,7 +160,7 @@ test("main: the hub's initial scripts hold no text of the About page or of a pos
     if (seen.has(file)) continue;
     seen.add(file);
     const code = read(join(browser, file));
-    for (const [, from] of code.matchAll(/\bfrom\s*"\.\/([^"]+\.js)"/g)) queue.push(from);
+    for (const [, from] of code.matchAll(/(?:\bfrom|\bimport)\s*"\.\/([^"]+\.js)"/g)) queue.push(from);
     for (const sentinel of ['Operations Automation Engineer', 'Oliver and Mae', ...posts.map((post) => post.title)]) {
       assert.ok(!code.includes(sentinel), `${file} (loaded by the hub) holds "${sentinel}"`);
     }
