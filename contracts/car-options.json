@@ -1,0 +1,45 @@
+{
+  "consultation": {
+    "interestedServices": [
+      { "value": "car-audio", "label": "Car audio" },
+      { "value": "remote-start", "label": "Remote start" },
+      { "value": "security", "label": "Security and dash cams" },
+      { "value": "lighting", "label": "Lighting and accessories" }
+    ]
+  },
+  "quote": {
+    "kinds": [
+      { "value": "car-install", "label": "Car install" }
+    ],
+    "services": [
+      { "value": "car-audio", "label": "Car audio" },
+      { "value": "remote-start", "label": "Remote start" },
+      { "value": "security", "label": "Security and dash cams" },
+      { "value": "lighting", "label": "Lighting and accessories" }
+    ],
+    "equipment": [
+      { "value": "we-supply", "label": "We supply the parts" },
+      { "value": "customer-supplies", "label": "I have the parts" },
+      { "value": "not-sure", "label": "Not sure yet" }
+    ]
+  },
+  "booking": {
+    "kinds": [
+      { "value": "car-consult", "label": "Consultation" },
+      { "value": "car-install", "label": "Install" }
+    ]
+  },
+  "limits": {
+    "vehicleYearMin": 1950,
+    "make": { "min": 1, "max": 40 },
+    "model": { "min": 1, "max": 60 },
+    "trim": { "min": 0, "max": 60 },
+    "services": { "min": 1, "max": 4 },
+    "textLength": 2000,
+    "booking": {
+      "durationMinutes": { "min": 60, "max": 480 },
+      "daysAhead": 90,
+      "notesLength": 500
+    }
+  }
+}

@@ -33,6 +33,10 @@ public sealed record BookingOptions(IReadOnlyList<Option> Kinds);
 // dates, counted from today) and the longest note.
 public sealed record BookingLimits(IntRange DurationMinutes, int DaysAhead, int NotesLength);
 
+// What the booking code reads of a business site's options, whatever shape its file has: the kinds of booking,
+// the quote kinds a booking may name (for the label of the one it needs) and the booking limits.
+public sealed record BookingForm(IReadOnlyList<Option> Kinds, IReadOnlyList<Option> QuoteKinds, BookingLimits Limits);
+
 public sealed record OptionLimits(
     IntRange RunsPerType,
     IntRange ApMounts,
@@ -54,7 +58,7 @@ public sealed record SiteOptions(ConsultationOptions Consultation, QuoteOptions 
 
     private static readonly Lazy<SiteOptions> Lan = new(() => Parse(ReadEmbedded(Site.Lan)));
 
-    // Parsed once. Throws for a site that has no options file yet (car arrives with its own unit).
+    // Parsed once. Throws for a site without a lan-shaped options file: car's lists are another shape, in CarOptions.
     public static SiteOptions For(Site site) => site switch
     {
         Site.Lan => Lan.Value,
@@ -87,24 +91,7 @@ public sealed record SiteOptions(ConsultationOptions Consultation, QuoteOptions 
 
         foreach (var (name, list) in options.Lists())
         {
-            if (list is null || list.Count == 0)
-            {
-                throw new InvalidOperationException($"The option list {name} is missing or empty");
-            }
-
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var option in list)
-            {
-                if (option is null || string.IsNullOrWhiteSpace(option.Value) || string.IsNullOrWhiteSpace(option.Label))
-                {
-                    throw new InvalidOperationException($"The option list {name} has an entry without a value or label");
-                }
-
-                if (!seen.Add(option.Value))
-                {
-                    throw new InvalidOperationException($"The option list {name} repeats the value '{option.Value}'");
-                }
-            }
+            CheckList(name, list);
         }
 
         var limits = options.Limits;
@@ -123,6 +110,41 @@ public sealed record SiteOptions(ConsultationOptions Consultation, QuoteOptions 
 
         return options;
     }
+
+    // A list needs at least one entry, each with a value and a label, and no value twice.
+    internal static void CheckList(string name, IReadOnlyList<Option>? list)
+    {
+        if (list is null || list.Count == 0)
+        {
+            throw new InvalidOperationException($"The option list {name} is missing or empty");
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var option in list)
+        {
+            if (option is null || string.IsNullOrWhiteSpace(option.Value) || string.IsNullOrWhiteSpace(option.Label))
+            {
+                throw new InvalidOperationException($"The option list {name} has an entry without a value or label");
+            }
+
+            if (!seen.Add(option.Value))
+            {
+                throw new InvalidOperationException($"The option list {name} repeats the value '{option.Value}'");
+            }
+        }
+    }
+
+    // The booking form of a business site, whichever shape its option file has: the kinds, the quote kinds a
+    // booking may name and the limits. Throws for a site that takes no bookings.
+    public static BookingForm BookingFor(Site site) => site switch
+    {
+        Site.Lan => Lan.Value.BookingForm,
+        Site.Car => CarOptions.Instance.BookingForm,
+        _ => throw new InvalidOperationException($"The {site.Schema()} site has no booking form."),
+    };
+
+    // What the booking code needs of lan's options.
+    public BookingForm BookingForm => new(Booking.Kinds, Quote.Kinds, Limits.Booking);
 
     private IEnumerable<(string Name, IReadOnlyList<Option> List)> Lists()
     {
@@ -152,11 +174,18 @@ public static class OptionLists
         list.FirstOrDefault(option => string.Equals(option.Value, value, StringComparison.Ordinal))?.Label;
 }
 
-// The two quote kinds the lan site takes. A test checks them against the contracts file.
+// The quote kinds of the business sites. A test checks them against the contracts files.
 public static class QuoteKinds
 {
     public const string DropsOnly = "drops-only";
     public const string WholeHome = "whole-home";
 
+    // The car site's one kind (contracts/car-options.json): a request that the admin prices by hand.
+    public const string CarInstall = "car-install";
+
+    // The kinds of lan's contract.
     public static readonly IReadOnlyList<string> All = [DropsOnly, WholeHome];
+
+    // Every kind the admin's builder may price: lan's and car's.
+    public static readonly IReadOnlyList<string> Priceable = [DropsOnly, WholeHome, CarInstall];
 }

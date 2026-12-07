@@ -85,4 +85,36 @@ public class BookingKindsTests
         Assert.False(BookingKinds.BlocksTheDay(BookingKinds.Survey));
         Assert.False(BookingKinds.BlocksTheDay(BookingKinds.DropsOnlyInstall));
     }
+
+    [Theory]
+    [InlineData(BookingKinds.CarConsult, null, 60)]
+    [InlineData(BookingKinds.CarConsult, 480, 60)]
+    [InlineData(BookingKinds.CarInstall, null, 120)]
+    [InlineData(BookingKinds.CarInstall, 60, 60)]
+    [InlineData(BookingKinds.CarInstall, 61, 120)]
+    [InlineData(BookingKinds.CarInstall, 479, 480)]
+    [InlineData(BookingKinds.CarInstall, 480, 480)]
+    public void The_car_kinds_take_the_consult_hour_and_the_installs_requested_hours(string kind, int? requested, int expectedMinutes)
+    {
+        Assert.Equal(TimeSpan.FromMinutes(expectedMinutes), BookingKinds.DurationOf(kind, requested));
+    }
+
+    [Fact]
+    public void The_car_install_takes_a_duration_needs_a_car_install_quote_and_blocks_nothing()
+    {
+        Assert.True(BookingKinds.TakesDuration(BookingKinds.CarInstall));
+        Assert.False(BookingKinds.TakesDuration(BookingKinds.CarConsult));
+        Assert.Equal(QuoteKinds.CarInstall, BookingKinds.QuoteKindFor(BookingKinds.CarInstall));
+        Assert.Null(BookingKinds.QuoteKindFor(BookingKinds.CarConsult));
+        Assert.False(BookingKinds.BlocksTheDay(BookingKinds.CarInstall));
+        Assert.False(BookingKinds.BlocksTheDay(BookingKinds.CarConsult));
+        Assert.False(BookingKinds.StartsAtOpening(BookingKinds.CarInstall));
+    }
+
+    [Fact]
+    public void The_duration_sentence_names_the_kinds_that_take_one()
+    {
+        Assert.Equal("Only a drops-only install takes a duration.", BookingKinds.NoDurationSentence(BookingKinds.Survey));
+        Assert.Equal("Only an install takes a duration.", BookingKinds.NoDurationSentence(BookingKinds.CarConsult));
+    }
 }

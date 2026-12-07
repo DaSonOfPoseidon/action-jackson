@@ -87,3 +87,23 @@ public sealed record BookingInput(
     string? Phone,
     string? Notes,
     string? Honeypot);
+
+// The car forms' request bodies. As with lan's, every member is nullable and the names are the JSON names.
+
+public sealed record VehicleInput(int? Year, string? Make, string? Model, string? Trim);
+
+public sealed record CarConsultationInput(
+    CustomerInput? Customer,
+    VehicleInput? Vehicle,
+    List<string?>? InterestedServices,
+    string? Message,
+    string? Honeypot);
+
+public sealed record CarQuoteInput(
+    CustomerInput? Customer,
+    string? Kind,
+    VehicleInput? Vehicle,
+    List<string?>? Services,
+    string? Equipment,
+    string? Description,
+    string? Honeypot);

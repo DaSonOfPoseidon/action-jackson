@@ -227,4 +227,45 @@ public class BookingValidatorTests
 
         Assert.All(messages, message => Assert.DoesNotContain("<", message));
     }
+
+    private static readonly BookingForm Car = SiteOptions.BookingFor(Site.Car);
+
+    private static BookingInput CarBooking(string kind, int? minutes = null) =>
+        new("20260001", "jane@example.com", kind, "2026-11-24", "09:00", minutes, null, null, null);
+
+    [Fact]
+    public void A_car_consult_is_one_hour_and_takes_no_duration()
+    {
+        var result = BookingValidator.Validate(CarBooking(BookingKinds.CarConsult), Car);
+
+        Assert.True(result.Errors.IsValid);
+        Assert.Equal(TimeSpan.FromHours(1), result.Request!.Duration);
+
+        var withDuration = BookingValidator.Validate(CarBooking(BookingKinds.CarConsult, 60), Car);
+        Assert.Contains("durationMinutes", withDuration.Errors.Keys);
+    }
+
+    [Theory]
+    [InlineData(59, false)]
+    [InlineData(60, true)]
+    [InlineData(61, true)]
+    [InlineData(480, true)]
+    [InlineData(481, false)]
+    public void A_car_install_takes_60_to_480_minutes_rounded_up_to_the_hour(int minutes, bool valid)
+    {
+        var result = BookingValidator.Validate(CarBooking(BookingKinds.CarInstall, minutes), Car);
+
+        Assert.Equal(valid, result.Errors.IsValid);
+        if (valid)
+        {
+            Assert.Equal(TimeSpan.FromHours(Math.Ceiling(minutes / 60.0)), result.Request!.Duration);
+        }
+    }
+
+    [Fact]
+    public void A_lan_kind_is_not_a_car_kind_and_the_other_way_round()
+    {
+        Assert.Contains("kind", BookingValidator.Validate(CarBooking(BookingKinds.Survey), Car).Errors.Keys);
+        Assert.Contains("kind", BookingValidator.Validate(CarBooking(BookingKinds.CarConsult), Options).Errors.Keys);
+    }
 }
