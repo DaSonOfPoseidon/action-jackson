@@ -575,9 +575,10 @@ public class AppointmentAdminTests(TestDatabase database) : IClassFixture<TestDa
         Assert.Empty(await Starts(session, row.Id, new DateOnly(2026, 11, 22)));
         Assert.Empty(await Starts(session, row.Id, new DateOnly(2027, 6, 1)));
 
-        // The car site has no opening hours yet: nothing is open there.
+        // The car site has its own opening hours, the same as lan's seed: every hour from 08:00 to 18:00.
         var car = await Seed(Site.Car, FarDay());
-        Assert.Empty(await Starts(session, car.Id, Bookings.NextDay(database), "car"));
+        string[] everyHour = [.. Enumerable.Range(8, 11).Select(hour => $"{hour:00}:00")];
+        Assert.Equal(everyHour, await Starts(session, car.Id, Bookings.NextDay(database), "car"));
     }
 
     [DbTheory]
@@ -1121,15 +1122,18 @@ public class AppointmentAdminTests(TestDatabase database) : IClassFixture<TestDa
     }
 
     [DbFact]
-    public async Task A_car_appointment_changes_status_but_has_no_hours_to_move_to()
+    public async Task A_car_appointment_moves_to_a_time_in_car_own_hours_and_a_time_off_them_is_refused()
     {
         var (session, _) = await SignedIn();
         var row = await Seed(Site.Car, FarDay());
+        var day = Bookings.NextDay(database);
 
-        using var move = await Patch(session, "car", row.Id, Change("Scheduled", date: Text(Bookings.NextDay(database)), time: "09:00"));
+        using var off = await Patch(session, "car", row.Id, Change("Scheduled", date: Text(day), time: "09:30"));
+        using var move = await Patch(session, "car", row.Id, Change("Scheduled", date: Text(day), time: "09:00"));
 
-        await AssertInvalid(move, "time", "We have no appointments at that time.");
-        Assert.Equal(Version, (await Stored(Site.Car, row.Id)).UpdatedAt);
+        await AssertInvalid(off, "time", "We have no appointments at that time.");
+        Assert.Equal(HttpStatusCode.OK, move.StatusCode);
+        Assert.Equal(BusinessTime.ToInstant(day, new TimeOnly(9, 0)), (await Stored(Site.Car, row.Id)).StartsAt);
     }
 
     [DbFact]

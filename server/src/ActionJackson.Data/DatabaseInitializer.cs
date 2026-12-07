@@ -18,11 +18,13 @@ public static class DatabaseInitializer
         var lan = provider.GetRequiredService<LanDbContext>();
         await core.Database.MigrateAsync(cancellationToken);
         await lan.Database.MigrateAsync(cancellationToken);
-        await provider.GetRequiredService<CarDbContext>().Database.MigrateAsync(cancellationToken);
+        var car = provider.GetRequiredService<CarDbContext>();
+        await car.Database.MigrateAsync(cancellationToken);
         await provider.GetRequiredService<MainDbContext>().Database.MigrateAsync(cancellationToken);
         await provider.GetRequiredService<DevDbContext>().Database.MigrateAsync(cancellationToken);
 
-        // The lan catalog and the labor rates. Car has no catalog items.
+        // The lan catalog, the labor rates and the lan opening hours, then car's opening hours. Car has no catalog items.
         await DatabaseSeed.SeedAsync(core, lan, cancellationToken);
+        await DatabaseSeed.SeedCarAvailabilityAsync(car, cancellationToken);
     }
 }

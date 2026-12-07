@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ActionJackson.Data.Seed;
 
-// Fills a fresh database with what the business needs to start: the lan catalog, the lan opening hours, the
-// labor rate and the two admin roles.
+// Fills a fresh database with what the business needs to start: the lan catalog, the lan and car opening hours, the
+// labor rates and the two admin roles.
 // It only ever inserts. A row that exists is left alone, so an admin's edits survive every restart.
 public static class DatabaseSeed
 {
@@ -29,21 +29,26 @@ public static class DatabaseSeed
         await SeedRolesAsync(core, cancellationToken);
     }
 
-    // The lan opening hours, only into an empty table: every day from 08:00 to 18:00, a start every hour,
-    // which is what the legacy API allowed (its last start was 18:00, on any weekday). Rules an admin changed
-    // or removed one by one are never put back. Removing every rule is not a way to close the business:
-    // the empty table is seeded again at the next start, so closed days are blackout dates. Car gets its own
-    // rules with its booking unit. No blackout dates are seeded.
-    private static async Task SeedAvailabilityAsync(LanDbContext lan, CancellationToken cancellationToken)
-    {
-        await using var transaction = await lan.Database.BeginTransactionAsync(cancellationToken);
-        await lan.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({AdvisoryLockKey})", cancellationToken);
+    // The car opening hours: lan's, in the car schema's own table and only into an empty one. Called once at startup,
+    // after the migrations.
+    public static Task SeedCarAvailabilityAsync(CarDbContext car, CancellationToken cancellationToken = default) =>
+        SeedAvailabilityAsync(car, cancellationToken);
 
-        if (!await lan.AvailabilityRules.AnyAsync(cancellationToken))
+    // The opening hours of a business site, only into its empty table: every day from 08:00 to 18:00, a start every
+    // hour, which is what the legacy API allowed (its last start was 18:00, on any weekday). Rules an admin changed
+    // or removed one by one are never put back. Removing every rule is not a way to close the business:
+    // the empty table is seeded again at the next start, so closed days are blackout dates. Car has the same hours as
+    // lan, each in its own schema. No blackout dates are seeded.
+    private static async Task SeedAvailabilityAsync(BusinessDbContext db, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({AdvisoryLockKey})", cancellationToken);
+
+        if (!await db.AvailabilityRules.AnyAsync(cancellationToken))
         {
             for (short day = 0; day <= 6; day++)
             {
-                lan.AvailabilityRules.Add(new AvailabilityRule
+                db.AvailabilityRules.Add(new AvailabilityRule
                 {
                     DayOfWeek = day,
                     Opens = new TimeOnly(8, 0),
@@ -52,7 +57,7 @@ public static class DatabaseSeed
                 });
             }
 
-            await lan.SaveChangesAsync(cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);
