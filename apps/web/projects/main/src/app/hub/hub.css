@@ -9,16 +9,33 @@ main {
   position: relative;
   box-sizing: border-box;
   min-height: 100svh;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 2.75rem;
-  padding: 3rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 3rem 1.5rem 1rem;
   line-height: normal;
   background:
     radial-gradient(at 20% 10%, rgba(88, 28, 135, 0.22) 0%, transparent 55%),
     radial-gradient(at 100% 55%, rgba(154, 52, 18, 0.26) 0%, transparent 50%),
     radial-gradient(at 50% 100%, rgba(20, 83, 45, 0.3) 0%, transparent 60%);
+}
+
+/* The question and the tiles are centred in the space above the row of links, which is pinned to the bottom of the screen (on a short
+   screen it simply follows the tiles). The empty block above them is the row's height, so the centre is the screen's, as before. */
+main::before {
+  content: '';
+  flex: none;
+  height: 2.6rem;
+}
+
+.ask {
+  align-self: stretch;
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2.75rem;
 }
 
 /* Empty until the API is down: laid over the top edge so it never moves the centred content. */
@@ -102,10 +119,6 @@ svg {
 /* The quiet row under the tiles: small plain text links, no boxes, nothing that competes with the question. It is quiet by size and
    by having no box, not by colour: it sits on the hub's glows, where the muted text colour measures under 7:1 at the bottom of a
    narrow screen (e2e/hub.spec.ts reads the pixels), so its text is the text colour. */
-nav {
-  margin-top: -1rem;
-}
-
 nav ul {
   display: flex;
   flex-wrap: wrap;
