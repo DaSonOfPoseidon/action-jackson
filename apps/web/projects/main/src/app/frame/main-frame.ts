@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { type IsActiveMatchOptions, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { OfflineBanner, SITE_META, SOCIALS, SkipLink } from '@aj/shared';
 
 // The slim frame of the main site's pages other than the hub (About, the blog, a post, the not-found page), built from the
@@ -18,8 +18,8 @@ import { OfflineBanner, SITE_META, SOCIALS, SkipLink } from '@aj/shared';
       <div class="bar">
         <a class="home" routerLink="/">{{ name }}</a>
         <nav aria-label="Main">
-          <a routerLink="/about" routerLinkActive ariaCurrentWhenActive="page" [routerLinkActiveOptions]="{ exact: true }">About</a>
-          <a routerLink="/blog" routerLinkActive ariaCurrentWhenActive="page" [routerLinkActiveOptions]="{ exact: true }">Blog</a>
+          <a routerLink="/about" routerLinkActive ariaCurrentWhenActive="page" [routerLinkActiveOptions]="activeOptions">About</a>
+          <a routerLink="/blog" routerLinkActive ariaCurrentWhenActive="page" [routerLinkActiveOptions]="activeOptions">Blog</a>
         </nav>
       </div>
     </header>
@@ -41,6 +41,8 @@ import { OfflineBanner, SITE_META, SOCIALS, SkipLink } from '@aj/shared';
   `,
 })
 export class MainFrame {
+  // The path alone decides which link is current: a tracking query string or a fragment on the address does not unmark it.
+  protected readonly activeOptions: IsActiveMatchOptions = { paths: 'exact', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored' };
   protected readonly name = SITE_META['main'].name;
   protected readonly year = new Date().getFullYear();
   protected readonly profiles = SOCIALS.filter((social) => social.key !== 'email');

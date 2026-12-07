@@ -6,7 +6,7 @@ import { SkipLink } from './skip-link';
 
 // The minimal page frame the sites without their own use: a skip link, a header with the site's name as a link home,
 // the offline banner, <main id="main"> and a footer. Nothing more: each site stands alone, so there is no navigation to
-// the others (only the main site's hub links out). A site that wants its own header and footer (lan) builds its frame
+// the others (only the main site's hub and its About page's one link to the portfolio link out). A site that wants its own header and footer (lan) builds its frame
 // from the same pieces (SkipLink, OfflineBanner).
 @Component({
   selector: 'aj-site-frame',

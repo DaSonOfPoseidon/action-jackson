@@ -97,15 +97,32 @@ test('raw html in the markdown is escaped as text, never passed through', () => 
   assert.match(one.html, /&lt;script&gt;alert\(2\)&lt;\/script&gt;/);
 });
 
-test('a link or image with a script, data or other unsafe scheme loses its address', () => {
+test('raw html after an inline <code>, <kbd>, <pre> or <script> tag is escaped too (marked keeps text there as it is)', () => {
   const [one] = buildPosts([
-    entry('p.md', {}, '[a](javascript:alert(1)) [b](data:text/html;base64,AAAA) [c](JaVaScRiPt:alert(1)) ![d](javascript:alert(1)) [e](mailto:a@b.co) [f](/blog) ![g](https://example.com/g.png "G")\n'),
+    entry('p.md', {}, 'x <code>a < b & c > d <img src=x onerror=alert(1) </code> y <kbd><svg onload=alert(1)</kbd> z <script>1</script> <b>q</b> a &amp; b\n'),
+  ]);
+  assert.doesNotMatch(one.html, /<(?!\/?(p|em|strong)\b)[a-z]/i, `only the markdown's own tags: ${one.html}`);
+  assert.match(one.html, /&lt;img src=x onerror=alert\(1\) &lt;\/code&gt;/);
+  assert.match(one.html, /&lt;svg onload=alert\(1\)&lt;\/kbd&gt;/);
+  // Text is escaped once: an ampersand typed as an entity stays an entity.
+  assert.match(one.html, /a &amp; b/);
+  assert.doesNotMatch(one.html, /&amp;amp;/);
+});
+
+test('a link or image with a script, data or other unsafe scheme, a remote image and a fragment-only link lose their address', () => {
+  const [one] = buildPosts([
+    entry('p.md', {}, '[a](javascript:alert(1)) [b](data:text/html;base64,AAAA) [c](JaVaScRiPt:alert(1)) ![d](javascript:alert(1)) [e](mailto:a@b.co) [f](/blog) ![g](https://example.com/g.png "G") ![h](/pic.png "H") ![i](//evil.example/x.png) [j](#later)\n'),
   ]);
   assert.doesNotMatch(one.html, /javascript:/i);
   assert.doesNotMatch(one.html, /data:/i);
   assert.match(one.html, /<a href="mailto:a@b\.co">e<\/a>/);
   assert.match(one.html, /<a href="\/blog">f<\/a>/);
-  assert.match(one.html, /<img src="https:\/\/example\.com\/g\.png" alt="g" title="G">/);
+  // A remote image would be blocked by the edge's CSP (img-src 'self' data:), so only a path on this host stays an image; a link that is
+  // only a #fragment would go to the hub (the page's base is "/"), so it is plain text.
+  assert.doesNotMatch(one.html, /example\.com|evil\.example/);
+  assert.match(one.html, /<img src="\/pic\.png" alt="h" title="H">/);
+  assert.match(one.html, /<\/a> g <img src="\/pic\.png" alt="h" title="H"> i j<\/p>/);
+  assert.doesNotMatch(one.html, /href="#/);
 });
 
 test('zero posts: an empty list, an empty file and a build that still works', () => {

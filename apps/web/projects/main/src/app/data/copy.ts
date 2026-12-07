@@ -1,16 +1,6 @@
-// The main site's own words outside the hub: each page's title and description, and the About page's text. Typed constants,
+// The main site's own words outside the hub: the About page's text and the blog's lines (each page's title and description are in meta.ts). Typed constants,
 // not prose in templates, so the pages and the route table (app.routes.ts) agree. The About text says only what is true
 // today: where Jackson has not decided what to say, the visible PLACEHOLDER marks the gap.
-
-export const ABOUT_META = {
-  title: 'About',
-  description: 'Jackson Keithley: an automation engineer in Columbia, MO, who builds apps, runs a homelab and installs home networks.',
-} as const;
-
-export const BLOG_META = {
-  title: 'Blog',
-  description: 'Notes from Jackson Keithley on building the Action Jackson sites and the things around them.',
-} as const;
 
 export const BLOG_LEDE = 'Notes on building these sites and what I learn along the way.';
 export const BLOG_EMPTY = 'No posts yet.';

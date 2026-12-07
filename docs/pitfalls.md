@@ -69,3 +69,15 @@ TLS ends at Cloudflare and at the edge, so the API sees plain http, and a framew
 ## A page built from several queries with no snapshot
 
 A detail or list handler reads a row, then its children, then a sum, as separate queries under the default read-committed isolation, so each sees the rows as they are when it runs. A writer that commits between two of them gives a page that never existed: a Paid invoice with a positive balance and `canRecordPayment: false`, or a ledger that does not add up to the paid amount. Check that a read assembled from more than one query runs in one snapshot (`ReadSnapshot.ExecuteAsync` in Data, a repeatable-read transaction), and that a test commits a change from a second connection between two reads. Bit: `server/src/ActionJackson.Api/Admin/InvoiceAdmin.cs` (PR #57, found by Codex).
+
+## A sanitiser that overrides one renderer of a library that has several paths to the output
+
+A Markdown or template pipeline escapes raw HTML by overriding the one renderer that handles an HTML token, and the library prints some other token raw. marked 18 keeps the text after an inline `<code>`, `<kbd>`, `<pre>` or `<script>` tag as typed (`escaped: true`) and its default `text` renderer then emits it unescaped, so `<code>a <img src=x onerror=1 </code>` comes out with a live tag. Check that a content pipeline's escaping is tested with raw HTML placed after each of the library's special tags, and that the text, code, link and image renderers all escape, not only `html`. Bit: `apps/web/scripts/blog.mjs` (PR for the main site's blog).
+
+## A "this chunk holds none of the lazy page" claim that is not tested
+
+A route table imports a constant from the module that also holds a lazy page's text, so the bundler puts the whole module, the page's prose included, in the initial script, and a comment or AGENTS.md says the opposite. Check that a promise about what an initial bundle holds is a test of the build output (the entry script and its static imports, not `import()`), and that the route table imports only small modules. Bit: `apps/web/projects/main/src/app/app.routes.ts` and `data/copy.ts`.
+
+## An e2e test that counts the content the documented workflow adds
+
+A spec asserts exactly one post, one article or a sitemap of fixed routes, while the contributor guide says to add a post by writing a file, so the first real post turns CI red, and a substring assertion on the whole page's markup passes on an unrelated `22` in a class name. Check that a test of content-driven pages derives its expected counts from the same listing the page uses (or asserts at least the known item), and that a fact is looked for in the text a reader sees, in a sentence that only the fact can satisfy. Bit: `apps/web/e2e/main.spec.ts`.

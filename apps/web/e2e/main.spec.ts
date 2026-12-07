@@ -163,13 +163,16 @@ test.describe('main pages', () => {
     }
   });
 
-  test('the navigation marks the current page: About on /about, Blog on /blog, and neither on a post', async ({ page }) => {
+  test('the navigation marks the current page: About on /about, Blog on /blog (a query or fragment does not matter), and neither on a post', async ({ page }) => {
     const current = async (path: string) => {
       await page.goto(pageUrl(HOST, path));
       return page.getByRole('navigation', { name: 'Main' }).locator('a[aria-current="page"]').allTextContents();
     };
     expect(await current('/about')).toEqual(['About']);
     expect(await current('/blog')).toEqual(['Blog']);
+    // A tracking query string or a fragment on the address does not unmark it.
+    expect(await current('/about?utm_source=linkedin')).toEqual(['About']);
+    expect(await current('/blog?fbclid=x#top')).toEqual(['Blog']);
     expect(await current(`/blog/${POST}`)).toEqual([]);
   });
 
@@ -194,12 +197,17 @@ test.describe('main pages', () => {
     const file = await request.get(`${edgeOrigin()}/jackson.jpg`, { headers: { Host: HOST } });
     expect(file.status()).toBe(200);
     expect(file.headers()['content-type']).toContain('image/jpeg');
-    const text = (await main.innerText()) + (await page.content());
-    for (const fact of ['22', 'Emily', 'Oliver', 'Mae', 'Operations Automation Engineer', 'Socket Fiber']) {
-      expect(text, fact).toContain(fact);
+    // The facts are looked for in the text a reader sees (never the markup, which holds a "22" in a class or a size). The age is the one
+    // number that must stand in its own sentence.
+    const seen = await main.innerText();
+    expect(seen).toMatch(/Jackson Keithley, 22, from/);
+    for (const fact of ['Emily', 'Oliver', 'Mae', 'Operations Automation Engineer', 'Socket Fiber']) {
+      expect(seen, fact).toContain(fact);
     }
+    // The old contact details are looked for everywhere, the markup and the structured data included.
+    const everything = seen + (await page.content());
     for (const never of ['555', 'umsystem.edu', 'Dispatch Automation Specialist']) {
-      expect(text, never).not.toContain(never);
+      expect(everything, never).not.toContain(never);
     }
     await expect(main.getByRole('link', { name: 'developer portfolio' })).toHaveAttribute('href', 'https://dev.actionjacksoninstalls.com/');
     await expect(main.getByRole('link', { name: 'jackson@actionjacksoninstalls.com' })).toHaveAttribute('href', 'mailto:jackson@actionjacksoninstalls.com');
@@ -207,14 +215,19 @@ test.describe('main pages', () => {
     expect(ld.map((text) => JSON.parse(text)['@type'])).toEqual(['Person']);
   });
 
-  test('the blog list: the starter post with its date, summary and link, and the RSS link', async ({ page }) => {
+  test('the blog list: the starter post with its date, summary and link, and the RSS link', async ({ page, request }) => {
     await page.goto(pageUrl(HOST, '/blog'));
     const main = page.locator('main');
     await expect(main.getByRole('link', { name: POST_TITLE })).toHaveAttribute('href', `/blog/${POST}`);
-    await expect(main.locator('time')).toHaveAttribute('datetime', '2026-12-03');
-    await expect(main.locator('time')).toHaveText('December 3, 2026');
+    const starter = main.locator('article', { has: page.getByRole('link', { name: POST_TITLE }) });
+    await expect(starter.locator('time')).toHaveAttribute('datetime', '2026-12-03');
+    await expect(starter.locator('time')).toHaveText('December 3, 2026');
     await expect(main.getByRole('link', { name: 'Subscribe with RSS' })).toHaveAttribute('href', '/rss.xml');
-    await expect(main.locator('article')).toHaveCount(1);
+    // One article for each post the site lists: adding a post must not need a change here.
+    const sitemap = await (await request.get(`${edgeOrigin()}/sitemap.xml`, { headers: { Host: HOST } })).text();
+    const posts = [...sitemap.matchAll(/<loc>https:\/\/[^/<]+\/blog\/([a-z0-9-]+)<\/loc>/g)].map((m) => m[1]);
+    expect(posts).toContain(POST);
+    await expect(main.locator('article')).toHaveCount(posts.length);
   });
 
   test('a post: its title, day, headings, text, the way back, a BlogPosting and nothing that was raw html', async ({ page }) => {
@@ -257,7 +270,11 @@ test.describe('main pages', () => {
     expect(xml).not.toMatch(/&(?!(amp|lt|gt|quot|apos|#\d+);)/);
     const sitemap = await request.get(`${edgeOrigin()}/sitemap.xml`, { headers: { Host: HOST } });
     const urls = [...(await sitemap.text()).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
-    expect(urls.sort()).toEqual([`https://${PRODUCTION}/`, ...ROUTES.map((route) => `https://${PRODUCTION}${route.path}`)].sort());
+    // The pages that are always there, and a /blog/<slug> for each post (the starter post among them), nothing else: not the feed.
+    const pages = [`https://${PRODUCTION}/`, `https://${PRODUCTION}/about`, `https://${PRODUCTION}/blog`];
+    const postUrls = urls.filter((url) => /^https:\/\/[^/]+\/blog\/[a-z0-9-]+$/.test(url));
+    expect(postUrls).toContain(`https://${PRODUCTION}/blog/${POST}`);
+    expect(urls.sort()).toEqual([...pages, ...postUrls].sort());
   });
 
   // axe cannot judge text on a gradient or a translucent layer, so this reads the pixels behind every piece of text

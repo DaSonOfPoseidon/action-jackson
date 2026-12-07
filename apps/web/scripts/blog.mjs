@@ -68,8 +68,9 @@ function validateFields(file, fields) {
   if (!isRealDate(fields.date)) throw new Error(`${file}: front matter field "date" must be a real date written YYYY-MM-DD (2000 to 2099), not "${fields.date}"`);
 }
 
-const escapeHtml = (text) =>
-  String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const escapeHtml = (text, keepEntities = false) =>
+  String(text)
+    .replace(keepEntities ? /&(?!#?\w+;)/g : /&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 // Only http, https and mailto, or an address with no scheme (relative to the site).
 function safeUrl(href) {
@@ -80,18 +81,28 @@ function safeUrl(href) {
   }
 }
 
+// An image is the site's own (a path on this host): the edge's CSP is `img-src 'self' data:`, so a remote picture would only show broken.
+const isLocalPath = (href) => /^\/(?!\/)/.test(href);
+
 const marked = new Marked({
   gfm: true,
   renderer: {
     html: ({ text }) => escapeHtml(text),
+    // After an inline <code>, <kbd>, <pre> or <script> tag marked keeps the following text as typed (`escaped: true`), and its default
+    // text renderer then prints it unescaped, so escaping here, always, is right. An entity the author typed (`&amp;`) stays one, as in
+    // marked's own escape, and a character reference only ever decodes to text, never to a tag.
+    text(token) {
+      return token.tokens ? this.parser.parseInline(token.tokens) : escapeHtml(token.text, true);
+    },
     link(token) {
       const text = this.parser.parseInline(token.tokens);
-      if (!safeUrl(token.href)) return text;
+      // A fragment-only link would resolve against the page's <base href="/"> to the hub, and the headings have no ids to point at.
+      if (!safeUrl(token.href) || token.href.trim().startsWith('#')) return text;
       const title = token.title ? ` title="${escapeHtml(token.title)}"` : '';
       return `<a href="${escapeHtml(token.href)}"${title}>${text}</a>`;
     },
     image(token) {
-      if (!safeUrl(token.href)) return escapeHtml(token.text);
+      if (!safeUrl(token.href) || !isLocalPath(token.href)) return escapeHtml(token.text);
       const title = token.title ? ` title="${escapeHtml(token.title)}"` : '';
       return `<img src="${escapeHtml(token.href)}" alt="${escapeHtml(token.text)}"${title}>`;
     },

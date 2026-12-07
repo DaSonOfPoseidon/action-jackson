@@ -140,6 +140,27 @@ test('main: has a page for the hub, about, the blog and each post, the photo and
   }
 });
 
+// The hub is the front door: its script, and the chunks that script imports statically, hold none of the lazy pages' text (the About
+// paragraphs, a post's title). A dynamic import() is not followed: that is the lazy part.
+test("main: the hub's initial scripts hold no text of the About page or of a post", () => {
+  const browser = join(dist, 'main', 'browser');
+  const posts = JSON.parse(read(resolve(root, 'projects/main/src/app/data/posts.generated.json')));
+  const entry = /<script\b[^>]*\bsrc="([^"]+\.js)"/.exec(read(join(browser, 'index.html')))?.[1];
+  assert.ok(entry, 'the hub has no script');
+  const seen = new Set();
+  const queue = [entry.replace(/^\//, '')];
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const code = read(join(browser, file));
+    for (const [, from] of code.matchAll(/\bfrom\s*"\.\/([^"]+\.js)"/g)) queue.push(from);
+    for (const sentinel of ['Operations Automation Engineer', 'Oliver and Mae', ...posts.map((post) => post.title)]) {
+      assert.ok(!code.includes(sentinel), `${file} (loaded by the hub) holds "${sentinel}"`);
+    }
+  }
+});
+
 test('main: rss.xml is RSS 2.0 with one item for each post, absolute https links and escaped text, and is not in the sitemap', () => {
   const browser = join(dist, 'main', 'browser');
   const host = hostOf('main');

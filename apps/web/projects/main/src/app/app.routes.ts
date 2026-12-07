@@ -1,6 +1,6 @@
 import { type CanMatchFn, type ResolveFn, type Routes } from '@angular/router';
 import { NotFound, ROUTE_DESCRIPTION, ROUTE_NOT_FOUND, SITE_META } from '@aj/shared';
-import { ABOUT_META, BLOG_META } from './data/copy';
+import { ABOUT_META, BLOG_META } from './data/meta';
 import { Hub } from './hub/hub';
 
 // The main site's pages. The hub is a whole screen with no header or footer, so it sits outside the page frame; every other
