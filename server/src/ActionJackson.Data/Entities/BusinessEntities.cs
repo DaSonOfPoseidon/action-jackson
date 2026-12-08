@@ -68,6 +68,41 @@ public class CatalogItemComponent
     public decimal Quantity { get; set; }
 }
 
+// The car site's vehicle price list: for one make and model, over a range of model years (both ends included), one service has
+// these catalog parts and these labor hours, and a car quote for that vehicle is priced at once. Both business schemas have the
+// table; lan's stays empty and unused. Make and Model are the text as typed, for display; MakeKey and ModelKey (Core's
+// VehicleKey.Normalize) are what is matched. The entries of one make, model and service never overlap: no constraint can say
+// so without the btree_gist extension, so every write that can make or move an entry checks it under one advisory lock.
+public class VehiclePrice : IHasUpdatedAt
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public required string Make { get; set; }
+    public required string Model { get; set; }
+    public required string MakeKey { get; set; }
+    public required string ModelKey { get; set; }
+    public int YearFrom { get; set; }
+    public int YearTo { get; set; }
+
+    // A service value of contracts/car-options.json. Not an enum: the contract owns the list.
+    public required string Service { get; set; }
+
+    // numeric(6,2)
+    public decimal LaborHours { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
+// A part of a vehicle price: Quantity of a catalog item. The item cannot be deleted while a price uses it (ON DELETE RESTRICT).
+public class VehiclePricePart
+{
+    public Guid VehiclePriceId { get; set; }
+    public Guid CatalogItemId { get; set; }
+
+    // numeric(10,2)
+    public decimal Quantity { get; set; }
+}
+
 public class AvailabilityRule
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
