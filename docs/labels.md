@@ -78,7 +78,11 @@ gh issue list --state open --limit 500 --json number,body,labels,comments --jq '
 ## The PR loop
 
 The loop takes the open `status:ready` issues, skips `status:blocked` and `launch:after` (until the cutover), and ranks
-an issue by the first label of AGENTS.md's `priority labels` list that it carries, then oldest first. Every triaged
-issue has a launch label, and those come first in the list, so the order is `launch:now`, then `launch:before`, each
-oldest first. Priority still decides the launch label through N1 and B1. While the master plan of #1 exists, the loop works the open `launch:now` issues before
-its next unit, and the open `launch:before` issues after its last unit, before the Cutover.
+an issue by the first label of AGENTS.md's `priority labels` list that it carries, then oldest first. Before the
+cutover every issue it takes has `launch:now` or `launch:before`, which come first in that list, so the order is
+`launch:now`, then `launch:before`, each oldest first; priority decides the launch label through N1 and B1. After the
+cutover a `launch:after` issue, which is not in the list, ranks by its `priority:*` label, then oldest first.
+
+While the master plan of #1 exists, the loop works the open `launch:now` issues before its next unit, and the open
+`launch:before` issues after the last unit that comes before the Cutover (unit 22). The unit after the Cutover (23,
+which removes the legacy code) is the "last unit of #1" that takes `launch:after` out of the skip labels.

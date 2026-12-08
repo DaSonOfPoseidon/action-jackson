@@ -74,7 +74,7 @@ labels decide what is fixed now, before the cutover of #1 (go-live) and after it
 - merge: yes
 - triage: before starting a unit or picking an issue, triage every untriaged issue (`docs/labels.md` › Triage). While
   the master plan of #1 exists, work the open `launch:now` issues before its next unit, and the open `launch:before`
-  issues after its last unit and before the Cutover, which waits until none is open
+  issues after the last unit that comes before the Cutover (unit 22), which waits until none is open
 
 ## Purpose
 
