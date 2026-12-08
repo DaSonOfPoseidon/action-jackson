@@ -5,7 +5,7 @@
 //   @up    runs on the edge with the API: real quotes.
 // What the page must say is written out here on purpose, not imported from the app.
 import type { Page } from '@playwright/test';
-import { contrastFailures, settled } from './contrast-audit';
+import { contrastFailures, scrollToTop, settled } from './contrast-audit';
 import { expect, test } from './fixtures';
 import { axeViolations, hydrated } from './lan-helpers';
 import { isBeacon, pageUrl } from './sites';
@@ -25,7 +25,7 @@ const usd = (amount: number): string => new Intl.NumberFormat('en-US', { style: 
 // page scrolled it is drawn over text lower down (a focused heading scrolls the page), and the audit would read the header's
 // pixels behind that text. At the top of the page every text is where the audit looks for it.
 async function atTop(page: Page): Promise<void> {
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await scrollToTop(page);
   await settled(page);
 }
 
