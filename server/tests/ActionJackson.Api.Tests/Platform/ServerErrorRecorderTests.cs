@@ -337,13 +337,16 @@ public class ServerErrorRecorderTests(TestDatabase database) : IClassFixture<Tes
         var context = new DefaultHttpContext();
         context.Request.Path = "/fail/quiet";
 
-        Assert.Equal(TimeSpan.FromSeconds(2), new ServerErrorRecorder(scopes, logger).Limit);
-        var recorder = new ServerErrorRecorder(scopes, logger) { Limit = TimeSpan.FromMilliseconds(300) };
+        // The recorder as production builds it: no Limit set.
+        var recorder = new ServerErrorRecorder(scopes, logger);
         var clock = Stopwatch.StartNew();
         var handled = await recorder.TryHandleAsync(context, new InvalidOperationException("quiet"), CancellationToken.None);
+        clock.Stop();
 
         Assert.False(handled);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"took {clock.Elapsed}");
-        Assert.Contains(host.Logs.Lines, l => l.Message.Contains("Could not record a server error"));
+        Assert.Equal(TimeSpan.FromSeconds(2), ServerErrorRecorder.RecordTimeout);
+        // It waited the 2 seconds (not less, so the limit is not 0, and not the driver's 30) and then gave up, saying why.
+        Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(1.9), TimeSpan.FromSeconds(4));
+        Assert.Contains(host.Logs.Lines, l => l.Message.Contains("Could not record a server error") && l.Message.Contains("TimeoutException"));
     }
 }
