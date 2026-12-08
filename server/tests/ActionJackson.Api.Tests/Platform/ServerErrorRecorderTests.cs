@@ -344,9 +344,12 @@ public class ServerErrorRecorderTests(TestDatabase database) : IClassFixture<Tes
         clock.Stop();
 
         Assert.False(handled);
+        // What this pins: the production constant is 2 seconds, and a recorder built without a Limit uses exactly it.
         Assert.Equal(TimeSpan.FromSeconds(2), ServerErrorRecorder.RecordTimeout);
-        // It waited the 2 seconds (not less, so the limit is not 0, and not the driver's 30) and then gave up, saying why.
-        Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(1.9), TimeSpan.FromSeconds(4));
+        Assert.Equal(ServerErrorRecorder.RecordTimeout, recorder.Limit);
+        // It waited the 2 seconds (not less, so the limit is not 0) and gave up well before the driver's 30 (so the recorder's limit ended the
+        // wait, not the driver's). The ceiling is loose on purpose: a loaded machine must not fail this on scheduling delay.
+        Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(1.9), TimeSpan.FromSeconds(10));
         Assert.Contains(host.Logs.Lines, l => l.Message.Contains("Could not record a server error") && l.Message.Contains("TimeoutException"));
     }
 }
