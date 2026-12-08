@@ -5,6 +5,7 @@ import { type FormStatusError } from '@aj/shared';
 import { map } from 'rxjs';
 import { type AdminStatusState, AdminStatus } from '../ui/admin-status';
 import { SiteBadge, StatusBadge } from '../ui/badges';
+import { type CarVehicle, vehicleText } from '../ui/car-request';
 import { DetailPanel } from '../ui/detail-panel';
 import { StatusTrack } from '../ui/status-track';
 import { type ConsultationChange, ConsultationApi, statusOf } from './consultation-api';
@@ -148,16 +149,27 @@ const NOT_GIVEN = 'Not given';
                 <dl class="facts">
                   <dt>Site</dt>
                   <dd>{{ siteName(d.site) }}</dd>
-                  <dt>Home size</dt>
-                  <dd>{{ d.details.squareFootage ?? notGiven }}</dd>
-                  <dt>Internet provider</dt>
-                  <dd>{{ d.details.isp ?? notGiven }}</dd>
-                  <dt>Current issues</dt>
-                  <dd>{{ listText(d.details.currentIssues) }}</dd>
-                  <dt>Services</dt>
-                  <dd>{{ listText(d.details.interestedServices) }}</dd>
-                  <dt>Package</dt>
-                  <dd>{{ d.details.interestedPackage ?? notGiven }}</dd>
+                  @if (d.details.car; as car) {
+                    <dt>Vehicle</dt>
+                    <dd>{{ vehicleLine(car.vehicle) ?? notGiven }}</dd>
+                    <dt>Services</dt>
+                    <dd>{{ listText(car.interestedServices) }}</dd>
+                    @if (car.message) {
+                      <dt>Message</dt>
+                      <dd class="message">{{ car.message }}</dd>
+                    }
+                  } @else {
+                    <dt>Home size</dt>
+                    <dd>{{ d.details.squareFootage ?? notGiven }}</dd>
+                    <dt>Internet provider</dt>
+                    <dd>{{ d.details.isp ?? notGiven }}</dd>
+                    <dt>Current issues</dt>
+                    <dd>{{ listText(d.details.currentIssues) }}</dd>
+                    <dt>Services</dt>
+                    <dd>{{ listText(d.details.interestedServices) }}</dd>
+                    <dt>Package</dt>
+                    <dd>{{ d.details.interestedPackage ?? notGiven }}</dd>
+                  }
                   @if (d.message) {
                     <dt>Message</dt>
                     <dd class="message">{{ d.message }}</dd>
@@ -235,6 +247,11 @@ export class ConsultationDetailPage {
 
   protected when(iso: string): string {
     return formatWhen(iso);
+  }
+
+  // "2019 Ford F-150 XLT", or null when the customer gave none of it.
+  protected vehicleLine(vehicle: CarVehicle | null): string | null {
+    return vehicleText(vehicle);
   }
 
   protected listText(values: readonly string[]): string {

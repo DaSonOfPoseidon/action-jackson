@@ -24,13 +24,15 @@ public sealed record ConsultationListItem(
 public sealed record ConsultationPage(IReadOnlyList<ConsultationListItem> Items, string? Next);
 
 // What the customer sent beyond their name and contact, as the form's labels. A value the contract no longer
-// lists (or any value of a site with no option lists yet) is shown as it was stored.
+// lists is shown as it was stored.
+// The lan-typed members are null or empty for a car record, whose request is in Car (null for a lan record).
 public sealed record ConsultationDetailsView(
     string? SquareFootage,
     string? Isp,
     IReadOnlyList<string> CurrentIssues,
     IReadOnlyList<string> InterestedServices,
-    string? InterestedPackage);
+    string? InterestedPackage,
+    CarConsultationView? Car = null);
 
 public sealed record ConsultationDetail(
     string Site,
@@ -324,6 +326,12 @@ public sealed partial class ConsultationAdmin(IServiceProvider services, CoreDbC
 
     private static ConsultationDetailsView ViewDetails(Site site, string json)
     {
+        // A car record is read as car's: by the schema it lives in, never by what its details look like.
+        if (site == Site.Car)
+        {
+            return new ConsultationDetailsView(null, null, [], [], null, CarRequestViews.Consultation(json));
+        }
+
         StoredDetails stored;
         try
         {

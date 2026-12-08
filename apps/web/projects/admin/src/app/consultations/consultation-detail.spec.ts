@@ -7,7 +7,7 @@ import { BehaviorSubject } from 'rxjs';
 import { adminUnauthorizedInterceptor } from '../session/unauthorized.interceptor';
 import { ConsultationDetailPage } from './consultation-detail';
 import { ListMemory } from './consultation-filters';
-import { UPDATED, detail, problem } from './consultation-fixtures';
+import { UPDATED, carDetail, detail, problem } from './consultation-fixtures';
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 const URL = (site: string, number: string) => `/api/admin/${site}/consultations/${number}`;
@@ -59,6 +59,40 @@ async function setup(site = 'lan', number = '12345678') {
 
 describe('ConsultationDetailPage', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('says a car customer\'s request in words: the vehicle, the services and the message, as text and without lan\'s fields', async () => {
+    const { open, root } = await setup('car', '87654321');
+    await open(carDetail());
+
+    const rows = [...root.querySelectorAll('.facts dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]);
+    expect(rows).toContainEqual(['Vehicle', '2019 Ford F-150 XLT']);
+    expect(rows).toContainEqual(['Services', 'Car audio, Remote start']);
+    expect(rows).toContainEqual(['Message', 'Two subs <b>please</b>']);
+    expect(root.querySelector('.message b')).toBeNull();
+    for (const lan of ['Home size', 'Internet provider', 'Current issues', 'Package']) {
+      expect(root.textContent).not.toContain(lan);
+    }
+    expect(root.querySelector('h1')!.textContent).toBe('Keisha Whitfield');
+  });
+
+  it('shows a car request with no vehicle given as not given, and still offers the status moves', async () => {
+    const { open, root, options } = await setup('car', '87654321');
+    await open(carDetail({ details: { squareFootage: null, isp: null, currentIssues: [], interestedServices: [], interestedPackage: null, car: { vehicle: null, interestedServices: [], message: null } } }));
+
+    const rows = [...root.querySelectorAll('.facts dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]);
+    expect(rows).toContainEqual(['Vehicle', 'Not given']);
+    expect(rows).toContainEqual(['Services', 'None selected']);
+    expect(options()).toContain('Contacted');
+  });
+
+  it('keeps a lan request as it was: its own fields, and no vehicle', async () => {
+    const { open, root } = await setup();
+    await open(detail());
+
+    expect(root.textContent).toContain('Home size');
+    expect(root.textContent).toContain('1,500 - 2,500 sq ft');
+    expect(root.textContent).not.toContain('Vehicle');
+  });
 
   it('loads the request named by the address and shows every field the customer sent', async () => {
     const { http, root, settle } = await setup('car', '87654321');

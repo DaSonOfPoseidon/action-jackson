@@ -71,11 +71,13 @@ public sealed record QuoteWholeHomeView(
     string? VoipDetails,
     string? Notes);
 
+// The lan-typed members are null for a car quote, whose request is in Car (null for a lan quote).
 public sealed record QuoteRequestView(
     QuoteAddressView? Address,
     QuoteHomeView? HomeInfo,
     string? Centralization,
-    QuoteWholeHomeView? WholeHome);
+    QuoteWholeHomeView? WholeHome,
+    CarQuoteView? Car = null);
 
 // The quote's live invoice (any but Cancelled), for the link on the quote page.
 public sealed record QuoteInvoiceView(string InvoiceNumber, string Status);
@@ -527,7 +529,7 @@ public sealed partial class QuoteAdmin(
         bool requireVersion,
         CancellationToken cancellationToken)
     {
-        if (!QuoteKinds.All.Contains(kind))
+        if (!QuoteKinds.Priceable.Contains(kind))
         {
             return (Conflict("This quote can't be priced by hand."), null);
         }
@@ -715,14 +717,17 @@ public sealed partial class QuoteAdmin(
         var live = await InvoiceData.LiveInvoiceAsync(db, row.Id, cancellationToken);
         var options = SiteOptions.Find(site)?.Quote;
         var stored = ReadDetails(row.Details);
+
+        // A car quote is read as car's, by the schema it lives in: its request is the car part, and the lan parts are null.
+        var request = site == Site.Car ? new QuoteRequestView(null, null, null, null, CarRequestViews.Quote(row.Details)) : ViewRequest(options, stored);
         return new QuoteDetail(
             site.Schema(),
             row.QuoteNumber,
             row.Status.ToString(),
             row.Kind,
-            options?.Kinds.LabelOf(row.Kind) ?? row.Kind,
+            SiteOptions.BookingFor(site).QuoteKinds.LabelOf(row.Kind) ?? row.Kind,
             ViewCustomer(customer, stored),
-            ViewRequest(options, stored),
+            request,
             [
                 .. lines.Select(line => new QuoteLineView(
                     line.Id,

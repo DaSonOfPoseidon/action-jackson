@@ -7,7 +7,7 @@ import { BehaviorSubject } from 'rxjs';
 import { adminUnauthorizedInterceptor } from '../session/unauthorized.interceptor';
 import { CALCULATE_DELAY } from './quote-builder';
 import { QuoteListMemory } from './quote-filters';
-import { UPDATED, builder, detail, line, problem, unpriced } from './quote-fixtures';
+import { UPDATED, builder, carRequest, detail, line, problem, unpriced } from './quote-fixtures';
 import { QuoteDetailPage } from './quote-detail';
 import { answerFiles } from '../attachments/attachment-fixtures';
 
@@ -112,7 +112,7 @@ describe('QuoteDetailPage', () => {
         notes: 'Call before coming',
       };
       const { open, root } = await setup();
-      await open(unpriced({ editable: false, status: 'Rejected', request: { address: null, homeInfo: null, centralization: null, wholeHome } }));
+      await open(unpriced({ editable: false, status: 'Rejected', request: { address: null, homeInfo: null, centralization: null, wholeHome, car: null } }));
 
       const text = root.textContent!;
       expect(text).toContain('Networking, VoIP');
@@ -120,6 +120,49 @@ describe('QuoteDetailPage', () => {
       expect(text).toContain('Ubiquiti');
       expect(text).toContain('Call before coming');
       expect(text).not.toContain('Security brand');
+    });
+
+    it('says a car customer\'s request in words: the vehicle, the services, the equipment and the description, as text', async () => {
+      const { open, root } = await setup('car', '87654321');
+      await open(carRequest({ quoteNumber: '87654321', editable: false, status: 'Rejected' }));
+
+      const rows = [...root.querySelectorAll('.facts dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]);
+      expect(rows).toContainEqual(['Vehicle', '2019 Ford F-150 XLT']);
+      expect(rows).toContainEqual(['Services', 'Car audio, Lighting and accessories']);
+      expect(rows).toContainEqual(['Equipment', 'We supply the parts']);
+      expect(rows).toContainEqual(['Description', 'Head unit and a <i>backup</i> camera']);
+      // The description is text, never markup.
+      expect(root.querySelector('.request-value i')).toBeNull();
+      // Nothing of lan's is asked: no home, no address, no attic.
+      expect(root.textContent).not.toContain('Home age');
+      expect(root.textContent).not.toContain('Attic access');
+      expect(root.textContent).not.toContain('The quote has no details from the customer.');
+    });
+
+    it('shows a car request as not priced, with the car\'s own kind label, and offers the builder to price it', async () => {
+      const { open, root, $ } = await setup('car', '87654321');
+      await open(carRequest({ quoteNumber: '87654321' }));
+
+      expect(root.textContent).toContain('Car install');
+      expect(root.textContent).toContain('Not priced');
+      expect($('#detail-status')).not.toBeNull();
+      expect(root.querySelector('aj-quote-builder')).not.toBeNull();
+    });
+
+    it('shows a car customer\'s vehicle even with only the year given, and a car part with nothing says so', async () => {
+      const { open, root } = await setup('car', '87654321');
+      await open(
+        carRequest({
+          quoteNumber: '87654321',
+          editable: false,
+          request: { address: null, homeInfo: null, centralization: null, wholeHome: null, car: { vehicle: { year: 2019, make: null, model: null, trim: null }, services: [], equipment: null, description: null } },
+        }),
+      );
+
+      const rows = [...root.querySelectorAll('.facts dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]);
+      expect(rows).toContainEqual(['Vehicle', '2019']);
+      expect(rows.map((row) => row[0])).not.toContain('Equipment');
+      expect(rows.map((row) => row[0])).not.toContain('Description');
     });
 
     it('is not found, with no call, for a site or number that cannot name a quote', async () => {

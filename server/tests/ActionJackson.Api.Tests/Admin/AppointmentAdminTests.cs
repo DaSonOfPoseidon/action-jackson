@@ -478,16 +478,20 @@ public class AppointmentAdminTests(TestDatabase database) : IClassFixture<TestDa
     public async Task A_car_detail_comes_from_the_car_schema_and_the_other_site_is_a_404()
     {
         var (session, _) = await SignedIn();
-        var row = await Seed(Site.Car, FarDay(), name: $"{Token()} Carl");
+        var row = await Seed(Site.Car, FarDay(), name: $"{Token()} Carl", kind: BookingKinds.CarInstall, withQuote: true);
+        var unknown = await Seed(Site.Car, FarDay(), name: $"{Token()} Carl", kind: BookingKinds.Survey);
 
         using var car = await session.Get(Path("car", row.Id));
         using var lan = await session.Get(Path("lan", row.Id));
+        using var other = await session.Get(Path("car", unknown.Id));
 
         var body = await Body(car);
         Assert.Equal("car", body.GetProperty("site").GetString());
 
-        // The car site has no option lists: the stored kind is the label.
-        Assert.Equal("survey", body.GetProperty("kindLabel").GetString());
+        // The label is car's own contract's; a kind it does not list is shown as stored.
+        Assert.Equal("Install", body.GetProperty("kindLabel").GetString());
+        Assert.Equal(row.QuoteNumber, body.GetProperty("quoteNumber").GetString());
+        Assert.Equal("survey", (await Body(other)).GetProperty("kindLabel").GetString());
         await FormsHost.AssertProblem(lan, HttpStatusCode.NotFound);
     }
 

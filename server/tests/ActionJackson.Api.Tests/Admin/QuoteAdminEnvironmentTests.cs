@@ -49,10 +49,10 @@ public class QuoteAdminEnvironmentTests(SharedAdminHost shared) : IClassFixture<
         return quote.QuoteNumber;
     }
 
-    private async Task SetRate(string json)
+    private async Task SetRate(string json, Site site = Site.Lan)
     {
         await using var core = database.Core();
-        await core.Settings.Where(s => s.Site == Site.Lan).ExecuteUpdateAsync(set => set.SetProperty(s => s.Data, json));
+        await core.Settings.Where(s => s.Site == site).ExecuteUpdateAsync(set => set.SetProperty(s => s.Data, json));
     }
 
     private async Task<Guid> CatalogId(string code)
@@ -98,6 +98,45 @@ public class QuoteAdminEnvironmentTests(SharedAdminHost shared) : IClassFixture<
         finally
         {
             await SetRate("""{"laborRate": 50}""");
+        }
+    }
+
+    [DbFact]
+    public async Task A_car_quote_is_priced_at_car_rate_and_without_a_car_rate_a_labor_line_is_the_same_400()
+    {
+        var session = await SignedIn();
+        await using (var db = database.Car())
+        {
+            var customer = new Customer { Name = "Env Car", Email = $"{Guid.NewGuid():N}@example.com" };
+            db.Customers.Add(customer);
+            db.Quotes.Add(new Quote
+            {
+                QuoteNumber = "88880001",
+                CustomerId = customer.Id,
+                Status = QuoteStatus.Pending,
+                Kind = QuoteKinds.CarInstall,
+                CreatedAt = Base,
+                UpdatedAt = Base,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var carPath = "/api/admin/car/quotes/88880001";
+        await SetRate("""{"laborRate": 62.5}""", Site.Car);
+        try
+        {
+            using var priced = await session.Send(HttpMethod.Post, $"{carPath}/calculate", Save(Labor(2m)), true);
+            Assert.Equal(125m, (await AdminSession.Json(priced)).GetProperty("total").GetDecimal());
+
+            await SetRate("""{}""", Site.Car);
+            using var refused = await session.Send(HttpMethod.Post, $"{carPath}/calculate", Save(Labor(2m)), true);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            var errors = (await AdminSession.Json(refused)).GetProperty("errors");
+            Assert.Equal("The labor rate is not set.", errors.GetProperty("lines[0].labor")[0].GetString());
+        }
+        finally
+        {
+            await SetRate("""{"laborRate": 50}""", Site.Car);
         }
     }
 
