@@ -43,14 +43,15 @@ public class HybridCacheTests
     {
         // Nothing listens on port 1.
         await using var provider = Build("127.0.0.1:1,password=not-a-real-secret");
-        var cache = provider.GetRequiredService<HybridCache>();
-        // The point is that a request never waits on Redis for long. The first call waits for the one connect attempt
-        // (ConnectRetry is 1, so one ConnectTimeout at most); the read and the write after it fail at once (FailFast
-        // backlog), and one more timeout is allowed for them. 2 s of headroom is for a loaded machine: measured under
-        // heavy CPU load the first call took 2.1 s at worst. A connect that is retried three times takes 6 s and fails.
-        var limit = TimeSpan.FromMilliseconds(2 * CacheSetup.RedisTimeoutMs) + TimeSpan.FromSeconds(2);
+        // The point is that a request never waits on Redis for long. Resolving the cache starts the connect (the
+        // background tag read uses it), so the clock starts before that. The connect is tried once (ConnectRetry is 1,
+        // checked by the test above), so it takes one ConnectTimeout at most, and the read and the write after it fail
+        // at once (FailFast backlog). 2 s of headroom is for a loaded machine: under heavy CPU load the first call
+        // took 2.1 s at worst. A connect retried twice (4 s) or three times (6 s) does not fit in the limit.
+        var limit = TimeSpan.FromMilliseconds(CacheSetup.RedisTimeoutMs) + TimeSpan.FromSeconds(2);
 
         var firstClock = Stopwatch.StartNew();
+        var cache = provider.GetRequiredService<HybridCache>();
         var first = await cache.GetOrCreateAsync("k1", _ => ValueTask.FromResult("value-1"));
         var firstTook = firstClock.Elapsed;
         var otherClock = Stopwatch.StartNew();
