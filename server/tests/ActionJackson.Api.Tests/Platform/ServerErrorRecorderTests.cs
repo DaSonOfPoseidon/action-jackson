@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using ActionJackson.Api.Platform;
 using ActionJackson.Core;
@@ -303,8 +304,8 @@ public class ServerErrorRecorderTests(TestDatabase database) : IClassFixture<Tes
     public async Task A_cancellation_that_is_not_a_client_abort_is_recorded()
     {
         await using var host = await StartAsync();
-        // The production limit (2 s) is the recorder's own behaviour and A_database_that_is_down tests it. Here a cold host on a
-        // busy machine must not turn a slow first write into a missing row (issue #65), so the limit is long: a miss is then
+        // The production limit (2 s) is the recorder's own behaviour, and The_limit_is_2_seconds_and_cuts_off_a_server_that_goes_quiet
+        // tests it. Here a cold host on a busy machine must not turn a slow first write into a missing row (issue #65), so the limit is long: a miss is then
         // a real failure, and the host's log, which holds the recorder's own reason, is in the message.
         var recorder = new ServerErrorRecorder(
             host.Services.GetRequiredService<IServiceScopeFactory>(),
@@ -320,5 +321,29 @@ public class ServerErrorRecorderTests(TestDatabase database) : IClassFixture<Tes
         Assert.False(handled);
         var rows = await RowsAsync("/fail/not-aborted");
         Assert.True(rows.Count == 1, $"expected one row, found {rows.Count}; log: {string.Join(" || ", host.Logs.Lines)}");
+    }
+
+    [DbFact]
+    public async Task The_limit_is_2_seconds_and_cuts_off_a_server_that_goes_quiet()
+    {
+        // A server that accepts the connection and never answers, as the recorder's comment describes: the driver's own timeout (30 s
+        // here) must not be what ends the wait, the recorder's limit is.
+        using var quiet = new TcpListener(IPAddress.Loopback, 0);
+        quiet.Start();
+        var port = ((IPEndPoint)quiet.LocalEndpoint).Port;
+        await using var host = await StartAsync($"Host=127.0.0.1;Port={port};Username=x;Password=x;Database=x;Timeout=30;Command Timeout=30");
+        var scopes = host.Services.GetRequiredService<IServiceScopeFactory>();
+        var logger = host.Services.GetRequiredService<ILogger<ServerErrorRecorder>>();
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/fail/quiet";
+
+        Assert.Equal(TimeSpan.FromSeconds(2), new ServerErrorRecorder(scopes, logger).Limit);
+        var recorder = new ServerErrorRecorder(scopes, logger) { Limit = TimeSpan.FromMilliseconds(300) };
+        var clock = Stopwatch.StartNew();
+        var handled = await recorder.TryHandleAsync(context, new InvalidOperationException("quiet"), CancellationToken.None);
+
+        Assert.False(handled);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"took {clock.Elapsed}");
+        Assert.Contains(host.Logs.Lines, l => l.Message.Contains("Could not record a server error"));
     }
 }
