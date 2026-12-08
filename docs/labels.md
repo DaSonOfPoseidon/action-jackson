@@ -1,22 +1,25 @@
 # Issue labels
 
-Every open issue carries one label of each family below. The rules use only facts written on the issue (its labels,
-body and comments), so two people applying them to the same issue get the same labels. The PR loop reads them through
-AGENTS.md › `## PR loop`.
+The rules use only facts written on the issue (its labels, body and comments), so two people applying them to the same
+issue get the same labels. The PR loop reads them through AGENTS.md › `## PR loop`.
 
 A **tracking issue** is one whose body holds an `<!-- implementation-checklist` comment (#1). It gets a type and a
-priority, and no `launch:*` or `status:*` label: its units are worked from the master plan, not from the issue queue.
+priority, and no area, status or launch label: its units are worked from the master plan, not from the issue queue.
 
 ## Families
 
+Every open issue that is not a tracking issue carries exactly one label of each of the first five families.
+
 | family | labels | rule |
 |---|---|---|
-| type | `bug`, `enhancement`, `documentation` | exactly one. `bug`: the code or a doc breaks a promise it makes. `documentation`: the fix touches only Markdown. `enhancement`: everything else (new work, design, content) |
-| priority | `priority:p0` … `priority:p3` | exactly one, from the P0–P3 scale in AGENTS.md › Code Review Rules. A finding filed by the gate or Codex keeps the priority it was filed with |
-| area | `area:*` | exactly one: the folder the fix touches, by the label's description. When the fix touches several, the first in this order: `api`, `core`, `data`, `edge`, `web`, `deploy`, `ci`, `docs`, `legacy`. An e2e spec or a script under `apps/web` is `area:web` |
-| status | `status:ready`, `status:blocked` | exactly one. `status:blocked` when work cannot start without something only Jackson can give (content, an account, hardware, a decision or a waiver); the body or a comment then says `Waits on:` and what. `status:ready` otherwise. A design unit that starts with comps for Jackson's OK is ready: the OK comes inside the unit |
-| launch | `launch:now`, `launch:before`, `launch:after` | exactly one: the table below |
-| review | `review:p3` | set only by the gate's and Codex's filers (`p3-issue.sh`, `p3-pending.sh`); never added or removed by hand |
+| type | `documentation`, `bug`, `enhancement` | the first that matches: `documentation` when the fix touches only Markdown; `bug` when the code or a doc breaks a promise it makes (every review finding is one); `enhancement` otherwise (new work, design, content) |
+| priority | `priority:p0` … `priority:p3` | the P0–P3 scale in AGENTS.md › Code Review Rules. A finding filed by the gate or Codex keeps the priority it was filed with |
+| area | `area:*` | the folder the fix touches, by the label's description. When the fix touches several, the first in this order: `api`, `core`, `data`, `edge`, `web`, `deploy`, `ci`, `docs`, `legacy`. An e2e spec or a script under `apps/web` is `area:web` |
+| status | `status:ready`, `status:blocked` | `status:blocked` when work cannot start without something only Jackson can give (content, an account, hardware, a decision or a waiver), and the body or a comment says `Waits on:` and what; `status:ready` otherwise. A design unit that starts with comps for Jackson's OK is ready: the OK comes inside the unit |
+| launch | `launch:now`, `launch:before`, `launch:after` | the launch table below |
+
+`review:p3` is not a family every issue has: the gate's and Codex's filers add it to the P3s they file, and nobody
+adds or removes it by hand.
 
 ## Launch
 
@@ -36,21 +39,46 @@ the **first match wins**.
 | B6 | `launch:before` | personal data is stored, or sent to a third party, beyond what the sites promise |
 | A1 | `launch:after` | none of the above. Typical: dev tooling and lint, test quality, code reachable only through an operator setting outside its documented range, look-and-feel polish with no wrong content and no failed check, enhancements, a renderer edge case no published content uses |
 
-### Keeping the labels right
+## Triage
+
+An issue is **triaged** when it has one label of each family and its latest comment that starts with `Go-live triage`
+names its current launch label and the rule (``Go-live triage: `launch:before` by rule B3: …``). Anything else is
+**untriaged**, whatever labels it has: a hand-filed issue (the issue forms add only a type), and a gate or Codex P3,
+which `.github/claude-ship/p3-labels` files with `priority:p3`, `status:ready`, an area and the fallback `launch:after`
+but no triage comment. This lists the untriaged issues:
+
+```sh
+gh issue list --state open --limit 500 --json number,body,labels,comments --jq '
+  .[] | select(.body | contains("<!-- implementation-checklist") | not)
+  | [.labels[].name] as $l
+  | ([.comments[].body | select(startswith("Go-live triage"))] | last // "") as $t
+  | ([$l[] | select(startswith("launch:"))]) as $launch
+  | select(
+      ([$l[] | select(. == "bug" or . == "enhancement" or . == "documentation")] | length) != 1
+      or ([$l[] | select(startswith("priority:"))] | length) != 1
+      or ([$l[] | select(startswith("area:"))] | length) != 1
+      or ([$l[] | select(startswith("status:"))] | length) != 1
+      or ($launch | length) != 1
+      or ($t | contains("`" + $launch[0] + "`") | not))
+  | .number'
+```
 
 | event | what happens |
 |---|---|
-| an issue is filed without a `launch:*` label (the gate's and Codex's filers add none) | it takes the fallback from its priority: `p0` → `now`, `p1` → `before`, `p2` and `p3` → `after`. The next one to touch it (the PR loop at **Pick**, or a human) checks it against N1–B6 |
-| a launch label is set or changed | a one-line comment on the issue names the rule: ``Go-live triage: `launch:before` by rule B3: …`` |
-| a new failure scenario or comment matches an earlier rule than the issue's | the issue moves to that label, with the comment |
-| a rule would move an issue to a later label | only with Jackson's OK, written on the issue |
+| an issue is untriaged | the triager adds each missing family by the rules above, checks the launch rules from N1, and writes the triage comment |
+| an issue has no launch label yet | until it is triaged it counts as the fallback from its priority: `p0` → `now`, `p1` → `before`, `p2` and `p3` → `after` |
+| a new failure scenario or comment matches an earlier launch rule than the issue's | the issue moves to that label, with a new triage comment |
+| a rule would move an issue to a later launch label | only with Jackson's OK, written on the issue |
 | the issue is `status:blocked` | it keeps its launch label; a blocked `now` or `before` issue is on Jackson's go-live list |
-| the Cutover of #1 is about to start | it waits while any open issue has `launch:now` or `launch:before` |
+| the PR loop is about to start a unit or pick an issue | it first triages every untriaged issue (the command above), since the skip labels would otherwise hide one that belongs earlier |
+| the Cutover of #1 is about to start | it waits while any issue is untriaged or any open issue has `launch:now` or `launch:before` |
 | the Cutover is done | the last unit of #1 takes `launch:after` out of the loop's skip labels; the labels stay as history |
 
 ## The PR loop
 
-The loop picks the open `status:ready` issues, skips `status:blocked` and `launch:after` (until the cutover), and
-orders the rest by `launch:now`, `launch:before`, then priority, then oldest first. While the master plan of #1 exists,
-it works the open `launch:now` issues before its next unit, and the open `launch:before` issues after its last unit
-before the Cutover.
+The loop takes the open `status:ready` issues, skips `status:blocked` and `launch:after` (until the cutover), and ranks
+an issue by the first label of AGENTS.md's `priority labels` list that it carries, then oldest first. Every triaged
+issue has a launch label, and those come first in the list, so the order is `launch:now`, then `launch:before`, each
+oldest first. Priority still decides the launch label through N1 and B1, and the `priority:*` entries after them rank
+an issue that is not triaged yet. While the master plan of #1 exists, the loop works the open `launch:now` issues before
+its next unit, and the open `launch:before` issues after its last unit, before the Cutover.

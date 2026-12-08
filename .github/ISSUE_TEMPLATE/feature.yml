@@ -4,7 +4,7 @@ labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
-      value: "A triager adds the `area:*` and `priority:*` labels by hand after the issue is filed, because a form cannot set labels."
+      value: "A triager adds the priority, area, status and launch labels and the triage comment by hand after the issue is filed, by the rules in docs/labels.md, because a form cannot set labels."
   - type: dropdown
     id: area
     attributes:
