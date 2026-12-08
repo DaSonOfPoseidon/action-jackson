@@ -555,11 +555,15 @@ test.describe('the admin sign-in against the real API', () => {
     await page.reload();
     await expect(page.locator('.blackouts li', { hasText: 'Company retreat' })).toHaveCount(0);
 
-    // The car site has no hours yet, and says so.
+    // The car site has the same seeded hours as lan, in its own schema: seven open days, and no empty-table notice.
     await page.getByLabel('Site', { exact: true }).selectOption('car');
     await expect(page).toHaveURL(url('/availability?site=car'));
-    await expect(page.locator('main')).toContainText('No opening hours yet.');
-    await expect(page.locator('fieldset.day.closed')).toHaveCount(7);
+    await expect(page.locator('fieldset.day')).toHaveCount(7);
+    await expect(page.getByLabel('Open on Monday')).toBeChecked();
+    await expect(page.locator('#opens-1')).toHaveValue('08:00');
+    await expect(page.locator('#closes-1')).toHaveValue('18:00');
+    await expect(page.locator('main')).not.toContainText('No opening hours yet.');
+    await expect(page.locator('fieldset.day.closed')).toHaveCount(0);
     expect(await axeViolations(page)).toEqual([]);
     await page.setViewportSize({ width: 375, height: 700 });
     expect(await axeViolations(page)).toEqual([]);
