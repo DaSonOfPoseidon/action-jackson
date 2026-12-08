@@ -1,7 +1,9 @@
 # Issue labels
 
-The rules use only facts written on the issue (its labels, body and comments), so two people applying them to the same
-issue get the same labels. The PR loop reads them through AGENTS.md › `## PR loop`.
+The rules decide from facts anyone can look up: the issue's labels, body and comments, the repo (AGENTS.md,
+`.env.example`, a setting's default in the code) and the next unit of the master plan of #1. Two triagers with the same
+facts get the same labels. AGENTS.md › `## PR loop` holds the settings and the `triage` step through which the PR loop
+uses them.
 
 A **tracking issue** is one whose body holds an `<!-- implementation-checklist` comment (#1). It gets a type and a
 priority, and no area, status or launch label: its units are worked from the master plan, not from the issue queue.
@@ -42,7 +44,7 @@ the **first match wins**.
 ## Triage
 
 An issue is **triaged** when it has one label of each family and its latest comment that starts with `Go-live triage`
-names its current launch label and the rule (``Go-live triage: `launch:before` by rule B3: …``). Anything else is
+names its current launch label and a rule id of the launch table (``Go-live triage: `launch:before` by rule B3: …``). Anything else is
 **untriaged**, whatever labels it has: a hand-filed issue (the issue forms add only a type), and a gate or Codex P3,
 which `.github/claude-ship/p3-labels` files with `priority:p3`, `status:ready`, an area and the fallback `launch:after`
 but no triage comment. This lists the untriaged issues:
@@ -59,18 +61,17 @@ gh issue list --state open --limit 500 --json number,body,labels,comments --jq '
       or ([$l[] | select(startswith("area:"))] | length) != 1
       or ([$l[] | select(startswith("status:"))] | length) != 1
       or ($launch | length) != 1
-      or ($t | contains("`" + $launch[0] + "`") | not))
+      or ($t | test("`" + $launch[0] + "` by rule (N[1-3]|B[1-6]|A1)\\b") | not))
   | .number'
 ```
 
 | event | what happens |
 |---|---|
 | an issue is untriaged | the triager adds each missing family by the rules above, checks the launch rules from N1, and writes the triage comment |
-| an issue has no launch label yet | until it is triaged it counts as the fallback from its priority: `p0` → `now`, `p1` → `before`, `p2` and `p3` → `after` |
 | a new failure scenario or comment matches an earlier launch rule than the issue's | the issue moves to that label, with a new triage comment |
 | a rule would move an issue to a later launch label | only with Jackson's OK, written on the issue |
 | the issue is `status:blocked` | it keeps its launch label; a blocked `now` or `before` issue is on Jackson's go-live list |
-| the PR loop is about to start a unit or pick an issue | it first triages every untriaged issue (the command above), since the skip labels would otherwise hide one that belongs earlier |
+| the PR loop is about to start a unit or pick an issue | it first triages every untriaged issue (the command above), since the skip labels would otherwise hide one that belongs earlier: the `triage` step of AGENTS.md › `## PR loop` |
 | the Cutover of #1 is about to start | it waits while any issue is untriaged or any open issue has `launch:now` or `launch:before` |
 | the Cutover is done | the last unit of #1 takes `launch:after` out of the loop's skip labels; the labels stay as history |
 
@@ -79,6 +80,5 @@ gh issue list --state open --limit 500 --json number,body,labels,comments --jq '
 The loop takes the open `status:ready` issues, skips `status:blocked` and `launch:after` (until the cutover), and ranks
 an issue by the first label of AGENTS.md's `priority labels` list that it carries, then oldest first. Every triaged
 issue has a launch label, and those come first in the list, so the order is `launch:now`, then `launch:before`, each
-oldest first. Priority still decides the launch label through N1 and B1, and the `priority:*` entries after them rank
-an issue that is not triaged yet. While the master plan of #1 exists, the loop works the open `launch:now` issues before
+oldest first. Priority still decides the launch label through N1 and B1. While the master plan of #1 exists, the loop works the open `launch:now` issues before
 its next unit, and the open `launch:before` issues after its last unit, before the Cutover.

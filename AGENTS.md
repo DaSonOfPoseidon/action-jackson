@@ -72,6 +72,9 @@ labels decide what is fixed now, before the cutover of #1 (go-live) and after it
 - skip labels: `status:blocked, launch:after`
 - priority labels: `launch:now, launch:before, priority:p0, priority:p1, priority:p2, priority:p3`
 - merge: yes
+- triage: before starting a unit or picking an issue, triage every untriaged issue (`docs/labels.md` › Triage). While
+  the master plan of #1 exists, work the open `launch:now` issues before its next unit, and the open `launch:before`
+  issues after its last unit and before the Cutover, which waits until none is open
 
 ## Purpose
 
