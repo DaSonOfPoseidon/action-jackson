@@ -14,8 +14,9 @@ public static class CacheSetup
     // the cache runs on L1 alone. Nothing calls the cache yet.
     // One HybridCache rule to know: it reads a tag-invalidation time from L2 in the background, and when that
     // read fails it treats entries created before the failure as invalid. So in the first seconds after start
-    // with Redis down, an L1 entry can be re-fetched. Once that read has failed, L1 serves normally and a miss
-    // costs about a millisecond. The tests wait for that point instead of assuming it.
+    // with Redis down, an L1 entry can be re-fetched: while the read is pending L1 entries count as valid, and
+    // when it fails they stop counting. Once that read has failed, L1 serves normally and a miss costs about a
+    // millisecond. The tests wait for that read to settle instead of assuming it.
     public static IServiceCollection AddPlatformCache(this IServiceCollection services, IConfiguration configuration)
     {
         var connectionString = configuration.GetConnectionString("Redis");
@@ -36,6 +37,10 @@ public static class CacheSetup
             // Do not stop the host, or retry in the foreground, when Redis is down at start.
             redis.AbortOnConnectFail = false;
             redis.ConnectTimeout = RedisTimeoutMs;
+            // The first cache call waits for the initial connect, which the client repeats ConnectRetry times (default
+            // 3), each attempt for up to ConnectTimeout: 6 s with Redis down. One attempt caps it at ConnectTimeout, and
+            // the client keeps reconnecting in the background (AbortOnConnectFail is false).
+            redis.ConnectRetry = 1;
             redis.SyncTimeout = RedisTimeoutMs;
             redis.AsyncTimeout = RedisTimeoutMs;
 
