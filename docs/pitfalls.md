@@ -93,3 +93,11 @@ A pipeline lets an author write something the rest of the system cannot serve: a
 ## Published copy that describes the data collected with less than the code stores
 
 A page or post summarises what a feature keeps ("the page, a device class and the country") while the endpoint also stores a referrer host and, for errors, a user-agent string, so the public statement understates it. Check that every sentence about stored data is compared with the endpoint's rules in AGENTS.md (what is stored, and what never is), and lists every kind of record. Bit: `apps/web/projects/main/content/blog/rebuilding-actionjacksoninstalls.md`.
+
+## A process doc that promises a step its configuration does not run
+
+A rules doc said the PR loop re-checked a fallback label at Pick, triaged first and ordered work around the plan's units, while AGENTS.md › `## PR loop` (what the loop actually reads) had no such setting yet, and its skip labels hid the very issues the doc said were re-checked. Check that every step a process doc promises is a setting or instruction the loop reads, that each set of "exactly one of" rules has a precedence order, and that a "first match wins" or "every issue" claim holds for every label family and every filer (the issue forms, the gate's and Codex's P3 filers). Bit: `docs/labels.md` (PR #81, three gate rounds).
+
+## A check on the latest item of a list that the API caps
+
+A command took an issue's "latest" comment from `gh issue list --json comments`, which fetches only the first 100 comments and does not page them, so on a longer issue it judged comment 100. Check that a "latest" or "every" read of a nested list asks for the end directly (GraphQL `last: 1`) or pages through it, and that a fixed `first: N` is either guarded by its `totalCount` or cannot be reached. Bit: `docs/labels.md` › Triage (PR #81).

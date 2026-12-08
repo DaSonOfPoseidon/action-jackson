@@ -60,13 +60,22 @@ against them.
 Findings past reviews raised that were judged wrong are in [`docs/false-positives.md`](docs/false-positives.md);
 the gate shows them to its reviewers. Add an entry when a finding is answered "not valid" or waived.
 
+### Issue labels
+
+Every open issue's type, priority, area, status and launch labels follow [`docs/labels.md`](docs/labels.md). The launch
+labels decide what is fixed now, before the cutover of #1 (go-live) and after it.
+
 ## PR loop
 
 - checks: `scripts/check.sh`
 - ready label: `status:ready`
-- skip labels: `status:blocked`
-- priority labels: `priority:p0, priority:p1, priority:p2, priority:p3`
+- skip labels: `status:blocked, launch:after`
+- priority labels: `launch:now, launch:before, priority:p0, priority:p1, priority:p2, priority:p3`
 - merge: yes
+- triage: before starting a unit or picking an issue, triage every untriaged issue (`docs/labels.md` › Triage). While
+  the master plan of #1 exists, work the open `launch:now` issues before its next unit, and the open `launch:before`
+  issues after the last unit that comes before the Cutover (unit 22), which waits until none is open. The last unit of
+  #1 (unit 23, after the Cutover) takes `launch:after` out of the skip labels
 
 ## Purpose
 

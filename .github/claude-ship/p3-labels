@@ -1,6 +1,18 @@
 # Labels for P3 issues the review gate and Codex file (claude-ship's p3-issue.sh reads this from main).
-# Every matching rule adds its labels; a later rule's area: replaces an earlier one. The Markdown and docs/ rules go last on purpose, so a Markdown file anywhere gets area:docs.
-*                                   priority:p3,status:ready
+# Every matching rule adds its labels; a later rule's area: replaces an earlier one, so a path no other rule names is area:ci.
+# docs/labels.md's area rule uses this table too. The Markdown and docs/ rules go last on purpose, so a Markdown file anywhere gets area:docs.
+*                                   priority:p3,status:ready,launch:after,area:ci
+Dockerfile                          area:legacy
+docker-compose.yml                  area:legacy
+package.json                        area:legacy
+package-lock.json                   area:legacy
+jest.config.js                      area:legacy
+nodemon.json                        area:legacy
+mongo-init.js                       area:legacy
+.env.example                        area:legacy
+portfolio/*                         area:legacy
+public/*                            area:legacy
+.dockerignore                       area:deploy
 frontend/*                          area:legacy
 server.js                           area:legacy
 routes/*                            area:legacy
@@ -12,6 +24,7 @@ tests/*                             area:legacy
 .github/*                           area:ci
 scripts/*                           area:ci
 scripts/deploy*                     area:deploy
+scripts/createAdmin.js              area:legacy
 deploy/*                            area:deploy
 contracts/*                         area:core
 server/*                            area:api
@@ -23,4 +36,5 @@ server/src/ActionJackson.Edge/*     area:edge
 server/tests/ActionJackson.Edge.Tests/*  area:edge
 apps/web/*                          area:web
 *.md                                area:docs,documentation
+*.MD                                area:docs,documentation
 docs/*                              area:docs,documentation
