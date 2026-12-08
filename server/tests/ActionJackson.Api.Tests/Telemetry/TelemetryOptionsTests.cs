@@ -1,7 +1,10 @@
 using ActionJackson.Api.Tests.Business;
+using ActionJackson.Api.Tests.Platform;
 using ActionJackson.Api.Telemetry;
 using ActionJackson.Data.Tests;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace ActionJackson.Api.Tests.Telemetry;
 
@@ -55,26 +58,34 @@ public class TelemetryOptionsTests(TestDatabase database) : IClassFixture<TestDa
         Assert.NotNull(new TelemetryOptions { RetentionStartDelay = TimeSpan.FromSeconds(-1) }.Problem());
     }
 
-    [DbFact]
-    public void A_retention_below_7_days_stops_startup_and_names_the_setting()
+    [Fact]
+    public async Task A_retention_below_7_days_stops_startup_and_names_the_setting()
     {
-        var failure = Record.Exception(() =>
-        {
-            using var host = new FormsHost(database, services => services.Configure<TelemetryOptions>(options => options.RetentionDays = 6));
-        });
+        var failure = await StartupFailure.OfAsync(
+            services => services.AddTelemetry(),
+            new Dictionary<string, string?> { ["Telemetry:RetentionDays"] = "6" });
 
-        Assert.NotNull(failure);
-        Assert.Contains("Telemetry:RetentionDays", Messages(failure), StringComparison.Ordinal);
+        Assert.Contains("Telemetry:RetentionDays", StartupFailure.Messages(failure), StringComparison.Ordinal);
     }
 
-    private static string Messages(Exception exception)
+    [Fact]
+    public async Task The_default_settings_start()
     {
-        var text = new System.Text.StringBuilder();
-        for (var e = exception; e is not null; e = e.InnerException)
-        {
-            text.AppendLine(e.Message);
-        }
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Services.AddLogging();
+        builder.Services.AddTelemetry();
+        using var host = builder.Build();
 
-        return text.ToString();
+        await host.StartAsync();
+        await host.StopAsync();
+    }
+
+    // The deployed Program registers the validator, so the startup check above is the one that runs there.
+    [DbFact]
+    public void The_program_registers_the_telemetry_validator()
+    {
+        using var host = new FormsHost(database);
+
+        Assert.Contains(host.Services.GetServices<IValidateOptions<TelemetryOptions>>(), validator => validator is TelemetryOptionsValidator);
     }
 }

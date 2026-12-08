@@ -1,4 +1,5 @@
 using ActionJackson.Api.Attachments;
+using ActionJackson.Api.Tests.Platform;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -75,19 +76,14 @@ public class S3OptionsTests
     }
 
     [Fact]
-    public void A_secret_alone_stops_the_host_and_never_appears_in_the_message()
+    public async Task A_secret_alone_stops_the_host_and_never_appears_in_the_message()
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("ConnectionStrings:Postgres", "Host=127.0.0.1;Port=1;Username=x;Password=x;Database=x");
-            builder.UseSetting("Database:MigrateOnStartup", "false");
-            builder.UseSetting("S3:SecretAccessKey", "only-the-secret");
-        });
-
-        var error = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+        var error = await StartupFailure.OfAsync(
+            services => services.AddAttachments(),
+            new Dictionary<string, string?> { ["S3:SecretAccessKey"] = "only-the-secret" });
 
         var text = error.ToString();
-        Assert.Contains("S3:ServiceUrl", text);
+        Assert.Contains("S3:ServiceUrl", StartupFailure.Messages(error));
         Assert.DoesNotContain("only-the-secret", text);
     }
 
