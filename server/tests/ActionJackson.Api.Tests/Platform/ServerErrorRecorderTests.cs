@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ActionJackson.Api.Tests.Platform;
@@ -139,11 +140,23 @@ public class ServerErrorRecorderTests(TestDatabase database) : IClassFixture<Tes
         });
     }
 
-    private Task<PlatformHost> StartAsync(string? connectionString = null) =>
-        PlatformHost.StartAsync(
+    // A host on the test database is warmed first: its data model is built and a pooled connection is open, as on a running API.
+    // The recorder has a 2 second limit of its own, and a test that reads the row it wrote must not lose it to a cold
+    // start on a busy machine (issue #65). A host on another connection string (a database that is down) is left cold.
+    private async Task<PlatformHost> StartAsync(string? connectionString = null)
+    {
+        var host = await PlatformHost.StartAsync(
             PlatformHost.NewKey(),
             Map,
             builder => builder.Services.AddActionJacksonData(connectionString ?? database.ConnectionString));
+        if (connectionString is null)
+        {
+            await using var scope = host.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<CoreDbContext>().ServerErrors.AsNoTracking().AnyAsync();
+        }
+
+        return host;
+    }
 
     private async Task<List<ActionJackson.Data.Entities.ServerError>> RowsAsync(string pathPrefix)
     {
@@ -290,13 +303,22 @@ public class ServerErrorRecorderTests(TestDatabase database) : IClassFixture<Tes
     public async Task A_cancellation_that_is_not_a_client_abort_is_recorded()
     {
         await using var host = await StartAsync();
-        var recorder = new ServerErrorRecorder(host.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<ServerErrorRecorder>.Instance);
+        // The production limit (2 s) is the recorder's own behaviour and A_database_that_is_down tests it. Here a cold host on a
+        // busy machine must not turn a slow first write into a missing row (issue #65), so the limit is long: a miss is then
+        // a real failure, and the host's log, which holds the recorder's own reason, is in the message.
+        var recorder = new ServerErrorRecorder(
+            host.Services.GetRequiredService<IServiceScopeFactory>(),
+            host.Services.GetRequiredService<ILogger<ServerErrorRecorder>>())
+        {
+            Limit = TimeSpan.FromSeconds(60),
+        };
         var context = new DefaultHttpContext();
         context.Request.Path = "/fail/not-aborted";
 
         var handled = await recorder.TryHandleAsync(context, new OperationCanceledException("internal timeout"), CancellationToken.None);
 
         Assert.False(handled);
-        Assert.Single(await RowsAsync("/fail/not-aborted"));
+        var rows = await RowsAsync("/fail/not-aborted");
+        Assert.True(rows.Count == 1, $"expected one row, found {rows.Count}; log: {string.Join(" || ", host.Logs.Lines)}");
     }
 }
