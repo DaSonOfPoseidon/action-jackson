@@ -224,6 +224,10 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   at the same status included, is a 409 "reload it"; `updatedAt` is the request's version and every write moves it), sets `updated_at`, and writes a
   `core.audit_log` row (`consultation-update`, the site, `{ from, to, notesChanged }`) in the same transaction, never the notes'
   text. Notes are at most 4000 characters (`admin_notes`, a check constraint in both schemas); blank clears them; omitted keeps them.
+  **A car request has its own shape** (`Admin/CarRequestViews.cs`, read by the record's schema, never by what its details look like or by a
+  header): the detail's `details` has `car: { vehicle: { year, make, model, trim }, interestedServices: [labels], message }` and the lan-typed
+  members (`squareFootage`, `isp`, `interestedPackage`) are null and `currentIssues` and `interestedServices` empty; for a lan record `car` is
+  null and nothing else changes. The labels come from `contracts/car-options.json`, and a value the contract no longer lists is shown as stored.
 - Admin appointments (`Admin/AppointmentAdmin.cs`): `GET /api/admin/appointments?from=&to=` (both required, Chicago dates
   `YYYY-MM-DD`, `to` at most 62 days after `from`, years 2000 to 2099; optional `site`, `status`, `q`: the customer's name, email
   or phone, or the quote number, `%`, `_` and `\` escaped) lists the appointments that start on those Chicago days, soonest first,
@@ -251,14 +255,16 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   next }` (`site`, `status`, `q` (customer name, email or quote number, `%`, `_` and `\` escaped), `limit` 1 to 100 (default 50) and
   `before`, the same opaque cursor as the consultations' (`ListCursor` in Core is the one copy of its text); each site is read through
   its own `BusinessDbContext` and merged in memory; a bad parameter is a 400 keyed by its name). An item has `priced`, false for a quote
-  with no lines (a whole-home quote waiting for its survey: its total of 0 is not a price). `GET` and `PATCH
+  with no lines (a whole-home quote waiting for its survey, or a car quote request: its total of 0 is not a price). `GET` and `PATCH
   /api/admin/{site}/quotes/{quoteNumber}` take a site that is exactly `lan` or `car` and an 8-digit number, else a 404. `GET
   .../quotes/builder` (a literal segment, never a number) is `{ laborRate, items }`: the site's labor rate from `core.settings`
   (`{"laborRate": 50}`; null when missing, not a number, not over 0, or with more than 2 decimals) and the catalog items that may be
   lines (active, not a `Threshold`, not a `DEPOSIT-*` code: `BuilderItem.IsLineable` in Core, the one rule). The detail has the
   customer (the phone is the customer row's, or, when that has none, the one given with this quote, which the public form keeps in
   the quote's details and never writes to an existing customer), the request as the form's labels (never the address or browser it
-  came from), the lines in order, the amounts,
+  came from; **a car quote's request is `car: { vehicle: { year, make, model, trim }, services: [labels], equipment: label, description }`
+  with the lan parts (`address`, `homeInfo`, `centralization`, `wholeHome`) null, and a lan quote's `car` is null**; the kind label is
+  "Car install", and the site comes from the record's schema, never from a header or the details' shape), the lines in order, the amounts,
   `priced`, the appointments on the quote (newest first), `allowedStatuses`, `editable` and the version `updatedAt`. **The workflow
   is `QuoteWorkflow` (Core), the only copy**: Pending, Reviewed, Approved, Completed is the line (jumped forward, or back one),
   Completed is final, Pending, Reviewed and Approved may be Rejected, and Rejected may only be reopened as Pending; lines, the
@@ -487,10 +493,28 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
 - A `whole-home-install` may start only at its day's opening time (the earliest `Opens` of that weekday's rules, 08:00 with
   the seed): any other `time` is a 400, and availability lists only that start, when it is free.
 - The lan opening rules are seeded only into an empty `lan.availability_rules`, so deleting every rule brings the default
-  hours back at the next start: close days with `lan.blackout_dates`.
+  hours back at the next start: close days with `lan.blackout_dates`. **Car has the same hours** (every day 08:00 to 18:00, a start
+  every 60 minutes), seeded the same way and only into an empty `car.availability_rules` (`DatabaseSeed.SeedCarAvailabilityAsync`), so
+  the same applies there: close days with `car.blackout_dates`. There is no car catalog seed (the catalog editor makes its items).
+- **Car public forms** (`Business/CarForms.cs`, `Business/BusinessEndpoints.cs`): `MapPublicForms(Site.Car)` maps, under `/api/car`,
+  `POST /consultations`, `POST /quotes`, `GET /availability` and `POST /appointments`, on the same rate-limit policies as lan (the limits
+  are per client IP, not per site, so a client's car and lan requests share the budgets; the email cooldowns are per site). **`GET
+  /quotes/pricing` and `POST /quotes/calculate` are not mapped for car** (a 404; instant prices for listed vehicles are a later unit). The
+  bodies are untrusted and checked by Core's `CarConsultationValidator` and `CarQuoteValidator` (errors keyed by JSON path, e.g.
+  `vehicle.year`; the vehicle year is 1950 to next year by the clock; make 1 to 40, model 1 to 60 and trim 0 to 60 characters; 1 to 4
+  distinct services and an equipment answer from the contract; description and message at most 2000). **A car quote is a request, not a
+  price**: kind `car-install`, no lines, a subtotal, total and **deposit of 0** (car has no `DEPOSIT-*` items and nothing 503s for that),
+  shown in the admin as "Not priced" until an admin saves lines in the quote builder (catalog lines from car's own catalog and labor lines at
+  car's rate); `QuoteCalculator.CalculateCustom` prices a `car-install` quote's deposit as 0. The customer, numbers, emails (`[car]` in the
+  admin subject, car's labels) and the 201 `QuoteCreated` shape are lan's. Booking kinds (`BookingKinds`, `contracts/car-options.json`):
+  `car-consult` is 60 minutes and needs a quote number (any car quote of that email's customer in a bookable status), and `car-install`
+  takes `durationMinutes` (60 to 480, rounded up to the hour) and needs a `car-install` quote of that customer in a bookable status,
+  priced or not; neither blocks the day nor must start at opening; the Idempotency-Key, the one blocking appointment per quote, the 24-hour
+  cooldown and the 409s are lan's. A lan quote number given to a car booking is an unknown quote (each site reads only its own schema).
 - `contracts/` holds files shared by the API and the Angular app. `contracts/lan-options.json` has the lan forms' option
   lists and limits: `ActionJackson.Core` embeds it (`SiteOptions`) and the Angular app imports the same file. Edit it
-  there, never in a second copy. `contracts/sites.json` is the registry of sites: each site's key, its hosts (production and
+  there, never in a second copy. `contracts/car-options.json` is the same for the car forms (the services, the equipment, the booking
+  kinds and the limits): `ActionJackson.Core` embeds it (`CarOptions`) and the car app will import it. `contracts/sites.json` is the registry of sites: each site's key, its hosts (production and
   `.localhost`), whether it is a single-page app, the `www` host redirects and the legacy path redirects. A path redirect
   matches whole segments (`/admin` is not `/administrator`) and may have `"strip": true`, which drops the prefix from the
   Location (`/admin/x?y` becomes `/x?y`): `main` and `admin` both have one for `/admin`, so `actionjacksoninstalls.com/admin/x`
