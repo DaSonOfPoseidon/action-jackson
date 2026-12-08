@@ -17,6 +17,10 @@ public sealed class ServerErrorRecorder(IServiceScopeFactory scopes, ILogger<Ser
     // Its own limit, not the request's: the client may be gone, and a slow database must not hold a 500.
     internal static readonly TimeSpan RecordTimeout = TimeSpan.FromSeconds(2);
 
+    // The limit this recorder applies. Production always has RecordTimeout; a test that wants to see a write finish, however
+    // busy the machine is, sets a longer one, so that a miss is a real failure and never a slow start.
+    internal TimeSpan Limit { get; init; } = RecordTimeout;
+
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken cancellationToken)
     {
         // The client went away: that is not a server fault.
@@ -34,7 +38,7 @@ public sealed class ServerErrorRecorder(IServiceScopeFactory scopes, ILogger<Ser
             {
                 // WaitAsync enforces the limit even when the driver ignores the token, as Npgsql does while it
                 // waits for a server that accepted the connection and then went quiet.
-                await write.WaitAsync(RecordTimeout, CancellationToken.None);
+                await write.WaitAsync(Limit, CancellationToken.None);
             }
             catch (Exception)
             {
@@ -75,7 +79,7 @@ public sealed class ServerErrorRecorder(IServiceScopeFactory scopes, ILogger<Ser
     // A fresh scope and context: the request's own context may be broken by the very exception handled.
     private async Task WriteAsync(ServerError error)
     {
-        using var timeout = new CancellationTokenSource(RecordTimeout);
+        using var timeout = new CancellationTokenSource(Limit);
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
         await ServerErrorStore.UpsertAsync(db, error, timeout.Token);
