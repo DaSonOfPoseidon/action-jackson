@@ -386,18 +386,65 @@ public class ConsultationAdminTests(TestDatabase database) : IClassFixture<TestD
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
     }
 
+    private const string CarDetails = """{"vehicle":{"year":2019,"make":"Ford","model":"F-150","trim":"XLT"},"interestedServices":["car-audio","remote-start","gone"],"message":"Two subs <b>please</b>"}""";
+
     [DbFact]
-    public async Task A_car_detail_comes_from_the_car_schema_with_the_stored_values()
+    public async Task A_car_detail_comes_from_the_car_schema_with_the_vehicle_labels_and_message_and_no_lan_fields()
     {
         var (session, _) = await SignedIn();
-        var row = await Seed(Site.Car, $"{Token()} Carl");
+        var row = await Seed(Site.Car, $"{Token()} Carl", details: CarDetails);
 
         using var response = await session.Get(Path("car", row.RequestNumber));
 
         var body = await Body(response);
         Assert.Equal("car", body.GetProperty("site").GetString());
-        // The car site has no option lists yet: the stored values are shown.
-        Assert.Equal("1,500-2,500", body.GetProperty("details").GetProperty("squareFootage").GetString());
+        var details = body.GetProperty("details");
+        var car = details.GetProperty("car");
+        Assert.Equal(2019, car.GetProperty("vehicle").GetProperty("year").GetInt32());
+        Assert.Equal("Ford", car.GetProperty("vehicle").GetProperty("make").GetString());
+        Assert.Equal("F-150", car.GetProperty("vehicle").GetProperty("model").GetString());
+        Assert.Equal("XLT", car.GetProperty("vehicle").GetProperty("trim").GetString());
+        // The contract's labels; a value it does not list is shown as stored.
+        Assert.Equal(["Car audio", "Remote start", "gone"], car.GetProperty("interestedServices").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal("Two subs <b>please</b>", car.GetProperty("message").GetString());
+
+        // The lan-only parts are null or empty, as the page's parser reads them.
+        Assert.Equal(JsonValueKind.Null, details.GetProperty("squareFootage").ValueKind);
+        Assert.Equal(JsonValueKind.Null, details.GetProperty("isp").ValueKind);
+        Assert.Equal(JsonValueKind.Null, details.GetProperty("interestedPackage").ValueKind);
+        Assert.Empty(details.GetProperty("currentIssues").EnumerateArray());
+        Assert.Empty(details.GetProperty("interestedServices").EnumerateArray());
+    }
+
+    [DbFact]
+    public async Task A_lan_detail_has_no_car_part_and_a_car_record_is_read_by_its_site_not_by_its_shape()
+    {
+        var (session, _) = await SignedIn();
+        var lan = await Seed(Site.Lan, $"{Token()} Jane");
+        var lanWithCar = await Seed(Site.Lan, $"{Token()} Jane", details: CarDetails);
+        var carWithLan = await Seed(Site.Car, $"{Token()} Carl");
+
+        var lanBody = await Body(await session.Get(Path("lan", lan.RequestNumber)));
+        var lanCar = await Body(await session.Get(Path("lan", lanWithCar.RequestNumber)));
+        var carLan = await Body(await session.Get(Path("car", carWithLan.RequestNumber)));
+
+        Assert.Equal(JsonValueKind.Null, lanBody.GetProperty("details").GetProperty("car").ValueKind);
+        Assert.Equal(JsonValueKind.Null, lanCar.GetProperty("details").GetProperty("car").ValueKind);
+        Assert.Equal(JsonValueKind.Null, carLan.GetProperty("details").GetProperty("squareFootage").ValueKind);
+        Assert.Equal(JsonValueKind.Null, carLan.GetProperty("details").GetProperty("car").GetProperty("vehicle").ValueKind);
+    }
+
+    [DbFact]
+    public async Task Car_details_that_are_not_the_expected_json_show_nothing_instead_of_failing()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Car, $"{Token()} Carl", details: """{"vehicle":"oops","interestedServices":{"a":1}}""");
+
+        using var response = await session.Get(Path("car", row.RequestNumber));
+
+        var car = (await Body(response)).GetProperty("details").GetProperty("car");
+        Assert.Equal(JsonValueKind.Null, car.GetProperty("vehicle").ValueKind);
+        Assert.Empty(car.GetProperty("interestedServices").EnumerateArray());
     }
 
     [DbFact]

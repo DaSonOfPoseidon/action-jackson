@@ -3,6 +3,8 @@
   <ItemGroup>
     <!-- The option lists of the lan forms. They live once, in contracts/, and Angular imports the same file. -->
     <EmbeddedResource Include="..\..\..\contracts\lan-options.json" LogicalName="ActionJackson.Core.lan-options.json" />
+    <!-- The option lists of the car forms: one copy, which the car app imports later. -->
+    <EmbeddedResource Include="..\..\..\contracts\car-options.json" LogicalName="ActionJackson.Core.car-options.json" />
     <!-- The hosts of each site, for the telemetry beacon (a referrer from a site's own host is not stored). The edge embeds the same file. -->
     <EmbeddedResource Include="..\..\..\contracts\sites.json" LogicalName="ActionJackson.Core.sites.json" />
   </ItemGroup>

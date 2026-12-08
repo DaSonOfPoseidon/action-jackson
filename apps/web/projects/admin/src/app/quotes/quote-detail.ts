@@ -7,6 +7,7 @@ import { formatWhen, siteLabel } from '../consultations/consultation-models';
 import { statusOf } from '../consultations/consultation-api';
 import { type AdminStatusState, AdminStatus } from '../ui/admin-status';
 import { AppointmentStatusBadge, InvoiceStatusBadge, QuoteStatusBadge, SiteBadge } from '../ui/badges';
+import { vehicleText } from '../ui/car-request';
 import { DetailPanel } from '../ui/detail-panel';
 import { AttachmentsPanel } from '../attachments/attachments-panel';
 import { InvoiceApi } from '../invoices/invoice-api';
@@ -456,7 +457,13 @@ function requestRowsOf(d: QuoteDetail): Row[] {
       rows.push({ label, value });
     }
   };
-  const { address, homeInfo, centralization, wholeHome } = d.request;
+  const { address, homeInfo, centralization, wholeHome, car } = d.request;
+  if (car) {
+    add('Vehicle', vehicleText(car.vehicle));
+    add('Services', car.services.length > 0 ? car.services.join(', ') : null);
+    add('Equipment', car.equipment);
+    add('Description', car.description);
+  }
   if (address) {
     add('Address', [address.street, [address.city, address.state].filter(Boolean).join(', '), address.zip].filter((part) => part && part.trim() !== '').join(' · '));
   }

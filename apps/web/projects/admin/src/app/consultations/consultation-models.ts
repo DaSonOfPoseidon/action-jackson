@@ -2,6 +2,8 @@
 // which: every detail carries `allowedStatuses`, computed by the API's workflow, and the page offers exactly those.
 // The names below are the API's enum names (the same spelling the database stores); the labels are only how the page says them.
 
+import { type CarConsultationRequest, parseCarConsultation } from '../ui/car-request';
+
 export const CONSULTATION_STATUSES = ['New', 'Contacted', 'ConsultationScheduled', 'Quoted', 'Booked', 'Completed', 'Closed'] as const;
 export type ConsultationStatus = (typeof CONSULTATION_STATUSES)[number];
 
@@ -65,6 +67,8 @@ export interface ConsultationDetails {
   readonly currentIssues: readonly string[];
   readonly interestedServices: readonly string[];
   readonly interestedPackage: string | null;
+  // A car customer's request (the lan parts above are then none); null for a lan request.
+  readonly car: CarConsultationRequest | null;
 }
 
 export interface ConsultationDetail {
@@ -176,6 +180,7 @@ export function parseDetail(body: unknown): ConsultationDetail | null {
       currentIssues: issues,
       interestedServices: services,
       interestedPackage: text(details['interestedPackage']),
+      car: parseCarConsultation(details['car']),
     },
     allowedStatuses: allowedStatuses as ConsultationStatus[],
   };

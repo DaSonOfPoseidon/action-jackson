@@ -179,7 +179,7 @@ public class AvailabilityAdminTests
     }
 
     [DbFact]
-    public async Task The_car_site_has_no_rules_yet_and_its_own_blackouts()
+    public async Task The_car_site_has_its_own_seeded_rules_and_its_own_blackouts()
     {
         await using var h = await Harness.Create();
         await using (var db = h.Database.Car())
@@ -191,11 +191,12 @@ public class AvailabilityAdminTests
         var car = await h.View("car");
         var lan = await h.View("lan");
 
-        Assert.Equal(0, car.GetProperty("rules").GetArrayLength());
+        // The seed gives car lan's hours, each in its own table: every day 08:00 to 18:00 on the hour.
+        Assert.Equal(7, car.GetProperty("rules").GetArrayLength());
         Assert.Equal("car", car.GetProperty("site").GetString());
         Assert.Equal([Bookings.Text(Today.AddDays(3))], Dates(car));
         Assert.Empty(Dates(lan));
-        Assert.Equal(AvailabilityVersion.Of([]), car.GetProperty("version").GetString());
+        Assert.Equal(lan.GetProperty("version").GetString(), car.GetProperty("version").GetString());
     }
 
     // ---- the rules ----

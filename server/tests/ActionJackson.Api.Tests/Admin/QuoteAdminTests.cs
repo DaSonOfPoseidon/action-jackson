@@ -661,6 +661,115 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         Assert.Equal(row.Name, body.GetProperty("customer").GetProperty("name").GetString());
     }
 
+    private const string CarDetails = """{"customer":{"name":"typed","phone":"(555) 999-0000"},"vehicle":{"year":2019,"make":"Ford","model":"F-150","trim":"XLT"},"services":["car-audio","lighting","gone"],"equipment":"we-supply","description":"Head unit and a camera","sourceIp":"203.0.113.9","userAgent":"secret-agent"}""";
+
+    [DbFact]
+    public async Task A_car_quote_request_shows_the_vehicle_services_equipment_and_description_and_is_not_priced()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Car, Token(), kind: QuoteKinds.CarInstall, details: CarDetails, customerPhone: null);
+
+        using var response = await session.Get(Path("car", row.Number));
+
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("203.0.113.9", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-agent", text, StringComparison.Ordinal);
+        var body = JsonDocument.Parse(text).RootElement;
+        Assert.Equal("car", body.GetProperty("site").GetString());
+        Assert.Equal("car-install", body.GetProperty("kind").GetString());
+        Assert.Equal("Car install", body.GetProperty("kindLabel").GetString());
+        Assert.False(body.GetProperty("priced").GetBoolean());
+        Assert.Equal(0m, Number(body, "total"));
+        Assert.Equal(0m, Number(body, "deposit"));
+        Assert.Empty(body.GetProperty("lines").EnumerateArray());
+        Assert.True(body.GetProperty("editable").GetBoolean());
+        Assert.False(body.GetProperty("canInvoice").GetBoolean());
+
+        // The customer row has no phone: the one typed with this quote is shown.
+        Assert.Equal("(555) 999-0000", body.GetProperty("customer").GetProperty("phone").GetString());
+
+        var request = body.GetProperty("request");
+        var car = request.GetProperty("car");
+        Assert.Equal(2019, car.GetProperty("vehicle").GetProperty("year").GetInt32());
+        Assert.Equal("Ford", car.GetProperty("vehicle").GetProperty("make").GetString());
+        Assert.Equal("F-150", car.GetProperty("vehicle").GetProperty("model").GetString());
+        Assert.Equal("XLT", car.GetProperty("vehicle").GetProperty("trim").GetString());
+        Assert.Equal(["Car audio", "Lighting and accessories", "gone"], car.GetProperty("services").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal("We supply the parts", car.GetProperty("equipment").GetString());
+        Assert.Equal("Head unit and a camera", car.GetProperty("description").GetString());
+
+        // The lan-only parts are null, as the page's parser reads them.
+        Assert.Equal(JsonValueKind.Null, request.GetProperty("address").ValueKind);
+        Assert.Equal(JsonValueKind.Null, request.GetProperty("homeInfo").ValueKind);
+        Assert.Equal(JsonValueKind.Null, request.GetProperty("centralization").ValueKind);
+        Assert.Equal(JsonValueKind.Null, request.GetProperty("wholeHome").ValueKind);
+    }
+
+    [DbFact]
+    public async Task A_lan_quote_has_no_car_part_and_a_car_quote_is_read_by_its_site_not_by_its_shape()
+    {
+        var (session, _) = await SignedIn();
+        var lan = await Seed(Site.Lan, Token(), details: CarDetails);
+        var car = await Seed(Site.Car, Token());
+
+        var lanBody = await Body(await session.Get(Path("lan", lan.Number)));
+        var carBody = await Body(await session.Get(Path("car", car.Number)));
+
+        Assert.Equal(JsonValueKind.Null, lanBody.GetProperty("request").GetProperty("car").ValueKind);
+        Assert.Equal(JsonValueKind.Null, carBody.GetProperty("request").GetProperty("homeInfo").ValueKind);
+        Assert.Equal(JsonValueKind.Null, carBody.GetProperty("request").GetProperty("car").GetProperty("vehicle").ValueKind);
+    }
+
+    [DbFact]
+    public async Task A_quote_made_by_the_public_car_form_is_read_back_whole_and_priced_by_the_builder_with_no_deposit()
+    {
+        var (session, _) = await SignedIn();
+        var email = Forms.NewEmail();
+        using var created = await host.Forms.Post("/api/car/quotes", CarForms.Quote(email));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var number = (await AdminSession.Json(created)).GetProperty("quoteNumber").GetString()!;
+
+        var detail = await Body(await session.Get(Path("car", number)));
+        Assert.Equal("(555) 123-4567", detail.GetProperty("customer").GetProperty("phone").GetString());
+        Assert.Equal("Head unit and a backup camera", detail.GetProperty("request").GetProperty("car").GetProperty("description").GetString());
+        Assert.False(detail.GetProperty("priced").GetBoolean());
+        var version = detail.GetProperty("updatedAt").GetDateTimeOffset();
+
+        var builder = await Body(await session.Get("/api/admin/car/quotes/builder"));
+        Assert.Equal(50m, builder.GetProperty("laborRate").GetDecimal());
+
+        // 2 hours of labor at car's rate of 50, and no deposit item anywhere in car's catalog.
+        var item = await NewItem(Site.Car, 25m);
+        JsonNode[] Lines() => [Labor("Install the head unit", 2m), Cat(item, 3m)];
+        var calculated = await Body(await Calculate(session, "car", number, Priced(0, Lines())));
+        Assert.Equal(175m, Number(calculated, "total"));
+        Assert.Equal(0m, Number(calculated, "deposit"));
+        Assert.True(calculated.GetProperty("priced").GetBoolean());
+
+        var saved = await Body(await Put(session, "car", number, Save("Pending", 0m, version, Lines())));
+        Assert.True(saved.GetProperty("priced").GetBoolean());
+        Assert.Equal(175m, Number(saved, "total"));
+        Assert.Equal(0m, Number(saved, "deposit"));
+        Assert.Equal(2, saved.GetProperty("lines").GetArrayLength());
+        Assert.Equal("Head unit and a backup camera", saved.GetProperty("request").GetProperty("car").GetProperty("description").GetString());
+        await using var car = database.Car();
+        Assert.Equal((175m, 175m, 0m), await car.Quotes.Where(q => q.QuoteNumber == number).Select(q => new ValueTuple<decimal, decimal, decimal>(q.Subtotal, q.Total, q.Deposit)).SingleAsync());
+        Assert.Equal(0, await car.CatalogItems.CountAsync(i => i.Code.StartsWith("DEPOSIT")));
+    }
+
+    [DbFact]
+    public async Task A_car_quote_with_no_lines_calculates_to_zero_with_no_deposit_and_no_503()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Car, Token(), kind: QuoteKinds.CarInstall);
+
+        var body = await Body(await Calculate(session, "car", row.Number, Priced(0)));
+
+        Assert.Equal(0m, Number(body, "total"));
+        Assert.Equal(0m, Number(body, "deposit"));
+        Assert.False(body.GetProperty("priced").GetBoolean());
+    }
+
     [DbFact]
     public async Task A_number_that_exists_only_on_the_other_site_is_a_404_for_every_endpoint()
     {

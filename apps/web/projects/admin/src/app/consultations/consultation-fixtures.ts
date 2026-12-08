@@ -35,10 +35,33 @@ export function detail(overrides: Partial<ConsultationDetail> = {}): Consultatio
       currentIssues: ['Weak WiFi', 'Dead zones'],
       interestedServices: ['Networking', 'Cameras'],
       interestedPackage: null,
+      car: null,
     },
     allowedStatuses: ['Contacted', 'ConsultationScheduled', 'Quoted', 'Booked', 'Completed', 'Closed'],
     ...overrides,
   };
+}
+
+// A car customer's request: the lan parts are none and the car part has the vehicle, the services and the message.
+export function carDetail(overrides: Partial<ConsultationDetail> = {}): ConsultationDetail {
+  return detail({
+    site: 'car',
+    requestNumber: '87654321',
+    name: 'Keisha Whitfield',
+    details: {
+      squareFootage: null,
+      isp: null,
+      currentIssues: [],
+      interestedServices: [],
+      interestedPackage: null,
+      car: {
+        vehicle: { year: 2019, make: 'Ford', model: 'F-150', trim: 'XLT' },
+        interestedServices: ['Car audio', 'Remote start'],
+        message: 'Two subs <b>please</b>',
+      },
+    },
+    ...overrides,
+  });
 }
 
 export const problem = (status: number, extra: object = {}) => ({ type: 'about:blank', title: 'Problem', status, ...extra });

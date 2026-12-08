@@ -7,22 +7,28 @@ namespace ActionJackson.Data.Tests;
 public class AvailabilitySeedTests(TestDatabase database) : IClassFixture<TestDatabase>
 {
     [DbFact]
-    public async Task Lan_gets_seven_rules_open_every_day_from_8_to_18_on_the_hour_and_car_gets_none()
+    public async Task Lan_and_car_each_get_seven_rules_open_every_day_from_8_to_18_on_the_hour()
     {
         await using var lan = database.Lan();
         await using var car = database.Car();
 
-        var rules = await lan.AvailabilityRules.OrderBy(rule => rule.DayOfWeek).ToListAsync();
-
-        Assert.Equal([0, 1, 2, 3, 4, 5, 6], rules.Select(rule => (int)rule.DayOfWeek));
-        Assert.All(rules, rule =>
+        foreach (var rules in new[]
         {
-            Assert.Equal(new TimeOnly(8, 0), rule.Opens);
-            Assert.Equal(new TimeOnly(18, 0), rule.Closes);
-            Assert.Equal(60, rule.SlotMinutes);
-        });
-        Assert.Equal(0, await car.AvailabilityRules.CountAsync());
+            await lan.AvailabilityRules.OrderBy(rule => rule.DayOfWeek).ToListAsync(),
+            await car.AvailabilityRules.OrderBy(rule => rule.DayOfWeek).ToListAsync(),
+        })
+        {
+            Assert.Equal([0, 1, 2, 3, 4, 5, 6], rules.Select(rule => (int)rule.DayOfWeek));
+            Assert.All(rules, rule =>
+            {
+                Assert.Equal(new TimeOnly(8, 0), rule.Opens);
+                Assert.Equal(new TimeOnly(18, 0), rule.Closes);
+                Assert.Equal(60, rule.SlotMinutes);
+            });
+        }
+
         Assert.Equal(0, await lan.BlackoutDates.CountAsync());
+        Assert.Equal(0, await car.BlackoutDates.CountAsync());
     }
 
     [DbFact]
@@ -32,7 +38,9 @@ public class AvailabilitySeedTests(TestDatabase database) : IClassFixture<TestDa
         await database.MigrateAndSeedAsync();
 
         await using var lan = database.Lan();
+        await using var car = database.Car();
         Assert.Equal(7, await lan.AvailabilityRules.CountAsync());
+        Assert.Equal(7, await car.AvailabilityRules.CountAsync());
     }
 }
 
@@ -73,6 +81,46 @@ public class AvailabilitySeedEditTests(TestDatabase database) : IClassFixture<Te
     }
 }
 
+// Its own class, so its own database: this test changes car's rules.
+public class CarAvailabilitySeedEditTests(TestDatabase database) : IClassFixture<TestDatabase>
+{
+    [DbFact]
+    public async Task Car_rules_an_admin_edited_are_kept_an_empty_table_is_seeded_again_and_lan_is_not_touched()
+    {
+        await using (var car = database.Car())
+        {
+            var sunday = await car.AvailabilityRules.SingleAsync(rule => rule.DayOfWeek == 0);
+            sunday.Opens = new TimeOnly(10, 0);
+            await car.SaveChangesAsync();
+            await car.AvailabilityRules.Where(rule => rule.DayOfWeek == 3).ExecuteDeleteAsync();
+        }
+
+        await using (var lan = database.Lan())
+        {
+            await lan.AvailabilityRules.Where(rule => rule.DayOfWeek == 5).ExecuteDeleteAsync();
+        }
+
+        await database.MigrateAndSeedAsync();
+
+        await using (var kept = database.Car())
+        {
+            Assert.Equal(6, await kept.AvailabilityRules.CountAsync());
+            Assert.Equal(new TimeOnly(10, 0), (await kept.AvailabilityRules.SingleAsync(rule => rule.DayOfWeek == 0)).Opens);
+            await kept.AvailabilityRules.ExecuteDeleteAsync();
+        }
+
+        await using (var lanKept = database.Lan())
+        {
+            Assert.Equal(6, await lanKept.AvailabilityRules.CountAsync());
+        }
+
+        await database.MigrateAndSeedAsync();
+
+        await using var reseeded = database.Car();
+        Assert.Equal(7, await reseeded.AvailabilityRules.CountAsync());
+    }
+}
+
 public class AvailabilitySeedRaceTests(EmptyTestDatabase database) : IClassFixture<EmptyTestDatabase>
 {
     [DbFact]
@@ -92,6 +140,25 @@ public class AvailabilitySeedRaceTests(EmptyTestDatabase database) : IClassFixtu
         }));
 
         await using var read = database.Lan();
+        Assert.Equal(7, await read.AvailabilityRules.CountAsync());
+    }
+
+    [DbFact]
+    public async Task Several_starts_at_once_seed_the_car_rules_once()
+    {
+        await database.MigrateAndSeedAsync();
+        await using (var clear = database.Car())
+        {
+            await clear.AvailabilityRules.ExecuteDeleteAsync();
+        }
+
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
+        {
+            await using var car = database.Car();
+            await DatabaseSeed.SeedCarAvailabilityAsync(car);
+        }));
+
+        await using var read = database.Car();
         Assert.Equal(7, await read.AvailabilityRules.CountAsync());
     }
 }

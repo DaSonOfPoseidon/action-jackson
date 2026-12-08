@@ -1,5 +1,5 @@
 import { CONSULTATION_STATUSES, STATUS_LABELS, STATUS_LINE, formatDay, formatWhen, isSite, isStatus, parseDetail, parsePage, siteLabel, statusLabel } from './consultation-models';
-import { detail, listItem } from './consultation-fixtures';
+import { carDetail, detail, listItem } from './consultation-fixtures';
 
 describe('consultation models', () => {
   it('knows the seven statuses of the API and labels each one', () => {
@@ -57,6 +57,20 @@ describe('consultation models', () => {
   });
 
   describe('parseDetail', () => {
+    it('reads a car request, and a lan one has no car part', () => {
+      const parsed = parseDetail(carDetail())!;
+
+      expect(parsed.details.car).toEqual({
+        vehicle: { year: 2019, make: 'Ford', model: 'F-150', trim: 'XLT' },
+        interestedServices: ['Car audio', 'Remote start'],
+        message: 'Two subs <b>please</b>',
+      });
+      expect(parsed.details.squareFootage).toBeNull();
+      expect(parsed.details.interestedServices).toEqual([]);
+      expect(parseDetail(detail())!.details.car).toBeNull();
+      expect(parseDetail({ ...detail(), details: { ...detail().details, car: 'junk' } })!.details.car).toBeNull();
+    });
+
     it('reads a detail with its allowed moves', () => {
       expect(parseDetail(detail())?.allowedStatuses).toContain('Contacted');
     });

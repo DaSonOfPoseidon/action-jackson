@@ -27,9 +27,23 @@ public sealed record ConsultationAdminModel(
     string ClientIp,
     DateTimeOffset At);
 
+// A car consultation: the vehicle as one line ("2019 Ford F-150 XLT"), the services as labels and what the customer wrote.
+public sealed record CarConsultationAdminModel(
+    Site Site,
+    string RequestNumber,
+    string Name,
+    string Email,
+    string? Phone,
+    string Vehicle,
+    IReadOnlyList<string> InterestedServices,
+    string? Message,
+    string ClientIp,
+    DateTimeOffset At);
+
 public sealed record ConsultationAckModel(Site Site, string RequestNumber, string Name);
 
-// Total is null when the quote has no priced total (a whole-home quote); the deposit is always known.
+// Total is null when the quote has no priced total (a whole-home or car quote). Deposit is null when the site has none
+// to collect (car): the line is left out, never shown as $0.00.
 public sealed record QuoteAdminModel(
     Site Site,
     string QuoteNumber,
@@ -39,7 +53,7 @@ public sealed record QuoteAdminModel(
     string? Phone,
     IReadOnlyList<EmailLine> Scope,
     decimal? Total,
-    decimal Deposit,
+    decimal? Deposit,
     IReadOnlyList<EmailLine> HomeInfo,
     string ClientIp,
     DateTimeOffset At);
@@ -108,6 +122,26 @@ public static class EmailTemplates
         return Finish(AdminSubject(m.Site, $"New Consultation Request #{m.RequestNumber}"), body, ConsultationAdmin);
     }
 
+    public static RenderedEmail Render(CarConsultationAdminModel m)
+    {
+        var body = new EmailBody();
+        body.Title($"New Consultation Request - #{m.RequestNumber}");
+        body.Rule();
+        body.Fields(
+            ("Name", m.Name),
+            ("Email", m.Email),
+            ("Phone", m.Phone));
+        body.Fields(
+            ("Vehicle", m.Vehicle),
+            ("Interested Services", string.Join(", ", m.InterestedServices)),
+            ("Message", m.Message));
+        body.Fields(
+            ("IP Address", m.ClientIp),
+            ("Timestamp", m.At.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", Format)));
+
+        return Finish(AdminSubject(m.Site, $"New Consultation Request #{m.RequestNumber}"), body, ConsultationAdmin);
+    }
+
     public static RenderedEmail Render(ConsultationAckModel m)
     {
         var brand = BrandFor(m.Site);
@@ -136,7 +170,7 @@ public static class EmailTemplates
         body.Fields([.. m.Scope.Select(line => (line.Label, (string?)line.Value))]);
         body.Fields(
             ("Total Cost", m.Total is { } total ? Money(total) : null),
-            ("Deposit Required", Money(m.Deposit)));
+            ("Deposit Required", m.Deposit is { } deposit ? Money(deposit) : null));
         if (m.HomeInfo.Count > 0)
         {
             body.Section("Home Info:");

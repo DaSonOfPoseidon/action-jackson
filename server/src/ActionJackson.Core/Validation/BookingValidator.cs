@@ -27,9 +27,12 @@ public sealed record BookingValidation(ValidationErrors Errors, BookingRequest? 
 // open (hours, blackouts, today, 90 days, other bookings) is BookingRules' question, answered with the data.
 public static partial class BookingValidator
 {
-    public static BookingValidation Validate(BookingInput? input, SiteOptions options)
+    public static BookingValidation Validate(BookingInput? input, SiteOptions options) =>
+        Validate(input, (options ?? throw new ArgumentNullException(nameof(options))).BookingForm);
+
+    public static BookingValidation Validate(BookingInput? input, BookingForm form)
     {
-        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(form);
         var errors = new ValidationErrors();
 
         var quoteNumber = input?.QuoteNumber?.Trim();
@@ -40,11 +43,11 @@ public static partial class BookingValidator
 
         CustomerRules.ValidateEmail(errors, "email", input?.Email);
         CustomerRules.ValidatePhone(errors, "phone", input?.Phone);
-        var notes = FieldRules.OptionalText(errors, "notes", input?.Notes, options.Limits.Booking.NotesLength, "Notes");
+        var notes = FieldRules.OptionalText(errors, "notes", input?.Notes, form.Limits.NotesLength, "Notes");
         FieldRules.Honeypot(errors, input?.Honeypot);
 
         var kind = input?.Kind;
-        var kindOk = FieldRules.InList(errors, "kind", kind, options.Booking.Kinds, "kind");
+        var kindOk = FieldRules.InList(errors, "kind", kind, form.Kinds, "kind");
         var duration = TimeSpan.Zero;
         if (kindOk)
         {
@@ -53,12 +56,12 @@ public static partial class BookingValidator
             {
                 if (requested is not null)
                 {
-                    errors.Add("durationMinutes", "Only a drops-only install takes a duration.");
+                    errors.Add("durationMinutes", BookingKinds.NoDurationSentence(kind!));
                 }
             }
-            else if (requested is { } minutes && !options.Limits.Booking.DurationMinutes.Contains(minutes))
+            else if (requested is { } minutes && !form.Limits.DurationMinutes.Contains(minutes))
             {
-                var range = options.Limits.Booking.DurationMinutes;
+                var range = form.Limits.DurationMinutes;
                 errors.Add("durationMinutes", $"Duration must be between {range.Min} and {range.Max} minutes.");
             }
 

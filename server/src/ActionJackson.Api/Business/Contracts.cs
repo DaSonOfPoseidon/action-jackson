@@ -139,6 +139,21 @@ internal sealed record QuoteDetails(
     string SourceIp,
     string UserAgent);
 
+// The car forms' details: the vehicle, the services (the contract's values), and what the customer wrote. A car quote's
+// customer part is the same record as lan's, so the admin reads the phone fallback from one place.
+internal sealed record CarVehicleDetails(int Year, string Make, string Model, string? Trim);
+
+internal sealed record CarConsultationDetails(CarVehicleDetails Vehicle, IReadOnlyList<string> InterestedServices, string? Message);
+
+internal sealed record CarQuoteDetails(
+    QuoteCustomerDetails Customer,
+    CarVehicleDetails Vehicle,
+    IReadOnlyList<string> Services,
+    string Equipment,
+    string? Description,
+    string SourceIp,
+    string UserAgent);
+
 // The jsonb details of an appointment: what the customer gave that has no column of its own.
 internal sealed record AppointmentDetails(string? Phone);
 

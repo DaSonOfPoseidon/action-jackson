@@ -524,7 +524,7 @@ public sealed class AppointmentAdmin(IServiceProvider services, CoreDbContext co
             .ThenByDescending(entry => entry.Id)
             .ToListAsync(cancellationToken);
 
-        var kindLabel = SiteOptions.Find(site)?.Booking.Kinds.LabelOf(row.Kind) ?? row.Kind;
+        var kindLabel = SiteOptions.BookingFor(site).Kinds.LabelOf(row.Kind) ?? row.Kind;
         return new AppointmentDetail(
             site.Schema(),
             row.Id,
@@ -593,9 +593,8 @@ public sealed class AppointmentAdmin(IServiceProvider services, CoreDbContext co
         return lines;
     }
 
-    // How far ahead a date may be: the site's own limit, or lan's for a site with no option lists yet (car).
-    private static int DaysAhead(Site site) =>
-        (SiteOptions.Find(site) ?? SiteOptions.For(Site.Lan)).Limits.Booking.DaysAhead;
+    // How far ahead a date may be: the site's own limit.
+    private static int DaysAhead(Site site) => SiteOptions.BookingFor(site).Limits.DaysAhead;
 
     // "NoShow" as the middle of a sentence says it: "no show".
     private static string Said(AppointmentStatus status) => AdminText.Label(status).ToLowerInvariant();

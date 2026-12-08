@@ -169,6 +169,29 @@ public class InvoiceConversionTests(SharedAdminHost shared) : InvoiceTestBase(sh
     }
 
     [DbFact]
+    public async Task A_car_install_quote_priced_by_hand_is_invoiced_and_the_invoice_reads_the_phone_given_with_the_quote()
+    {
+        var (session, _) = await SignedIn();
+        var quote = await SeedQuote(
+            Site.Car,
+            Token(),
+            kind: QuoteKinds.CarInstall,
+            lines: [Line("Install the head unit", 2m, 50m, labor: true, hours: 2m)],
+            customerPhone: null,
+            details: """{"customer":{"name":"typed","phone":"(555) 999-0000"},"vehicle":{"year":2019,"make":"Ford","model":"F-150"},"services":["car-audio"],"equipment":"we-supply"}""");
+
+        using var response = await Convert(session, "car", quote.Number, ConvertBody("Approved", quote.UpdatedAt));
+
+        var body = await Ok(response, HttpStatusCode.Created);
+        Assert.Equal("car", body.GetProperty("site").GetString());
+        Assert.Equal(100m, Dec(body, "total"));
+        Assert.Equal("(555) 999-0000", body.GetProperty("customer").GetProperty("phone").GetString());
+        var number = body.GetProperty("invoiceNumber").GetString()!;
+        using var again = await session.Get(InvoicePath("car", number));
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+    }
+
+    [DbFact]
     public async Task A_stored_existing_panel_line_is_copied_at_no_charge_among_the_others()
     {
         var (session, _) = await SignedIn();

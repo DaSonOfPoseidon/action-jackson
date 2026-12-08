@@ -208,6 +208,20 @@ public class QuoteCustomCalculatorTests
     }
 
     [Fact]
+    public void A_car_quote_owes_no_deposit_and_needs_no_deposit_item()
+    {
+        var empty = new PriceBook([]);
+
+        var none = Calculate([], kind: QuoteKinds.CarInstall, book: empty);
+        var priced = Calculate([new CustomLaborLine("Install", 2m), Catalog(300m, 1m)], kind: QuoteKinds.CarInstall, book: empty);
+
+        Assert.Equal(0m, none.Deposit);
+        Assert.Equal(0m, none.Total);
+        Assert.Equal(400m, priced.Total);
+        Assert.Equal(0m, priced.Deposit);
+    }
+
+    [Fact]
     public void A_missing_deposit_item_is_unavailable_never_zero()
     {
         var withoutWhole = PriceBooks.Seeded(change: null, PriceCodes.DepositWhole);

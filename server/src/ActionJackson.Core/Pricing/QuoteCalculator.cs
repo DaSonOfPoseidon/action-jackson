@@ -114,7 +114,7 @@ public static class QuoteCalculator
     // exact sum of the line totals, and the total is the subtotal less the discount, rounded once. The deposit is the
     // kind's, from the same book the public path uses. Money.Round is the only rounding.
     // Throws ArgumentOutOfRangeException for a discount outside 0 to 100 and ArgumentException for a kind that is not
-    // one of QuoteKinds. A labor line without a rate is an InvalidOperationException (the caller checks first).
+    // one of QuoteKinds.Priceable. A labor line without a rate is an InvalidOperationException (the caller checks first).
     // A catalog line marked ExistingPanel is priced at 0 (see PriceCodes.CanBeExistingPanel; another item is an
     // ArgumentException). Throws PricingUnavailableException when the kind's deposit item is missing, and QuoteAmountTooLargeException when
     // a line or the subtotal does not fit a numeric(12,2) column.
@@ -132,7 +132,7 @@ public static class QuoteCalculator
             throw new ArgumentOutOfRangeException(nameof(discountPercent), discountPercent, "The discount is 0 to 100 percent.");
         }
 
-        if (!QuoteKinds.All.Contains(kind))
+        if (!QuoteKinds.Priceable.Contains(kind))
         {
             throw new ArgumentException($"'{kind}' is not a quote kind", nameof(kind));
         }
@@ -187,9 +187,14 @@ public static class QuoteCalculator
         }
 
         var total = Discounted(subtotal, discountPercent);
-        var deposit = kind == QuoteKinds.DropsOnly
-            ? DropsDepositFor(book, total)
-            : (book.WholeHomeDeposit ?? throw new PricingUnavailableException(PriceCodes.DepositWhole)).Price;
+        var deposit = kind switch
+        {
+            QuoteKinds.DropsOnly => DropsDepositFor(book, total),
+
+            // A car quote owes no deposit: the site has no deposit items, and nothing may be refused for that.
+            QuoteKinds.CarInstall => 0m,
+            _ => (book.WholeHomeDeposit ?? throw new PricingUnavailableException(PriceCodes.DepositWhole)).Price,
+        };
         return new CustomQuoteCalculation(calculated, discountPercent, subtotal, total, deposit);
     }
 

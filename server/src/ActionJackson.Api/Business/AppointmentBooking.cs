@@ -41,22 +41,22 @@ internal sealed class AppointmentBooking(
 
     public async Task<IResult> AvailabilityAsync(Site site, HttpRequest request, CancellationToken cancellationToken)
     {
-        var options = SiteOptions.For(site);
+        var options = SiteOptions.BookingFor(site);
         var now = clock.GetUtcNow();
         var today = BusinessTime.LocalDate(now);
-        var lastDay = today.AddDays(options.Limits.Booking.DaysAhead);
+        var lastDay = today.AddDays(options.Limits.DaysAhead);
 
         var errors = new ValidationErrors();
         var from = QueryDate(errors, request, "from");
         var to = QueryDate(errors, request, "to");
         var kind = Query(errors, request, "kind");
-        if (kind is not null && !options.Booking.Kinds.Has(kind))
+        if (kind is not null && !options.Kinds.Has(kind))
         {
             errors.Add("kind", "Select a valid kind.");
         }
 
         var duration = TimeSpan.Zero;
-        if (kind is not null && options.Booking.Kinds.Has(kind))
+        if (kind is not null && options.Kinds.Has(kind))
         {
             duration = QueryDuration(errors, request, kind, options);
         }
@@ -75,12 +75,12 @@ internal sealed class AppointmentBooking(
 
         if (from > lastDay)
         {
-            errors.Add("from", $"Dates are available up to {options.Limits.Booking.DaysAhead} days ahead.");
+            errors.Add("from", $"Dates are available up to {options.Limits.DaysAhead} days ahead.");
         }
 
         if (to > lastDay)
         {
-            errors.Add("to", $"Dates are available up to {options.Limits.Booking.DaysAhead} days ahead.");
+            errors.Add("to", $"Dates are available up to {options.Limits.DaysAhead} days ahead.");
         }
 
         if (!errors.IsValid)
@@ -95,7 +95,7 @@ internal sealed class AppointmentBooking(
         if (first <= last)
         {
             var db = SiteDbContexts.For(services, site);
-            var rules = await BookingData.LoadRulesAsync(db, first, last, now, options.Limits.Booking.DaysAhead, cancellationToken);
+            var rules = await BookingData.LoadRulesAsync(db, first, last, now, options.Limits.DaysAhead, cancellationToken);
             for (var date = first; date <= last; date = date.AddDays(1))
             {
                 var starts = rules.OpenStarts(date, kind!, duration);
@@ -138,7 +138,7 @@ internal sealed class AppointmentBooking(
             return parseFailure;
         }
 
-        var options = SiteOptions.For(site);
+        var options = SiteOptions.BookingFor(site);
         var validation = BookingValidator.Validate(input, options);
         PublicForms.CheckRecipient(validation.Errors, input?.Email, "email");
         if (!validation.Errors.IsValid)
@@ -192,7 +192,7 @@ internal sealed class AppointmentBooking(
     private async Task<IResult> BookAsync(
         BusinessDbContext db,
         Site site,
-        SiteOptions options,
+        BookingForm options,
         BookingRequest request,
         string? key,
         string endpoint,
@@ -248,10 +248,10 @@ internal sealed class AppointmentBooking(
                 detail: "No quote matches that number and email.");
         }
 
-        var kindLabel = options.Booking.Kinds.LabelOf(request.Kind) ?? request.Kind;
+        var kindLabel = options.Kinds.LabelOf(request.Kind) ?? request.Kind;
         if (BookingKinds.QuoteKindFor(request.Kind) is { } needed && needed != quote.Kind)
         {
-            var neededLabel = options.Quote.Kinds.LabelOf(needed) ?? needed;
+            var neededLabel = options.QuoteKinds.LabelOf(needed) ?? needed;
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
                 ["kind"] = [$"{kindLabel} needs a {neededLabel} quote."],
@@ -284,23 +284,23 @@ internal sealed class AppointmentBooking(
 
         // The date is checked against the window before anything is built around it: the query window of
         // BookingData.LoadRulesAsync adds days on both sides, which a date at the end of the calendar cannot take.
-        switch (BookingRules.CheckWindow(request.Date, now, options.Limits.Booking.DaysAhead))
+        switch (BookingRules.CheckWindow(request.Date, now, options.Limits.DaysAhead))
         {
             case SlotCheck.Past:
                 return Invalid("date", "Choose a date and time that are still ahead.");
             case SlotCheck.TooFarAhead:
-                return Invalid("date", $"Appointments can be booked up to {options.Limits.Booking.DaysAhead} days ahead.");
+                return Invalid("date", $"Appointments can be booked up to {options.Limits.DaysAhead} days ahead.");
         }
 
         await BookingData.LockDayAsync(db, site, request.Date, cancellationToken);
 
-        var rules = await BookingData.LoadRulesAsync(db, request.Date, request.Date, now, options.Limits.Booking.DaysAhead, cancellationToken);
+        var rules = await BookingData.LoadRulesAsync(db, request.Date, request.Date, now, options.Limits.DaysAhead, cancellationToken);
         switch (rules.Check(request.Date, request.Time, request.Kind, request.Duration))
         {
             case SlotCheck.Past:
                 return Invalid("date", "Choose a date and time that are still ahead.");
             case SlotCheck.TooFarAhead:
-                return Invalid("date", $"Appointments can be booked up to {options.Limits.Booking.DaysAhead} days ahead.");
+                return Invalid("date", $"Appointments can be booked up to {options.Limits.DaysAhead} days ahead.");
             case SlotCheck.Blackout:
                 return Invalid("date", "We have no appointments on that date.");
             case SlotCheck.Closed:
@@ -428,18 +428,18 @@ internal sealed class AppointmentBooking(
         return null;
     }
 
-    // The length of the booking the list is for: a drops-only install's durationMinutes (rounded up to the
+    // The length of the booking the list is for: an install's durationMinutes (rounded up to the
     // hour, two hours when missing), the fixed length of the other kinds, which take no durationMinutes.
-    private static TimeSpan QueryDuration(ValidationErrors errors, HttpRequest request, string kind, SiteOptions options)
+    private static TimeSpan QueryDuration(ValidationErrors errors, HttpRequest request, string kind, BookingForm options)
     {
         var values = request.Query["durationMinutes"];
         int? minutes = null;
         if (values.Count > 0)
         {
-            var range = options.Limits.Booking.DurationMinutes;
+            var range = options.Limits.DurationMinutes;
             if (!BookingKinds.TakesDuration(kind))
             {
-                errors.Add("durationMinutes", "Only a drops-only install takes a duration.");
+                errors.Add("durationMinutes", BookingKinds.NoDurationSentence(kind));
             }
             else if (values.Count != 1
                 || values[0] is not { Length: > 0 and <= 4 } text

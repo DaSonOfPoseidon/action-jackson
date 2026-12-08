@@ -5,6 +5,7 @@
 // the page says them.
 
 import { type Site, isSite } from '../consultations/consultation-models';
+import { type CarQuoteRequest, parseCarQuote } from '../ui/car-request';
 
 export const QUOTE_STATUSES = ['Pending', 'Reviewed', 'Approved', 'Rejected', 'Completed'] as const;
 export type QuoteStatus = (typeof QUOTE_STATUSES)[number];
@@ -30,7 +31,7 @@ export function quoteStatusLabel(status: string): string {
   return isQuoteStatus(status) ? QUOTE_STATUS_LABELS[status] : status;
 }
 
-const KIND_LABELS: Readonly<Record<string, string>> = { 'drops-only': 'Drops only', 'whole-home': 'Whole home' };
+const KIND_LABELS: Readonly<Record<string, string>> = { 'drops-only': 'Drops only', 'whole-home': 'Whole home', 'car-install': 'Car install' };
 
 export function kindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind;
@@ -101,6 +102,8 @@ export interface QuoteRequest {
     readonly voipDetails: string | null;
     readonly notes: string | null;
   } | null;
+  // A car customer's request (the lan parts above are then none); null for a lan quote.
+  readonly car: CarQuoteRequest | null;
 }
 
 export interface QuoteDetail {
@@ -310,6 +313,7 @@ function parseRequest(value: unknown): QuoteRequest {
           notes: text(wholeHome['notes']),
         }
       : null,
+    car: parseCarQuote(body['car']),
   };
 }
 

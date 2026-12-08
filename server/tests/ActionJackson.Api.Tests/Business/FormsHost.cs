@@ -212,3 +212,27 @@ internal static class Forms
         }
         """)!;
 }
+
+// The request bodies of the car tests: valid ones, which a test edits.
+internal static class CarForms
+{
+    public static JsonObject Consultation(string? email = null) => (JsonObject)JsonNode.Parse($$"""
+        {
+          "customer": { "name": "Jane O'Neil", "email": "{{email ?? Forms.NewEmail()}}", "phone": "(555) 123-4567" },
+          "vehicle": { "year": 2019, "make": "Ford", "model": "F-150", "trim": "XLT" },
+          "interestedServices": ["car-audio", "remote-start"],
+          "message": "Two subs in the back seat"
+        }
+        """)!;
+
+    public static JsonObject Quote(string? email = null) => (JsonObject)JsonNode.Parse($$"""
+        {
+          "customer": { "name": "Jane O'Neil", "email": "{{email ?? Forms.NewEmail()}}", "phone": "(555) 123-4567" },
+          "kind": "car-install",
+          "vehicle": { "year": 2019, "make": "Ford", "model": "F-150", "trim": "XLT" },
+          "services": ["car-audio", "lighting"],
+          "equipment": "we-supply",
+          "description": "Head unit and a backup camera"
+        }
+        """)!;
+}

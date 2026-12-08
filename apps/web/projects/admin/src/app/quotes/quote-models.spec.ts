@@ -1,4 +1,4 @@
-import { builder, calculation, detail, line, listItem } from './quote-fixtures';
+import { builder, calculation, carRequest, detail, line, listItem } from './quote-fixtures';
 import {
   QUOTE_STATUSES,
   formatCount,
@@ -99,7 +99,29 @@ describe('parseQuoteDetail', () => {
     expect(parsed.request.address).toBeNull();
     expect(parsed.request.wholeHome!.scope).toEqual({ networking: true, security: false, voip: false });
     expect(parsed.request.wholeHome!.notes).toBe('Call first');
-    expect(parseQuoteDetail({ ...detail(), request: 'junk' })!.request).toEqual({ address: null, homeInfo: null, centralization: null, wholeHome: null });
+    expect(parseQuoteDetail({ ...detail(), request: 'junk' })!.request).toEqual({ address: null, homeInfo: null, centralization: null, wholeHome: null, car: null });
+  });
+
+  it('reads a car request: the vehicle, the services, the equipment and the description, and a lan one has none', () => {
+    const parsed = parseQuoteDetail(carRequest())!;
+
+    expect(parsed.request.car).toEqual({
+      vehicle: { year: 2019, make: 'Ford', model: 'F-150', trim: 'XLT' },
+      services: ['Car audio', 'Lighting and accessories'],
+      equipment: 'We supply the parts',
+      description: 'Head unit and a <i>backup</i> camera',
+    });
+    expect(parsed.request.address).toBeNull();
+    expect(parsed.request.homeInfo).toBeNull();
+    expect(parseQuoteDetail(detail())!.request.car).toBeNull();
+  });
+
+  it('takes a car part of another shape as parts that were not given, never as a page that fails', () => {
+    const odd = parseQuoteDetail({ ...detail(), request: { car: { vehicle: 'oops', services: { a: 1 }, equipment: 4, description: null } } })!;
+    const junk = parseQuoteDetail({ ...detail(), request: { car: 'junk' } })!;
+
+    expect(odd.request.car).toEqual({ vehicle: null, services: [], equipment: null, description: null });
+    expect(junk.request.car).toBeNull();
   });
 
   it('reads the live invoice and whether an invoice may be made, and no invoice is null', () => {

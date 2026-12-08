@@ -90,19 +90,18 @@ public class BookingEndpointTests(TestDatabase database) : IClassFixture<TestDat
     }
 
     [DbFact]
-    public async Task A_booking_writes_nothing_to_the_car_schema_and_car_has_no_booking_routes()
+    public async Task A_lan_booking_writes_nothing_to_the_car_schema_and_a_lan_quote_is_unknown_to_car()
     {
         var quote = await Bookings.NewQuote(database);
         await using var car = database.Car();
         var before = await car.Appointments.CountAsync();
 
         using var response = await host.Post(Bookings.Path, Bookings.Body(quote, Bookings.NextDay(database)));
-        using var carPost = await host.Post("/api/car/appointments", Bookings.Body(quote, Bookings.NextDay(database)));
-        using var carGet = await host.Get("/api/car/availability?from=2026-11-24&to=2026-11-25&kind=survey");
+        using var carPost = await host.Post("/api/car/appointments", Bookings.Body(quote, Bookings.NextDay(database), kind: BookingKinds.CarConsult));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        await FormsHost.AssertProblem(carPost, HttpStatusCode.NotFound);
-        await FormsHost.AssertProblem(carGet, HttpStatusCode.NotFound);
+        var problem = await FormsHost.AssertProblem(carPost, HttpStatusCode.NotFound);
+        Assert.Equal("No quote matches that number and email.", problem.GetProperty("detail").GetString());
         Assert.Equal(before, await car.Appointments.CountAsync());
     }
 

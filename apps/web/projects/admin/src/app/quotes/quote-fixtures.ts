@@ -48,6 +48,7 @@ export function detail(overrides: Partial<QuoteDetail> = {}): QuoteDetail {
       homeInfo: { homeAge: '1980-2000', stories: 2, atticAccess: 'Walk-in attic', hasMediaPanel: false, mediaPanelLocation: null, hasCrawlspaceOrBasement: true },
       centralization: 'Media Panel',
       wholeHome: null,
+      car: null,
     },
     lines: [line()],
     subtotal: 100,
@@ -69,6 +70,34 @@ export function detail(overrides: Partial<QuoteDetail> = {}): QuoteDetail {
 // A whole-home quote that has no lines yet: the total of 0 is not a price.
 export function unpriced(overrides: Partial<QuoteDetail> = {}): QuoteDetail {
   return detail({ kind: 'whole-home', kindLabel: 'Whole home', lines: [], subtotal: 0, total: 0, deposit: 200, priced: false, ...overrides });
+}
+
+// A car quote request waiting to be priced: the request has the vehicle, the services, the equipment and the description, and
+// no lines (a total of 0 is not a price).
+export function carRequest(overrides: Partial<QuoteDetail> = {}): QuoteDetail {
+  return detail({
+    site: 'car',
+    kind: 'car-install',
+    kindLabel: 'Car install',
+    request: {
+      address: null,
+      homeInfo: null,
+      centralization: null,
+      wholeHome: null,
+      car: {
+        vehicle: { year: 2019, make: 'Ford', model: 'F-150', trim: 'XLT' },
+        services: ['Car audio', 'Lighting and accessories'],
+        equipment: 'We supply the parts',
+        description: 'Head unit and a <i>backup</i> camera',
+      },
+    },
+    lines: [],
+    subtotal: 0,
+    total: 0,
+    deposit: 0,
+    priced: false,
+    ...overrides,
+  });
 }
 
 export const CAMERA = '0198f3a0-0000-7000-8000-0000000000a1';
