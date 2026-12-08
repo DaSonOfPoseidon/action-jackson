@@ -19,8 +19,9 @@ public static class BusinessEndpoints
         return services;
     }
 
-    // Maps a business site's public routes. Lan has the whole set; car has the forms and the booking, and no price
-    // routes yet (its quote is a request that the admin prices). Throws at startup for any other site, or when the
+    // Maps a business site's public routes. Lan has the whole set; car has the forms, the booking and the quote's price check
+    // (POST /quotes/calculate), and no published price list: its quote is a request that the admin prices, unless the vehicle is
+    // on the vehicle price list, and that list is never published (GET /quotes/pricing is not mapped for car). Throws at startup for any other site, or when the
     // site's option file is wrong.
     public static IEndpointRouteBuilder MapPublicForms(this IEndpointRouteBuilder app, Site site)
     {
@@ -65,6 +66,12 @@ public static class BusinessEndpoints
         }
         else
         {
+            group.MapPost(
+                    "/quotes/calculate",
+                    (PublicForms forms, HttpRequest request, CancellationToken cancellationToken) =>
+                        forms.CalculateCarAsync(request, cancellationToken))
+                .RequireRateLimiting(RateLimitPolicies.QuoteCalculate);
+
             group.MapPost(
                     "/quotes",
                     (PublicForms forms, HttpContext http, CancellationToken cancellationToken) =>

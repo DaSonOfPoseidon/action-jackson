@@ -3,16 +3,19 @@ using ActionJackson.Api.Email;
 using ActionJackson.Api.Platform;
 using ActionJackson.Api.Sites;
 using ActionJackson.Core;
+using ActionJackson.Core.Pricing;
 using ActionJackson.Core.Validation;
 using ActionJackson.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace ActionJackson.Api.Business;
 
-// The car site's public forms: the consultation request and the quote request. The site is Car by the route that maps
-// them, never by anything in the request. Everything the client sends is untrusted and checked by the Core validators
-// first. A car quote is a request, not a price: no lines, a total of 0 and no deposit, and the admin prices it by hand in
-// the quote builder. Writes follow the lan forms' rules: one transaction across the car schema and core, the email's
+// The car site's public forms: the consultation request and the quote request, and the quote's price check. The site is Car by
+// the route that maps them, never by anything in the request. Everything the client sends is untrusted and checked by the Core
+// validators first. A car quote is a request, not a price: no lines, a total of 0 and no deposit, and the admin prices it by hand
+// in the quote builder, UNLESS the vehicle is on the car site's vehicle price list for every service asked (CarPricing, Core's
+// VehiclePricing): then it is stored priced, with its lines, still Pending for the admin to review. The calculate endpoint and the
+// create ask the same code, so they answer the same amounts for the same input and data. Writes follow the lan forms' rules: one transaction across the car schema and core, the email's
 // advisory lock first, a numbered insert that retries a taken number, and the ten-minute cooldown.
 internal sealed partial class PublicForms
 {
@@ -98,6 +101,30 @@ internal sealed partial class PublicForms
         }
     }
 
+    // The price of a car quote, as the create would store it: priced (lines and amounts) for a listed vehicle, else not priced and
+    // no amounts. Writes nothing and needs no customer.
+    public async Task<IResult> CalculateCarAsync(HttpRequest request, CancellationToken cancellationToken)
+    {
+        var (input, failure) = await JsonBody.ReadAsync<CarCalculateInput>(request, cancellationToken);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        var errors = CarCalculateValidator.Validate(input, CarOptions.Instance, NewestModelYear());
+        if (!errors.IsValid)
+        {
+            return Invalid(errors);
+        }
+
+        // Valid: every member the validator requires is present.
+        var vehicle = VehicleOf(input!.Vehicle!);
+        var chosen = input.Services!.Select(service => service!).ToList();
+        var db = SiteDbContexts.For(services, Car);
+        var result = await CarPricing.PriceAsync(db, core, vehicle.Year, vehicle.Make, vehicle.Model, chosen, input.Equipment!, cancellationToken);
+        return TypedResults.Ok(CarCalculationResponse.From(result));
+    }
+
     public async Task<IResult> CreateCarQuoteAsync(HttpContext http, CancellationToken cancellationToken)
     {
         var (input, failure) = await JsonBody.ReadAsync<CarQuoteInput>(http.Request, cancellationToken);
@@ -136,6 +163,7 @@ internal sealed partial class PublicForms
             userAgent));
 
         var db = SiteDbContexts.For(services, Car);
+        VehiclePriceResult priced = VehiclePriceResult.Request;
         try
         {
             var number = await InsertNumberedAsync(db, QuoteNumberIndex, async (assigned, token) =>
@@ -147,27 +175,50 @@ internal sealed partial class PublicForms
                     throw new CooldownException();
                 }
 
+                // Inside the transaction, and again on each attempt at a number: the price stored is the one of the data read here.
+                priced = await CarPricing.PriceAsync(db, core, vehicle.Year, vehicle.Make, vehicle.Model, quoteServices, equipment, token);
+                var calculation = priced.Calculation;
+
                 var customerId = await ReuseOrAddCustomerAsync(
                     db,
                     email,
                     () => new Customer { Name = name, Email = email, Phone = phone, CreatedAt = now, UpdatedAt = now },
                     token);
 
-                // No price and no deposit: Pending, with no lines, until the admin prices it.
-                db.Quotes.Add(new Quote
+                // Not on the price list: no price and no deposit, Pending with no lines, until the admin prices it. On the list:
+                // the lines and amounts of the calculation, stored as the admin's builder stores a priced quote, and still Pending:
+                // the admin reviews it. A car quote owes no deposit either way.
+                var quote = new Quote
                 {
                     QuoteNumber = assigned,
                     CustomerId = customerId,
                     Status = QuoteStatus.Pending,
                     Kind = kind,
-                    DiscountPercent = 0m,
-                    Subtotal = 0m,
-                    Total = 0m,
-                    Deposit = 0m,
+                    DiscountPercent = calculation?.DiscountPercent ?? 0m,
+                    Subtotal = calculation?.Subtotal ?? 0m,
+                    Total = calculation?.Total ?? 0m,
+                    Deposit = calculation?.Deposit ?? 0m,
                     Details = details,
                     CreatedAt = now,
                     UpdatedAt = now,
-                });
+                };
+                for (var i = 0; i < (calculation?.Lines.Count ?? 0); i++)
+                {
+                    var line = calculation!.Lines[i];
+                    quote.Lines.Add(new QuoteLine
+                    {
+                        CatalogItemId = line.CatalogItemId,
+                        Description = line.Description,
+                        Quantity = line.Quantity,
+                        UnitPrice = line.UnitPrice,
+                        LineTotal = line.LineTotal,
+                        IsLabor = line.IsLabor,
+                        LaborHours = line.LaborHours,
+                        SortOrder = i,
+                    });
+                }
+
+                db.Quotes.Add(quote);
 
                 // Only the admin is told: there is no customer quote email, and none is promised.
                 outbox.QueueAdmin(core, EmailTemplates.Render(new QuoteAdminModel(
@@ -177,8 +228,8 @@ internal sealed partial class PublicForms
                     name,
                     email,
                     phone,
-                    CarScopeLines(options, vehicle, quoteServices, equipment, description),
-                    null,
+                    CarScopeLines(options, vehicle, quoteServices, equipment, description, calculation is not null),
+                    calculation?.Total,
                     null,
                     [],
                     sourceIp,
@@ -188,7 +239,10 @@ internal sealed partial class PublicForms
                 await core.SaveChangesAsync(token);
             }, cancellationToken);
 
-            return Results.Json(new QuoteCreated(number, kind, 0m, 0m, 0m), statusCode: StatusCodes.Status201Created);
+            var stored = priced.Calculation is { } result && priced.Priced ? result : null;
+            return Results.Json(
+                new CarQuoteCreated(number, kind, stored is not null, stored?.Subtotal, stored?.Total, 0m),
+                statusCode: StatusCodes.Status201Created);
         }
         catch (CooldownException)
         {
@@ -212,7 +266,8 @@ internal sealed partial class PublicForms
         CarVehicleDetails vehicle,
         IReadOnlyList<string> services,
         string equipment,
-        string? description)
+        string? description,
+        bool priced)
     {
         var lines = new List<EmailLine>
         {
@@ -221,6 +276,11 @@ internal sealed partial class PublicForms
             new("Equipment", options.Quote.Equipment.LabelOf(equipment) ?? equipment),
         };
         AddText(lines, "Description", description);
+        if (priced)
+        {
+            lines.Add(new("Pricing", "Priced from the vehicle price list. Review it before you confirm."));
+        }
+
         return lines;
     }
 }

@@ -3,7 +3,7 @@ using ActionJackson.Core.Validation;
 namespace ActionJackson.Core.Pricing;
 
 // A part of a vehicle price: a catalog item of the car site, and how many of it.
-public sealed record VehiclePricePart(BuilderItem Item, decimal Quantity);
+public sealed record VehiclePriceItem(BuilderItem Item, decimal Quantity);
 
 // One row of the car site's vehicle price list, for one make and model (the caller reads the rows of the vehicle's make and
 // model keys): a service, the model years it covers (both ends included), the labor hours and the parts.
@@ -14,7 +14,7 @@ public sealed record VehiclePriceEntry(
     int YearTo,
     decimal LaborHours,
     bool IsActive,
-    IReadOnlyList<VehiclePricePart> Parts);
+    IReadOnlyList<VehiclePriceItem> Parts);
 
 // Calculation is null when the vehicle is not priced: a request that the admin prices by hand.
 public sealed record VehiclePriceResult(bool Priced, CustomQuoteCalculation? Calculation)

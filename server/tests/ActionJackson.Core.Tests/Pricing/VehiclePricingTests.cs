@@ -16,10 +16,10 @@ public class VehiclePricingTests
         int to = 2022,
         decimal hours = 0m,
         bool active = true,
-        params VehiclePricePart[] parts) =>
+        params VehiclePriceItem[] parts) =>
         new(Guid.NewGuid(), service, from, to, hours, active, parts);
 
-    private static VehiclePricePart Part(BuilderItem item, decimal quantity = 1m) => new(item, quantity);
+    private static VehiclePriceItem Part(BuilderItem item, decimal quantity = 1m) => new(item, quantity);
 
     private static VehiclePriceResult Price(
         IReadOnlyList<VehiclePriceEntry> entries,
