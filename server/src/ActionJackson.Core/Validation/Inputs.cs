@@ -107,3 +107,6 @@ public sealed record CarQuoteInput(
     string? Equipment,
     string? Description,
     string? Honeypot);
+
+// The car quote's price check, for the calculate endpoint: what the price depends on, and no customer. It writes nothing.
+public sealed record CarCalculateInput(VehicleInput? Vehicle, List<string?>? Services, string? Equipment);

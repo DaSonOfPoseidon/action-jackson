@@ -250,4 +250,44 @@ public class CarValidatorTests
         var all = errors.ToDictionary().Values.SelectMany(messages => messages);
         Assert.DoesNotContain(all, message => message.Contains("SECRET", StringComparison.Ordinal));
     }
+
+    private static ValidationErrors CheckCalculate(CarCalculateInput? input) => CarCalculateValidator.Validate(input, Options, Newest);
+
+    [Fact]
+    public void A_valid_calculate_body_has_no_errors_and_needs_no_customer()
+    {
+        Assert.True(CheckCalculate(new CarCalculateInput(Vehicle(), ["car-audio"], "we-supply")).IsValid);
+    }
+
+    [Fact]
+    public void A_missing_calculate_body_reports_the_same_keys_as_the_quote()
+    {
+        var errors = CheckCalculate(null);
+
+        Assert.Contains("vehicle.year", errors.Keys);
+        Assert.Contains("vehicle.make", errors.Keys);
+        Assert.Contains("vehicle.model", errors.Keys);
+        Assert.Contains("services", errors.Keys);
+        Assert.Contains("equipment", errors.Keys);
+        Assert.DoesNotContain("customer.email", errors.Keys);
+        Assert.DoesNotContain("honeypot", errors.Keys);
+    }
+
+    [Fact]
+    public void The_calculate_rules_are_the_quotes()
+    {
+        var input = new CarCalculateInput(Vehicle() with { Year = 1949, Make = new string('m', 41) }, ["car-audio", "car-audio", "nope"], "maybe");
+
+        var calculate = CheckCalculate(input).ToDictionary();
+        var quote = CheckQuote(Quote(input.Vehicle, [.. input.Services!], input.Equipment)).ToDictionary();
+
+        foreach (var key in calculate.Keys)
+        {
+            Assert.Equal(quote[key], calculate[key]);
+        }
+
+        Assert.Contains("services[1]", calculate.Keys);
+        Assert.Contains("services[2]", calculate.Keys);
+        Assert.Contains("equipment", calculate.Keys);
+    }
 }
