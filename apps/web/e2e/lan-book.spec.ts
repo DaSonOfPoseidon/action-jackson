@@ -5,7 +5,7 @@
 // quotes of lan-quote.spec.ts, are in that file's serial @up block.
 // What the page must say is written out here on purpose, not imported from the app.
 import type { Page } from '@playwright/test';
-import { contrastFailures, settled } from './contrast-audit';
+import { contrastFailures, scrollToTop, settled } from './contrast-audit';
 import { expect, test } from './fixtures';
 import { axeViolations, hydrated } from './lan-helpers';
 import { isBeacon, pageUrl } from './sites';
@@ -46,7 +46,7 @@ async function open(page: Page, path = '/book'): Promise<void> {
 
 // The audits run on a full-page screenshot with text boxes in page coordinates, and the header is sticky: see lan-quote.spec.ts.
 async function atTop(page: Page): Promise<void> {
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await scrollToTop(page);
   await settled(page);
 }
 

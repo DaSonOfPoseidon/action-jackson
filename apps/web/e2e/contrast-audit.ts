@@ -169,37 +169,74 @@ export async function settled(page: Page): Promise<void> {
   );
 }
 
+// Scrolls to the top of the page and waits until it is there. lan sets `scroll-behavior: smooth` on the page, so a plain
+// scrollTo(0, 0) only starts a scroll that is not finished when it returns (and a smooth scroll that the page started earlier,
+// for a focused heading, may still be running and leaves the page 1px down): the audit would then read a sticky header drawn
+// over text lower down. So an instant scroll is issued every frame (it cancels a smooth one that is pending, even while the
+// page still reads 0), until the page has read (0, 0) on 5 frames in a row.
+export async function scrollToTop(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    let held = 0;
+    for (let frame = 0; held < 5; frame++) {
+      if (frame > 600) {
+        throw new Error(`the page did not stay at the top: it is at (${scrollX}, ${scrollY})`);
+      }
+      scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      held = scrollY === 0 && scrollX === 0 ? held + 1 : 0;
+    }
+  });
+}
+
+// Two animation frames: the style and the layout of what was just changed are computed and drawn.
+async function frames(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
 // The text runs of the page that fall short, at both ends of the endless animations (the mesh drifts, a glow pulses).
 export async function contrastFailures(page: Page, browser: Browser): Promise<Failure[]> {
   const failures = new Map<string, Failure>();
   const blank = await browser.newPage();
   try {
-    for (const phase of [0, 4000]) {
-      await page.evaluate((time) => {
-        for (const animation of document.getAnimations()) {
-          if (animation.effect?.getComputedTiming().iterations === Infinity) {
-            animation.pause();
-            animation.currentTime = time;
+    // The page must stop moving before anything is read (issue #53). The page is at the top (a smooth scroll still running
+    // moved the sticky header over text lower down, and the boxes read no longer matched the pixels), the pointer is parked
+    // outside the page (one left over a button starts that button's hover transition when the page scrolls under it), and
+    // every transition is off for the whole sample: one in flight jumps to its end value, and nothing starts another. The
+    // endless animations are paused at the two ends of their loop below; they only move a decoration, never a text colour.
+    await page.mouse.move(-1, -1);
+    await scrollToTop(page);
+    const noTransitions = await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' });
+    try {
+      for (const phase of [0, 4000]) {
+        await page.evaluate((time) => {
+          for (const animation of document.getAnimations()) {
+            if (animation.effect?.getComputedTiming().iterations === Infinity) {
+              animation.pause();
+              animation.currentTime = time;
+            }
           }
-        }
-      }, phase);
-      const runs = await page.evaluate(collectTextRuns);
-      const style = await page.addStyleTag({ content: '*, *::before, *::after { color: transparent !important; text-shadow: none !important; transition: none !important; }' });
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const png = (await page.screenshot({ fullPage: true, animations: 'allow' })).toString('base64');
-      await style.evaluate((element) => element.remove());
-      // The text colours come back by transition (a link fades over 150ms): read them only when they have settled.
-      await settled(page);
-      const results = await blank.evaluate(worstContrasts, { png, runs });
-      for (const result of results) {
-        if (result.ratio < result.needed) {
-          const key = `${result.text}|${Math.round(result.at.y / 50)}`;
-          const previous = failures.get(key);
-          if (!previous || result.ratio < previous.ratio) {
-            failures.set(key, { text: result.text, ratio: Math.round(result.ratio * 100) / 100, needed: result.needed, where: `(${Math.round(result.at.x)}, ${Math.round(result.at.y)})`, colors: result.colors });
+        }, phase);
+        await settled(page);
+        await frames(page);
+        // The text colours and the pixels both come from this one settled state.
+        const runs = await page.evaluate(collectTextRuns);
+        const hide = await page.addStyleTag({ content: '*, *::before, *::after { color: transparent !important; text-shadow: none !important; }' });
+        await frames(page);
+        const png = (await page.screenshot({ fullPage: true, animations: 'allow' })).toString('base64');
+        await hide.evaluate((element) => element.remove());
+        const results = await blank.evaluate(worstContrasts, { png, runs });
+        for (const result of results) {
+          if (result.ratio < result.needed) {
+            const key = `${result.text}|${Math.round(result.at.y / 50)}`;
+            const previous = failures.get(key);
+            if (!previous || result.ratio < previous.ratio) {
+              failures.set(key, { text: result.text, ratio: Math.round(result.ratio * 100) / 100, needed: result.needed, where: `(${Math.round(result.at.x)}, ${Math.round(result.at.y)})`, colors: result.colors });
+            }
           }
         }
       }
+    } finally {
+      await noTransitions.evaluate((element) => element.remove());
     }
   } finally {
     await blank.close();
