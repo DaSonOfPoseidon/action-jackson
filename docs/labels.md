@@ -49,17 +49,28 @@ write access to the repo (GitHub's `authorAssociation` `OWNER`, `MEMBER` or `COL
 **untriaged**, whatever labels it has: an issue that got any comment after its triage comment (a new failure scenario
 goes in a comment, never only in an edit of the body), a hand-filed issue (the issue forms add only a type), and a gate or Codex P3,
 which `.github/claude-ship/p3-labels` files with `priority:p3`, `status:ready`, the area of its file and the fallback `launch:after`
-but no triage comment. This lists the untriaged issues:
+but no triage comment. This lists the untriaged issues (GraphQL, because `gh issue list --json comments` reads only an issue's first 100 comments, and the latest is the one that counts):
 
 ```sh
-gh issue list --state open --limit 500 --json number,body,labels,comments --jq '
-  .[] | select(.body | contains("<!-- implementation-checklist") | not)
-  | [.labels[].name] as $l
-  | (.comments | last // {}) as $c
+gh api graphql --paginate -F owner='{owner}' -F name='{repo}' -f query='
+  query($owner: String!, $name: String!, $endCursor: String) {
+    repository(owner: $owner, name: $name) {
+      issues(states: OPEN, first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          number body
+          labels(first: 100) { totalCount nodes { name } }
+          comments(last: 1) { nodes { body authorAssociation } }
+        } } } }' --jq '
+  .data.repository.issues.nodes[]
+  | select(.body | contains("<!-- implementation-checklist") | not)
+  | [.labels.nodes[].name] as $l
+  | (.comments.nodes | last // {}) as $c
   | (if ($c.authorAssociation // "") | IN("OWNER", "MEMBER", "COLLABORATOR") then $c.body else "" end) as $t
   | ([$l[] | select(startswith("launch:"))]) as $launch
   | select(
-      ([$l[] | select(. == "bug" or . == "enhancement" or . == "documentation")] | length) != 1
+      .labels.totalCount > 100
+      or ([$l[] | select(. == "bug" or . == "enhancement" or . == "documentation")] | length) != 1
       or ([$l[] | select(startswith("priority:"))] | length) != 1
       or ([$l[] | select(startswith("area:"))] | length) != 1
       or ([$l[] | select(startswith("status:"))] | length) != 1
