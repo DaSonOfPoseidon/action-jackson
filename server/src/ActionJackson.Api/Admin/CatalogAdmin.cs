@@ -4,6 +4,7 @@ using ActionJackson.Api.Business;
 using ActionJackson.Api.Platform;
 using ActionJackson.Api.Sites;
 using ActionJackson.Core;
+using ActionJackson.Core.Pricing;
 using ActionJackson.Core.Validation;
 using ActionJackson.Data;
 using ActionJackson.Data.Entities;
@@ -572,7 +573,9 @@ public sealed class CatalogAdmin(
     {
         // First, like a save of a parts list, and held to the end of the transaction: a save that started earlier has committed
         // when the item is read, so the used-by checks below see its parts, and one that starts later waits and finds the item
-        // gone. Only the saves of parts lists are kept out: another writer of the item's own row (an edit, the active switch)
+        // gone. The saves of a vehicle price (the car site's price list, which names items as parts) take this lock too, after their
+        // own: that is the one order everywhere, so the two never wait on each other in turn. Only the saves of parts lists and of
+        // vehicle prices are kept out: another writer of the item's own row (an edit, the active switch)
         // is told apart by the version check below, and a part row made by a path that skips this lock is the backstop's case.
         await LockPartsAsync(db, site, cancellationToken);
 
@@ -589,7 +592,7 @@ public sealed class CatalogAdmin(
         }
 
         // Only a superadmin gets here (the route says so): who may delete is not asked again.
-        if (DeleteBlock(site, current.Code, isSuperAdmin: true, await UsedByAsync(db, id, cancellationToken)) is { } blocked)
+        if (DeleteBlock(site, current.Code, isSuperAdmin: true, await UsedByAsync(db, id, cancellationToken), await UsedByPricesAsync(db, id, cancellationToken)) is { } blocked)
         {
             return Conflict(blocked);
         }
@@ -605,7 +608,7 @@ public sealed class CatalogAdmin(
             return Conflict(ChangedSentence);
         }
 
-        if (DeleteBlock(site, current.Code, isSuperAdmin: true, await UsedByAsync(db, id, cancellationToken)) is { } usedNow)
+        if (DeleteBlock(site, current.Code, isSuperAdmin: true, await UsedByAsync(db, id, cancellationToken), await UsedByPricesAsync(db, id, cancellationToken)) is { } usedNow)
         {
             throw new AdminRefusedException(Conflict(usedNow));
         }
@@ -673,7 +676,7 @@ public sealed class CatalogAdmin(
 
         parts = [.. parts.OrderBy(part => part.Code, StringComparer.Ordinal)];
         usedBy = [.. usedBy.OrderBy(part => part.Code, StringComparer.Ordinal)];
-        var blocked = DeleteBlock(site, item.Code, isSuperAdmin, [.. usedBy.Select(part => part.Code)]);
+        var blocked = DeleteBlock(site, item.Code, isSuperAdmin, [.. usedBy.Select(part => part.Code)], await UsedByPricesAsync(db, id, cancellationToken));
         var isProtected = CatalogRules.IsProtected(item.Code);
         return new CatalogDetail(
             site.Schema(),
@@ -746,6 +749,16 @@ public sealed class CatalogAdmin(
             select new { part.ComponentId, parent.Code })
             .ToListAsync(cancellationToken);
         var usedBy = uses.GroupBy(use => use.ComponentId).ToDictionary(group => group.Key, group => (IReadOnlyList<string>)[.. group.Select(use => use.Code)]);
+        var priceUses = await (
+            from part in db.VehiclePriceParts.AsNoTracking()
+            join price in db.VehiclePrices.AsNoTracking() on part.VehiclePriceId equals price.Id
+            select new { part.CatalogItemId, price.Make, price.Model, price.YearFrom, price.YearTo, price.Service, price.Id })
+            .ToListAsync(cancellationToken);
+        var usedByPrices = priceUses
+            .GroupBy(use => use.CatalogItemId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<string>)PriceNames(group.Select(use => (use.Make, use.Model, use.YearFrom, use.YearTo, use.Service, use.Id))));
 
         var listed = rows
             .OrderBy(item => item.Category, StringComparer.Ordinal)
@@ -763,7 +776,7 @@ public sealed class CatalogAdmin(
                 item.SortOrder,
                 CatalogRules.IsProtected(item.Code),
                 DatabaseSeed.IsSeededCatalogCode(site, item.Code),
-                DeleteBlock(site, item.Code, isSuperAdmin, usedBy.GetValueOrDefault(item.Id) ?? []) is null,
+                DeleteBlock(site, item.Code, isSuperAdmin, usedBy.GetValueOrDefault(item.Id) ?? [], usedByPrices.GetValueOrDefault(item.Id) ?? []) is null,
                 counts.GetValueOrDefault(item.Id),
                 item.UpdatedAt))
             .ToList();
@@ -782,7 +795,12 @@ public sealed class CatalogAdmin(
 
     // Why an item cannot be deleted by this user, or null when it can. The one copy: the list's flag, the detail's reason and the
     // delete's refusal all ask it.
-    internal static string? DeleteBlock(Site site, string code, bool isSuperAdmin, IReadOnlyList<string> usedBy)
+    internal static string? DeleteBlock(
+        Site site,
+        string code,
+        bool isSuperAdmin,
+        IReadOnlyList<string> usedBy,
+        IReadOnlyList<string> usedByPrices)
     {
         if (!isSuperAdmin)
         {
@@ -807,8 +825,41 @@ public sealed class CatalogAdmin(
             return $"{names}{more} {(ordered.Count == 1 ? "has" : "have")} this item as a part. Remove it from the parts list first.";
         }
 
+        // The car site's vehicle price list names catalog items as parts (ON DELETE RESTRICT), so an item a price uses stays until it
+        // is taken off that price.
+        if (usedByPrices.Count > 0)
+        {
+            var names = string.Join(", ", usedByPrices.Take(5));
+            var more = usedByPrices.Count > 5 ? $" and {(usedByPrices.Count - 5).ToString(CultureInfo.InvariantCulture)} more" : "";
+            return $"The vehicle {(usedByPrices.Count == 1 ? "price" : "prices")} {names}{more} {(usedByPrices.Count == 1 ? "uses" : "use")} this item as a part. Remove it from {(usedByPrices.Count == 1 ? "that price" : "those prices")} first.";
+        }
+
         return null;
     }
+
+    // The vehicle prices that name this item as a part, as the admin reads them ("2018-2022 Honda Civic (Car audio)"), in a
+    // stable order. Read after the parts lock in a delete, so a save of a price that started earlier has committed.
+    private static async Task<List<string>> UsedByPricesAsync(BusinessDbContext db, Guid id, CancellationToken cancellationToken)
+    {
+        var rows = await (
+            from part in db.VehiclePriceParts.AsNoTracking()
+            where part.CatalogItemId == id
+            join price in db.VehiclePrices.AsNoTracking() on part.VehiclePriceId equals price.Id
+            select new { price.Make, price.Model, price.YearFrom, price.YearTo, price.Service, price.Id })
+            .ToListAsync(cancellationToken);
+        return PriceNames(rows.Select(row => (row.Make, row.Model, row.YearFrom, row.YearTo, row.Service, row.Id)));
+    }
+
+    private static List<string> PriceNames(IEnumerable<(string Make, string Model, int YearFrom, int YearTo, string Service, Guid Id)> rows) =>
+    [
+        .. rows
+            .OrderBy(row => row.Make, StringComparer.Ordinal)
+            .ThenBy(row => row.Model, StringComparer.Ordinal)
+            .ThenBy(row => row.Service, StringComparer.Ordinal)
+            .ThenBy(row => row.YearFrom)
+            .ThenBy(row => row.Id)
+            .Select(row => VehiclePricing.Describe(row.YearFrom, row.YearTo, row.Make, row.Model, CarOptions.Instance.Quote.Services.LabelOf(row.Service) ?? row.Service)),
+    ];
 
     // The names of the fields whose value the edit changes, in the form's order.
     private static List<string> ChangedFields(CatalogItem current, CatalogFields next)
@@ -840,7 +891,7 @@ public sealed class CatalogAdmin(
     private static IReadOnlyList<string> UnitTypeNames() => [.. CatalogRules.EditableUnitTypes.Select(type => type.ToString())];
 
     // Held until the transaction ends: two saves of a site's parts lists take turns.
-    private static Task LockPartsAsync(BusinessDbContext db, Site site, CancellationToken cancellationToken)
+    internal static Task LockPartsAsync(BusinessDbContext db, Site site, CancellationToken cancellationToken)
     {
         var key = $"{site.Schema()}:catalog-parts";
         return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
@@ -849,7 +900,7 @@ public sealed class CatalogAdmin(
     // A part row that points at a missing item (23503), or an item that a part row still points at (23001: the keys are
     // ON DELETE RESTRICT, which Postgres reports as a restrict violation, not as a foreign key violation). The error may be
     // wrapped, so the whole chain is read.
-    private static bool IsForeignKeyViolation(Exception error)
+    internal static bool IsForeignKeyViolation(Exception error)
     {
         for (var e = error; e is not null; e = e.InnerException)
         {
@@ -864,7 +915,7 @@ public sealed class CatalogAdmin(
 
     private static bool IsSuperAdmin(HttpContext http) => http.User.IsInRole(AdminRoles.SuperAdmin);
 
-    private static (string Actor, string Ip) Who(HttpContext http) =>
+    internal static (string Actor, string Ip) Who(HttpContext http) =>
         (http.User.FindFirstValue(ClaimTypes.Email) ?? http.User.Identity?.Name ?? AuditActions.Anonymous, http.GetClientIp().ToString());
 
     // The id is a hyphenated GUID that is not all zeros (anything else cannot name a row), and the site is lan or car.

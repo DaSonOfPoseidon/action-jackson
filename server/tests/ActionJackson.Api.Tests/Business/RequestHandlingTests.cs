@@ -179,14 +179,15 @@ public class RequestHandlingTests(TestDatabase database) : IClassFixture<TestDat
         // Car shares lan's policies, which are per client address, not per site.
         Assert.Equal(RateLimitPolicies.ConsultationCreate, PolicyOf(endpoints, "/api/car/consultations"));
         Assert.Equal(RateLimitPolicies.QuoteCreate, PolicyOf(endpoints, "/api/car/quotes"));
+        Assert.Equal(RateLimitPolicies.QuoteCalculate, PolicyOf(endpoints, "/api/car/quotes/calculate"));
         Assert.Equal(RateLimitPolicies.Booking, PolicyOf(endpoints, "/api/car/appointments"));
         Assert.Equal(RateLimitPolicies.CatalogRead, PolicyOf(endpoints, "/api/car/availability"));
     }
 
     [DbFact]
-    public async Task Only_the_lan_and_car_routes_are_mapped_and_car_has_no_price_routes()
+    public async Task Only_the_lan_and_car_routes_are_mapped_and_car_has_no_published_price_list()
     {
-        foreach (var path in new[] { "/api/car/quotes/pricing", "/api/car/quotes/calculate", "/api/main/consultations", "/api/main/availability", "/api/dev/quotes", "/api/consultations", "/api/lan", "/api/car" })
+        foreach (var path in new[] { "/api/car/quotes/pricing", "/api/main/consultations", "/api/main/availability", "/api/dev/quotes", "/api/consultations", "/api/lan", "/api/car" })
         {
             using var response = await host.Get(path);
 

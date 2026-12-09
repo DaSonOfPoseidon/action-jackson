@@ -198,6 +198,38 @@ public static class AdminEndpoints
                 catalog.DeleteAsync(site, id, http, cancellationToken))
             .RequireAuthorization(AdminPolicies.SuperAdmin);
 
+        // The car site's vehicle price list: the make, model, years and service that price a car quote at once. The handler checks that
+        // the site is exactly car (lan has the table, unused, and no route) and the id is a GUID. Any admin may change it.
+        admin.MapGet(
+            "/{site}/vehicle-prices",
+            (VehiclePriceAdmin prices, string site, HttpContext http, CancellationToken cancellationToken) =>
+                prices.ListAsync(site, http, cancellationToken));
+
+        admin.MapPost(
+            "/{site}/vehicle-prices",
+            (VehiclePriceAdmin prices, string site, HttpContext http, CancellationToken cancellationToken) =>
+                prices.CreateAsync(site, http, cancellationToken));
+
+        admin.MapGet(
+            "/{site}/vehicle-prices/{id}",
+            (VehiclePriceAdmin prices, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                prices.GetAsync(site, id, http, cancellationToken));
+
+        admin.MapPut(
+            "/{site}/vehicle-prices/{id}",
+            (VehiclePriceAdmin prices, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                prices.PutAsync(site, id, http, cancellationToken));
+
+        admin.MapPatch(
+            "/{site}/vehicle-prices/{id}/active",
+            (VehiclePriceAdmin prices, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                prices.PatchActiveAsync(site, id, http, cancellationToken));
+
+        admin.MapDelete(
+            "/{site}/vehicle-prices/{id}",
+            (VehiclePriceAdmin prices, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                prices.DeleteAsync(site, id, http, cancellationToken));
+
         // The telemetry the public sites and the API reported: views per day with the top pages, referrers, countries and devices,
         // and the errors, grouped. Read-only. `telemetry` is a literal segment, so it is never taken for a site. The window, the
         // cursor, the source and the id are checked in the handler.

@@ -228,6 +228,13 @@ public class VehiclePricingTests
     }
 
     [Fact]
+    public void An_entry_is_named_with_its_years_vehicle_and_service()
+    {
+        Assert.Equal("2018–2022 Honda Civic (Car audio)", VehiclePricing.Describe(2018, 2022, "Honda", "Civic", "Car audio"));
+        Assert.Equal("2020 Honda Civic (Car audio)", VehiclePricing.Describe(2020, 2020, "Honda", "Civic", "Car audio"));
+    }
+
+    [Fact]
     public void FindOverlap_counts_an_inactive_entry()
     {
         var off = Entry("car-audio", 2018, 2022, active: false, parts: [Part(Item("A", 1m))]);

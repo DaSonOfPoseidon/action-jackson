@@ -96,6 +96,16 @@ public static class VehiclePricing
 
     public static bool Holds(VehiclePriceEntry entry, int year) => year >= entry.YearFrom && year <= entry.YearTo;
 
+    // How an entry is named in a sentence: "2018-2022 Honda Civic (Car audio)", with an en dash, or "2020 Honda Civic (Car audio)"
+    // for one year. The one copy: the overlap refusal and the catalog's delete refusal both say it.
+    public static string Describe(int yearFrom, int yearTo, string make, string model, string serviceLabel)
+    {
+        var years = yearFrom == yearTo
+            ? yearFrom.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : $"{yearFrom.ToString(System.Globalization.CultureInfo.InvariantCulture)}–{yearTo.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        return $"{years} {make} {model} ({serviceLabel})";
+    }
+
     // Why an entry cannot be priced now, or null when it can: the one copy, read by the matcher and by the admin's detail.
     public static string? Problem(VehiclePriceEntry entry, decimal? laborRate)
     {
