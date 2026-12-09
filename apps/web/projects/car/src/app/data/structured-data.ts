@@ -7,7 +7,7 @@ import { SERVICES } from './services';
 
 const url = (path: string): string => canonicalUrl('car', path);
 
-const BUSINESS_NAME = 'Action Jackson Car Audio & Remote Start';
+const BUSINESS_NAME = 'Action Jackson Installs';
 
 export function localBusiness(): Record<string, unknown> {
   return {

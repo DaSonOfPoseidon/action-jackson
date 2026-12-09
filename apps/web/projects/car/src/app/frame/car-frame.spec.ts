@@ -31,6 +31,13 @@ describe('CarFrame', () => {
     expect(hrefs.filter((href) => /^https?:/.test(href))).toEqual([]);
   });
 
+  it('names the business Action Jackson Installs in the header, with no "Car" in the name', async () => {
+    const root = await render();
+    const brand = root.querySelector('header a.brand')!;
+    expect(brand.textContent!.replace(/\s+/g, ' ').trim()).toBe('Action Jackson Installs');
+    expect(brand.getAttribute('href')).toBe('/');
+  });
+
   it('has the primary navigation with the services menu, About, Book and Get a quote, and a mobile menu with every link', async () => {
     const root = await render();
     const desktop = root.querySelector('nav.nav-desktop')!;
@@ -48,7 +55,7 @@ describe('CarFrame', () => {
   it('has a slim footer with the year, the placeholder service area and the links', async () => {
     const root = await render();
     const footer = root.querySelector('footer')!;
-    expect(footer.textContent!.replace(/\s+/g, ' ')).toContain(`© ${new Date().getFullYear()} Action Jackson Car. PLACEHOLDER service area.`);
+    expect(footer.textContent!.replace(/\s+/g, ' ')).toContain(`© ${new Date().getFullYear()} Action Jackson Installs. PLACEHOLDER service area.`);
     expect(footer.querySelectorAll('.ph').length).toBe(1);
     expect([...footer.querySelectorAll('nav a')].map((a) => a.getAttribute('href'))).toEqual([...SERVICES.map((s) => s.path), '/about', '/get-started']);
   });

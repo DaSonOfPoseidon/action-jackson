@@ -22,8 +22,8 @@ export const SITE_META: Readonly<Record<SiteKey, SiteMeta>> = {
     description: 'Home networking installs by Action Jackson: wired and wireless networks, cameras and media panels.',
   },
   car: {
-    name: 'Action Jackson · Car Audio & Remote Start',
-    titleSuffix: 'Action Jackson Car Audio & Remote Start',
+    name: 'Action Jackson Installs · Car Audio & Remote Start',
+    titleSuffix: 'Action Jackson Installs',
     description: 'Car audio and remote-start installs by Action Jackson.',
   },
   dev: {

@@ -11,7 +11,7 @@ import { Text } from '../ui/text';
   template: `
     <footer class="site-footer wrap">
       <p class="footer-name">
-        &copy; {{ year }} Action Jackson Car. <aj-text value="PLACEHOLDER service area." />
+        &copy; {{ year }} Action Jackson Installs. <aj-text value="PLACEHOLDER service area." />
       </p>
       <nav aria-label="Footer">
         <ul>

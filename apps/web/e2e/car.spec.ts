@@ -8,7 +8,7 @@ import { axeViolations, hydrated } from './lan-helpers';
 
 const HOST = 'car.localhost';
 const PRODUCTION = 'car.actionjacksoninstalls.com';
-const SUFFIX = 'Action Jackson Car Audio & Remote Start';
+const SUFFIX = 'Action Jackson Installs';
 
 interface Route {
   readonly path: string;
@@ -161,7 +161,7 @@ test.describe('car pages', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(pageUrl(HOST));
     const header = page.locator('header');
-    await expect(header.getByRole('link', { name: 'Action Jackson Car' })).toHaveAttribute('href', '/');
+    await expect(header.getByRole('link', { name: 'Action Jackson Installs' })).toHaveAttribute('href', '/');
     const nav = primaryNav(page);
     await expect(nav.locator('summary.services-toggle')).toHaveText('Services');
     await expect(nav.getByRole('link', { name: 'About', exact: true })).toHaveAttribute('href', '/about');
@@ -224,7 +224,7 @@ test.describe('car pages', () => {
   test('the footer has the year, the placeholder service area and the links, in one slim row', async ({ page }) => {
     await page.goto(pageUrl(HOST));
     const footer = page.locator('footer');
-    await expect(footer).toContainText(`© ${new Date().getFullYear()} Action Jackson Car. PLACEHOLDER service area.`);
+    await expect(footer).toContainText(`© ${new Date().getFullYear()} Action Jackson Installs. PLACEHOLDER service area.`);
     for (const link of SERVICE_LINKS) {
       await expect(footer.getByRole('link', { name: link.name, exact: true })).toHaveAttribute('href', link.href);
     }
@@ -442,7 +442,7 @@ test.describe('car pages', () => {
     const response = await page.goto(url);
     expect(response?.status()).toBe(404);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
-    await expect(page.locator('header').getByRole('link', { name: 'Action Jackson Car' })).toBeVisible();
+    await expect(page.locator('header').getByRole('link', { name: 'Action Jackson Installs' })).toBeVisible();
     await expect(page.locator('footer')).toContainText('PLACEHOLDER service area.');
     expect(await watched.problems([url])).toEqual([]);
   });

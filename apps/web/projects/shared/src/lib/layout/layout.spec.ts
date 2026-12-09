@@ -47,7 +47,7 @@ describe('SiteFrame', () => {
     expect(main.querySelector('#content')!.textContent).toBe('Hello');
     expect(root.querySelectorAll('main').length).toBe(1);
     const footer = root.querySelector('footer')!.textContent!.replace(/\s+/g, ' ').trim();
-    expect(footer).toBe(`© ${new Date().getFullYear()} Action Jackson · Car Audio & Remote Start`);
+    expect(footer).toBe(`© ${new Date().getFullYear()} Action Jackson Installs · Car Audio & Remote Start`);
   });
 
   it('puts the skip link before everything else, so it is the first tab stop', async () => {

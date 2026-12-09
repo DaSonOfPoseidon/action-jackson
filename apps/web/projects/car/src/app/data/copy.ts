@@ -49,7 +49,7 @@ export const HOME_FAQS: readonly Faq[] = [OWN_PARTS_FAQ, PRICE_LIST_FAQ, BOOKING
 
 export const ABOUT_META = {
   title: 'About',
-  description: 'About Action Jackson Car Audio & Remote Start: who does the work and where.',
+  description: 'About Action Jackson Installs: who does the car work and where.',
 } as const;
 
 export const ABOUT = {

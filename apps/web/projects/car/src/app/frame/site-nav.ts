@@ -16,7 +16,7 @@ import { SERVICES } from '../data/services';
   host: { '(document:keydown.escape)': 'onEscape()', '(document:click)': 'onClick($event)' },
   template: `
     <div class="site-bar wrap">
-      <a class="brand" routerLink="/">Action Jackson <b>Car</b></a>
+      <a class="brand" routerLink="/">Action Jackson <b>Installs</b></a>
 
       <nav class="nav-desktop" aria-label="Primary">
         <details class="services-menu">

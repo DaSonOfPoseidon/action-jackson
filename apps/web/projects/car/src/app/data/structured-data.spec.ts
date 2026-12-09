@@ -6,6 +6,7 @@ describe('the car structured data', () => {
   it('names the business at the site\'s canonical address and lists the contract\'s services', () => {
     const business = localBusiness();
     expect(business['@type']).toBe('LocalBusiness');
+    expect(business['name']).toBe('Action Jackson Installs');
     expect(business['url']).toBe('https://car.actionjacksoninstalls.com/');
     expect(business['serviceType']).toEqual(SERVICES.map((s) => s.label));
   });
