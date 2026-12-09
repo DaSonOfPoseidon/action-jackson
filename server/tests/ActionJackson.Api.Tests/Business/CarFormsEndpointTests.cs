@@ -179,10 +179,13 @@ public class CarFormsEndpointTests(TestDatabase database) : IClassFixture<TestDa
         var number = body.GetProperty("quoteNumber").GetString()!;
         Assert.Matches("^[0-9]{8}$", number);
         Assert.Equal("car-install", body.GetProperty("kind").GetString());
-        Assert.Equal(0m, body.GetProperty("subtotal").GetDecimal());
-        Assert.Equal(0m, body.GetProperty("total").GetDecimal());
+
+        // A request, not a price: no amounts at all (a 0 is never sent as a price), and no deposit.
+        Assert.False(body.GetProperty("priced").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("subtotal").ValueKind);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("total").ValueKind);
         Assert.Equal(0m, body.GetProperty("deposit").GetDecimal());
-        Assert.Equal(5, body.EnumerateObject().Count());
+        Assert.Equal(6, body.EnumerateObject().Count());
         Assert.DoesNotContain("\"id\"", raw, StringComparison.OrdinalIgnoreCase);
 
         await using var car = database.Car();
@@ -360,13 +363,11 @@ public class CarFormsEndpointTests(TestDatabase database) : IClassFixture<TestDa
         await FormsHost.AssertProblem(response, HttpStatusCode.RequestEntityTooLarge);
     }
 
-    [DbTheory]
-    [InlineData("/api/car/quotes/calculate")]
-    [InlineData("/api/car/quotes/pricing")]
-    public async Task There_is_no_price_endpoint_for_car_yet(string path)
+    [DbFact]
+    public async Task The_vehicle_price_list_is_never_published_for_car()
     {
-        using var post = await host.Post(path, CarForms.Quote());
-        using var get = await host.Get(path);
+        using var post = await host.Post("/api/car/quotes/pricing", CarForms.Quote());
+        using var get = await host.Get("/api/car/quotes/pricing");
 
         await FormsHost.AssertProblem(post, HttpStatusCode.NotFound);
         await FormsHost.AssertProblem(get, HttpStatusCode.NotFound);

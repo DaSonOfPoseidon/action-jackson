@@ -998,6 +998,106 @@ namespace ActionJackson.Data.Migrations.Car
                         });
                 });
 
+            modelBuilder.Entity("ActionJackson.Data.Entities.VehiclePrice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<decimal>("LaborHours")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("labor_hours");
+
+                    b.Property<string>("Make")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("make");
+
+                    b.Property<string>("MakeKey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("make_key");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("model");
+
+                    b.Property<string>("ModelKey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("model_key");
+
+                    b.Property<string>("Service")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("service");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("YearFrom")
+                        .HasColumnType("integer")
+                        .HasColumnName("year_from");
+
+                    b.Property<int>("YearTo")
+                        .HasColumnType("integer")
+                        .HasColumnName("year_to");
+
+                    b.HasKey("Id")
+                        .HasName("pk_vehicle_prices");
+
+                    b.HasIndex("MakeKey", "ModelKey", "Service")
+                        .HasDatabaseName("ix_vehicle_prices_match");
+
+                    b.ToTable("vehicle_prices", "car", t =>
+                        {
+                            t.HasCheckConstraint("ck_vehicle_prices_keys", "make_key <> '' AND model_key <> ''");
+
+                            t.HasCheckConstraint("ck_vehicle_prices_labor_hours", "labor_hours >= 0");
+
+                            t.HasCheckConstraint("ck_vehicle_prices_years", "year_from <= year_to");
+                        });
+                });
+
+            modelBuilder.Entity("ActionJackson.Data.Entities.VehiclePricePart", b =>
+                {
+                    b.Property<Guid>("VehiclePriceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vehicle_price_id");
+
+                    b.Property<Guid>("CatalogItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("catalog_item_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("quantity");
+
+                    b.HasKey("VehiclePriceId", "CatalogItemId")
+                        .HasName("pk_vehicle_price_parts");
+
+                    b.HasIndex("CatalogItemId")
+                        .HasDatabaseName("ix_vehicle_price_parts_catalog_item_id");
+
+                    b.ToTable("vehicle_price_parts", "car", t =>
+                        {
+                            t.HasCheckConstraint("ck_vehicle_price_parts_quantity", "quantity > 0");
+                        });
+                });
+
             modelBuilder.Entity("ActionJackson.Data.Entities.Appointment", b =>
                 {
                     b.HasOne("ActionJackson.Data.Entities.Customer", null)
@@ -1108,6 +1208,23 @@ namespace ActionJackson.Data.Migrations.Car
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_quote_lines_quotes_quote_id");
+                });
+
+            modelBuilder.Entity("ActionJackson.Data.Entities.VehiclePricePart", b =>
+                {
+                    b.HasOne("ActionJackson.Data.Entities.CatalogItem", null)
+                        .WithMany()
+                        .HasForeignKey("CatalogItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_vehicle_price_parts_catalog_items_catalog_item_id");
+
+                    b.HasOne("ActionJackson.Data.Entities.VehiclePrice", null)
+                        .WithMany()
+                        .HasForeignKey("VehiclePriceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_vehicle_price_parts_vehicle_prices_vehicle_price_id");
                 });
 
             modelBuilder.Entity("ActionJackson.Data.Entities.Appointment", b =>

@@ -30,6 +30,10 @@ public static class AuditActions
     public const string CatalogActive = "catalog-active";
     public const string CatalogComponents = "catalog-components";
     public const string CatalogDelete = "catalog-delete";
+    public const string VehiclePriceCreate = "vehicle-price-create";
+    public const string VehiclePriceUpdate = "vehicle-price-update";
+    public const string VehiclePriceActive = "vehicle-price-active";
+    public const string VehiclePriceDelete = "vehicle-price-delete";
 
     // What the audit rows of a user are about (core.audit_log.entity_type).
     public const string UserEntity = "user";
@@ -40,6 +44,7 @@ public static class AuditActions
     public const string AvailabilityEntity = "availability";
     public const string SettingsEntity = "settings";
     public const string CatalogEntity = "catalog-item";
+    public const string VehiclePriceEntity = "vehicle-price";
 
     // The entity id of the audit row of a site's labor rate (the one setting the admin edits).
     public const string LaborRateId = "labor-rate";

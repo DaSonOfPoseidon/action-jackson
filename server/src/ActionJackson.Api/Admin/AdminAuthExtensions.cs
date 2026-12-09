@@ -66,6 +66,7 @@ public static class AdminAuthExtensions
         services.AddScoped<AvailabilityAdmin>();
         services.AddScoped<SettingsAdmin>();
         services.AddScoped<CatalogAdmin>();
+        services.AddScoped<VehiclePriceAdmin>();
         services.AddScoped<TelemetryAdmin>();
         services.AddScoped<PerformanceAdmin>();
         services.AddScoped<HostStatusAdmin>();

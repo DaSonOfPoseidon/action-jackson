@@ -96,7 +96,8 @@ public class ModelInvariantTests
             {
                 "appointment_history", "appointments", "attachments", "availability_rules", "blackout_dates",
                 "catalog_item_components", "catalog_items", "consultation_requests", "customers", "invoice_lines",
-                "invoices", "payments", "quote_lines", "quotes", "service_packages", "testimonials",
+                "invoices", "payments", "quote_lines", "quotes", "service_packages", "testimonials", "vehicle_price_parts",
+                "vehicle_prices",
             },
             tables);
     }

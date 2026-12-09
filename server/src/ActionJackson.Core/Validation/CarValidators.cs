@@ -36,17 +36,26 @@ public static class CarQuoteValidator
         CustomerRules.Validate(input?.Customer, errors);
         FieldRules.InList(errors, "kind", input?.Kind, options.Quote.Kinds, "kind");
         CarRules.Vehicle(errors, input?.Vehicle, options, newestYear);
-        FieldRules.ChoiceList(
-            errors,
-            "services",
-            input?.Services,
-            options.Quote.Services,
-            options.Limits.Services.Min,
-            options.Limits.Services.Max,
-            "services");
-        FieldRules.InList(errors, "equipment", input?.Equipment, options.Quote.Equipment, "equipment option");
+        CarRules.Services(errors, input?.Services, options);
+        CarRules.Equipment(errors, input?.Equipment, options);
         FieldRules.OptionalText(errors, "description", input?.Description, options.Limits.TextLength, "Description");
         FieldRules.Honeypot(errors, input?.Honeypot);
+        return errors;
+    }
+}
+
+// Checks the car quote's price check against the contract: the vehicle, the services and the equipment answer, with the same
+// rules and keys as the quote itself. No customer and no honeypot: it writes nothing.
+public static class CarCalculateValidator
+{
+    public static ValidationErrors Validate(CarCalculateInput? input, CarOptions options, int newestYear)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var errors = new ValidationErrors();
+
+        CarRules.Vehicle(errors, input?.Vehicle, options, newestYear);
+        CarRules.Services(errors, input?.Services, options);
+        CarRules.Equipment(errors, input?.Equipment, options);
         return errors;
     }
 }
@@ -66,4 +75,17 @@ internal static class CarRules
         FieldRules.RequiredLine(errors, "vehicle.model", vehicle?.Model, limits.Model.Max, "Model");
         FieldRules.OptionalLine(errors, "vehicle.trim", vehicle?.Trim, limits.Trim.Max, "Trim");
     }
+
+    public static void Services(ValidationErrors errors, List<string?>? services, CarOptions options) =>
+        FieldRules.ChoiceList(
+            errors,
+            "services",
+            services,
+            options.Quote.Services,
+            options.Limits.Services.Min,
+            options.Limits.Services.Max,
+            "services");
+
+    public static void Equipment(ValidationErrors errors, string? equipment, CarOptions options) =>
+        FieldRules.InList(errors, "equipment", equipment, options.Quote.Equipment, "equipment option");
 }

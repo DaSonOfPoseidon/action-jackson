@@ -42,7 +42,7 @@ public sealed record CarConsultationAdminModel(
 
 public sealed record ConsultationAckModel(Site Site, string RequestNumber, string Name);
 
-// Total is null when the quote has no priced total (a whole-home or car quote). Deposit is null when the site has none
+// Total is null when the quote has no priced total (a whole-home quote, or a car request that is not on the vehicle price list). Deposit is null when the site has none
 // to collect (car): the line is left out, never shown as $0.00.
 public sealed record QuoteAdminModel(
     Site Site,

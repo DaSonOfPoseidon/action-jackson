@@ -23,6 +23,8 @@ public abstract class BusinessDbContext : DbContext
     public DbSet<ServicePackage> ServicePackages => Set<ServicePackage>();
     public DbSet<CatalogItem> CatalogItems => Set<CatalogItem>();
     public DbSet<CatalogItemComponent> CatalogItemComponents => Set<CatalogItemComponent>();
+    public DbSet<VehiclePrice> VehiclePrices => Set<VehiclePrice>();
+    public DbSet<VehiclePricePart> VehiclePriceParts => Set<VehiclePricePart>();
     public DbSet<AvailabilityRule> AvailabilityRules => Set<AvailabilityRule>();
     public DbSet<BlackoutDate> BlackoutDates => Set<BlackoutDate>();
     public DbSet<Appointment> Appointments => Set<Appointment>();
@@ -62,6 +64,30 @@ public abstract class BusinessDbContext : DbContext
                 t.HasCheckConstraint("ck_catalog_item_components_not_self", "parent_id <> component_id");
                 t.HasCheckConstraint("ck_catalog_item_components_quantity", "quantity > 0");
             });
+        });
+
+        modelBuilder.Entity<VehiclePrice>(e =>
+        {
+            e.Property(x => x.LaborHours).HasPrecision(6, 2);
+            e.HasIndex(x => new { x.MakeKey, x.ModelKey, x.Service }).HasDatabaseName("ix_vehicle_prices_match");
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_vehicle_prices_years", "year_from <= year_to");
+                t.HasCheckConstraint("ck_vehicle_prices_labor_hours", "labor_hours >= 0");
+                t.HasCheckConstraint("ck_vehicle_prices_keys", "make_key <> '' AND model_key <> ''");
+            });
+        });
+
+        modelBuilder.Entity<VehiclePricePart>(e =>
+        {
+            e.HasKey(x => new { x.VehiclePriceId, x.CatalogItemId });
+            e.Property(x => x.Quantity).HasPrecision(10, 2);
+            e.HasOne<VehiclePrice>().WithMany().HasForeignKey(x => x.VehiclePriceId).OnDelete(DeleteBehavior.Cascade);
+
+            // Restrict: an item a price uses cannot be deleted (the catalog's delete refuses it first, and takes the lock that
+            // a save of a price takes, so the database's refusal is the backstop).
+            e.HasOne<CatalogItem>().WithMany().HasForeignKey(x => x.CatalogItemId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t => t.HasCheckConstraint("ck_vehicle_price_parts_quantity", "quantity > 0"));
         });
 
         modelBuilder.Entity<AvailabilityRule>(e => e.ToTable(t =>

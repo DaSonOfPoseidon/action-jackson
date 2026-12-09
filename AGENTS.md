@@ -427,7 +427,9 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   one is a 503 for every customer), so those cannot be turned off, deleted, or given another code or unit type (a 409 with the
   reason), and the deposit threshold item always keeps a threshold amount; their prices may change.** An item the seeder would
   bring back at the next start (`DatabaseSeed.IsSeededCatalogCode`, read from the embedded file the seeder uses) cannot be deleted
-  (a 409: turn it off instead), nor can an item that is a part of another (a 409 naming the item that uses it); its own parts go with
+  (a 409: turn it off instead), nor can an item that is a part of another (a 409 naming the item that uses it), nor, on car, an item a
+  vehicle price uses as a part (a 409 naming the price, "2018–2022 Honda Civic (Car audio)", from `deleteBlockedReason` and `canDelete` too;
+  `vehicle_price_parts` keeps `ON DELETE RESTRICT`, and the delete asks before and after the parts lock); its own parts go with
   it, and quote and invoice lines that used it keep their text and prices (`catalog_item_id` is set to null). A code is chosen at
   create, `^[A-Z0-9][A-Z0-9-]{1,39}$`, unique per site (the index decides a race: the same 400 on `code`), never starting with
   `DEPOSIT-`, and never changes; a new item is never a `Threshold`; a unit type is the enum's name, exactly. Money is at most
@@ -436,9 +438,40 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   site, none twice, none the item itself, and **no loop** (an item that already needs this one, directly or through others, is a 400
   on `components[i].componentId`); a save takes the site's parts lock first and reads the other lists after it, so two saves cannot
   each pass against the other's old list, and **a delete takes the same lock first**, so a delete and a save of a parts list that names the item take
-  turns (a delete that waits finds the part and is a 409; a save that waits finds the item gone, a 400) and never end as a 500. The table keeps no order, so parts are listed by code. **Effects:** a price change applies
+  turns (a delete that waits finds the part and is a 409; a save that waits finds the item gone, a 400) and never end as a 500; **the saves of a vehicle price take that same lock** (after their own, below). The table keeps no order, so parts are listed by code. **Effects:** a price change applies
   at once to the public calculator and to new quotes; a quote already saved keeps its prices until an admin saves it again in the
   builder, and an invoice never changes; **no email** is queued for any of it.
+- Admin vehicle prices (`Admin/VehiclePriceAdmin.cs`; the rules are Core's `VehicleKey`, `VehiclePricing` and
+  `Validation/VehiclePriceAdminValidator.cs`, the tables `car.vehicle_prices` and `car.vehicle_price_parts`, which lan has too, empty and
+  with no route). The car site's list of vehicles that get an instant price (see "Car public forms"). Every route is on `MapAdmin()` and
+  names a site that is exactly `car` (lan and anything else is a 404, as is an id that is not a non-zero hyphenated GUID); any admin may
+  write; every answer is `Cache-Control: no-store`. An entry is a make, a model, **a range of model years** (`yearFrom` to `yearTo`,
+  inclusive, `vehicleYearMin` to next year by the clock, from not after to), **one service** from `contracts/car-options.json`, the labor
+  hours (0 to 9999.99, 2 decimals) and 0 to 20 catalog parts of the car site (each lineable and active, none twice, a quantity over 0 and at
+  most 9999.99, 2 decimals), with at least one part or labor hours over 0. The make and model are kept as typed (trimmed, 1 to 40 and 1 to
+  60) and matched by their **keys**: `VehicleKey.Normalize` (only letters and digits, lower case, accents folded by hand to the base letter and full-width forms to ASCII, since `string.Normalize` does nothing under `InvariantGlobalization`), so "F-150", "f 150" and "F150"
+  are one model and a make or model with no letter or digit is a 400. `GET /api/admin/car/vehicle-prices?q=&service=&active=all|on|off`
+  is `{ items, truncated }` cut at 1000, ordered by make key, model key, service (bytewise) and first year; `q` is the make or the model
+  (case-insensitive, `%`, `_` and `\` escaped), a bad `service` or `active` is a 400 keyed by its name. An item has `serviceLabel`,
+  `laborHours`, `partCount`, `isActive` and `updatedAt`. `GET .../vehicle-prices/{id}` is read in one repeatable-read snapshot, with the labor rate read through the same site context (`core.settings` is in the same database): the parts (code, name,
+  price now, quantity, `isActive`, `isLineable`), the car labor rate (null when it has none), the version `updatedAt` and **`priceable`
+  with its `reason`** (Core's `VehiclePricing.Problem`, the one copy the public matcher uses: turned off, a part turned off or not
+  lineable, labor hours with no rate, or an entry that comes to $0.00 or too much for a quote, each line rounded to cents). `POST` (a 201 with the detail, active), `PUT .../{id}` (every field and the whole parts list,
+  with `expectedUpdatedAt`), `PATCH .../{id}/active { isActive, expectedUpdatedAt }` and `DELETE .../{id} { expectedUpdatedAt }` (a 204;
+  the parts go with the entry, and quotes keep their lines: a quote line has no link to the list). A write lands only while the entry is
+  still the one the admin saw (`WHERE id AND updated_at`, a 409 "This price changed since you opened it; reload it."), writes one
+  `core.audit_log` row in the same transaction (`vehicle-price-create|update|active|delete`, entity `vehicle-price`, id the GUID, data
+  the make, model, years, service, part count and labor hours, never more), and a write that changes nothing is a 200 with no write and
+  no row. **The entries of one make key, model key and service never overlap** (inclusive, **a turned-off entry counts**, so it can
+  be turned on again): there is no `btree_gist`, so every write that creates or moves an entry takes the transaction-scoped advisory
+  lock `car:vehicle-prices` first and asks under it (two saves cannot each pass against the other's old rows); an overlap is a 400 on
+  `yearFrom` naming the other entry ("2018–2022 Honda Civic (Car audio) already has a price."). **The one lock order is
+  `car:vehicle-prices`, then `car:catalog-parts`** (a POST or PUT names catalog items, so it takes both and reads the catalog after
+  them; the catalog's delete and a parts-list save take only the second): a delete of an item and a save that names it take turns (the
+  delete that waits finds the part, a 409; the save that waits finds the item gone, a 400 on `parts[i].catalogItemId`), and a foreign
+  key refusal at the save (23503 or 23001) is the same 400 and never a 500. Turning a catalog item off is allowed: the entries that
+  use it stop pricing (`priceable` false) and the customer gets a request, and turning it on prices again. **No email** is queued for
+  any of it, and the list is never published: `GET /api/car/quotes/pricing` stays unmapped.
 - Admin telemetry (`Admin/TelemetryAdmin.cs`; read-only, on `MapAdmin()`, no audit row: nothing is written). `GET
   /api/admin/telemetry/visits?from=&to=&site=` takes Chicago dates `YYYY-MM-DD`, both required, from 2000 to 2099 (`AdminDates`, the
   appointments' check), `to` not before `from` and **at most 183 days after it** (`VisitsQueryValidator.MaxRangeDays`, the retention: a longer
@@ -506,16 +539,31 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   every 60 minutes), seeded the same way and only into an empty `car.availability_rules` (`DatabaseSeed.SeedCarAvailabilityAsync`), so
   the same applies there: close days with `car.blackout_dates`. There is no car catalog seed (the catalog editor makes its items).
 - **Car public forms** (`Business/CarForms.cs`, `Business/BusinessEndpoints.cs`): `MapPublicForms(Site.Car)` maps, under `/api/car`,
-  `POST /consultations`, `POST /quotes`, `GET /availability` and `POST /appointments`, on the same rate-limit policies as lan (the limits
-  are per client IP, not per site, so a client's car and lan requests share the budgets; the email cooldowns are per site). **`GET
-  /quotes/pricing` and `POST /quotes/calculate` are not mapped for car** (a 404; instant prices for listed vehicles are a later unit). The
-  bodies are untrusted and checked by Core's `CarConsultationValidator` and `CarQuoteValidator` (errors keyed by JSON path, e.g.
-  `vehicle.year`; the vehicle year is 1950 to next year by the clock; make 1 to 40, model 1 to 60 and trim 0 to 60 characters; 1 to 4
-  distinct services and an equipment answer from the contract; description and message at most 2000). **A car quote is a request, not a
-  price**: kind `car-install`, no lines, a subtotal, total and **deposit of 0** (car has no `DEPOSIT-*` items and nothing 503s for that),
-  shown in the admin as "Not priced" until an admin saves lines in the quote builder (catalog lines from car's own catalog and labor lines at
-  car's rate); `QuoteCalculator.CalculateCustom` prices a `car-install` quote's deposit as 0. The customer, numbers, emails (`[car]` in the
-  admin subject, car's labels) and the 201 `QuoteCreated` shape are lan's. Booking kinds (`BookingKinds`, `contracts/car-options.json`):
+  `POST /consultations`, `POST /quotes`, `POST /quotes/calculate`, `GET /availability` and `POST /appointments`, on the same rate-limit
+  policies as lan (the limits are per client IP, not per site, so a client's car and lan requests share the budgets, `calculate`'s 30 a
+  minute included; the email cooldowns are per site). **`GET /quotes/pricing` is not mapped for car** (a 404: the vehicle price list is
+  never published). The bodies are untrusted and checked by Core's `CarConsultationValidator`, `CarQuoteValidator` and
+  `CarCalculateValidator` (errors keyed by JSON path, e.g. `vehicle.year`; the vehicle year is 1950 to next year by the clock; make 1 to 40,
+  model 1 to 60 and trim 0 to 60 characters; 1 to 4 distinct services and an equipment answer from the contract; description and message
+  at most 2000; the calculate body is only `{ vehicle, services, equipment }`, with no contact fields and no honeypot).
+  **A car quote is a request, unless the vehicle is on the price list** (issue #1, unit 20b1; the list is `car.vehicle_prices`, edited in
+  "Admin vehicle prices", and it starts empty). Core's `VehiclePricing` is the one decision and prices **only** when the equipment answer
+  is `we-supply` and **every** chosen service has exactly one **active** entry for the make and model (matched by `VehicleKey`) whose
+  years hold the vehicle's year, with every part still lineable and active and, when it has labor hours, a usable car labor rate, and the entry on its own coming to more than $0.00 (labor of 0.01 hours at a rate of $0.01 rounds to nothing);
+  anything less (no entry, a gap in the years, one service of three missing, `customer-supplies` or `not-sure`, a part turned off, no rate,
+  a total of 0) is a request, never a partial price and never an error. The lines are in the contract's order of the services, each
+  entry's parts by catalog code, then one labor line "Labor: <service label>" when it has hours, and the amounts are
+  `QuoteCalculator.CalculateCustom` (kind `car-install`, no discount, `Money.Round`), never a second calculation. **`POST /quotes/calculate`**
+  writes nothing and answers 200 `{ priced, lines: [ { description, quantity, unitPrice, lineTotal } ], subtotal, total, deposit }`:
+  **`subtotal` and `total` are null and `lines` empty when it is not priced** (never 0 as a price), and `deposit` is always 0 (car has no
+  `DEPOSIT-*` items and nothing 503s for that). **`POST /quotes`** reads the same data through the same loader (`Business/CarPricing.cs`: the entries and the car labor rate in one snapshot, or, inside the create's own read-committed transaction, with the rate read on both sides of the entries and the read repeated while it changed)
+  and, when priced, stores the quote lines and amounts exactly as the admin builder's save does (catalog item, text, quantity, unit
+  price, line total, labor hours), still `Pending` for the admin; when not, no lines and amounts of 0, shown in the admin as "Not
+  priced" until an admin saves lines in the quote builder (catalog lines from car's own catalog and labor lines at car's rate). Its 201 is
+  car's `CarQuoteCreated { quoteNumber, kind, priced, subtotal, total, deposit }` (subtotal and total null when not priced); a calculate and
+  a create for the same input and data give the same amounts, and the stored quote never changes when the list does.
+  `QuoteCalculator.CalculateCustom` prices a `car-install` quote's deposit as 0. The customer, numbers and emails (`[car]` in the
+  admin subject, car's labels) are lan's. Booking kinds (`BookingKinds`, `contracts/car-options.json`):
   `car-consult` is 60 minutes and needs a quote number (any car quote of that email's customer in a bookable status), and `car-install`
   takes `durationMinutes` (60 to 480, rounded up to the hour) and needs a `car-install` quote of that customer in a bookable status,
   priced or not; neither blocks the day nor must start at opening; the Idempotency-Key, the one blocking appointment per quote, the 24-hour
