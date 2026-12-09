@@ -449,7 +449,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   inclusive, `vehicleYearMin` to next year by the clock, from not after to), **one service** from `contracts/car-options.json`, the labor
   hours (0 to 9999.99, 2 decimals) and 0 to 20 catalog parts of the car site (each lineable and active, none twice, a quantity over 0 and at
   most 9999.99, 2 decimals), with at least one part or labor hours over 0. The make and model are kept as typed (trimmed, 1 to 40 and 1 to
-  60) and matched by their **keys**: `VehicleKey.Normalize` (NFKC, lower case, only letters and digits), so "F-150", "f 150" and "F150"
+  60) and matched by their **keys**: `VehicleKey.Normalize` (only letters and digits, lower case, accents folded by hand to the base letter and full-width forms to ASCII, since `string.Normalize` does nothing under `InvariantGlobalization`), so "F-150", "f 150" and "F150"
   are one model and a make or model with no letter or digit is a 400. `GET /api/admin/car/vehicle-prices?q=&service=&active=all|on|off`
   is `{ items, truncated }` cut at 1000, ordered by make key, model key, service (bytewise) and first year; `q` is the make or the model
   (case-insensitive, `%`, `_` and `\` escaped), a bad `service` or `active` is a 400 keyed by its name. An item has `serviceLabel`,
