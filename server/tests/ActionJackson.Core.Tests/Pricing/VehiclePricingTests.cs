@@ -161,6 +161,25 @@ public class VehiclePricingTests
     }
 
     [Fact]
+    public void An_entry_that_rounds_to_nothing_is_a_problem_and_never_priced()
+    {
+        // 0.01 hours at a rate of 0.01 is 0.0001, which rounds to 0.00: labor that costs nothing is not a price.
+        var tiny = Entry("security", hours: 0.01m);
+        var free = Entry("car-audio", parts: [Part(Item("FREE", 0m))]);
+
+        Assert.NotNull(VehiclePricing.Problem(tiny, 0.01m));
+        Assert.NotNull(VehiclePricing.Problem(free, 50m));
+        Assert.False(Price([tiny], services: ["security"], rate: 0.01m).Priced);
+
+        // The decision is the one copy: an entry the detail calls priceable is priced, and one it does not is a request, even next
+        // to an entry that would price on its own.
+        var paid = Entry("car-audio", parts: [Part(Item("A", 10m))]);
+        Assert.False(Price([tiny, paid], services: ["security", "car-audio"], rate: 0.01m).Priced);
+        Assert.Null(VehiclePricing.Problem(paid, 0.01m));
+        Assert.True(Price([paid], rate: 0.01m).Priced);
+    }
+
+    [Fact]
     public void Two_active_entries_that_hold_the_year_are_ambiguous_and_make_a_request()
     {
         var a = Entry("car-audio", 2018, 2022, parts: [Part(Item("A", 10m))]);

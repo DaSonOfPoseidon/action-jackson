@@ -69,16 +69,7 @@ public static class VehiclePricing
                 return VehiclePriceResult.Request;
             }
 
-            var entry = matches[0];
-            foreach (var part in entry.Parts.OrderBy(part => part.Item.Code, StringComparer.Ordinal))
-            {
-                lines.Add(new CustomCatalogLine(part.Item.ToEntry(), part.Quantity));
-            }
-
-            if (entry.LaborHours > 0m)
-            {
-                lines.Add(new CustomLaborLine(LaborPrefix + service.Label, entry.LaborHours));
-            }
+            lines.AddRange(LinesOf(matches[0], service.Label));
         }
 
         try
@@ -92,6 +83,23 @@ public static class VehiclePricing
         {
             return VehiclePriceResult.Request;
         }
+    }
+
+    // An entry's lines: its parts by catalog code, then one labor line when it has hours.
+    private static List<CustomLine> LinesOf(VehiclePriceEntry entry, string serviceLabel)
+    {
+        var lines = new List<CustomLine>();
+        foreach (var part in entry.Parts.OrderBy(part => part.Item.Code, StringComparer.Ordinal))
+        {
+            lines.Add(new CustomCatalogLine(part.Item.ToEntry(), part.Quantity));
+        }
+
+        if (entry.LaborHours > 0m)
+        {
+            lines.Add(new CustomLaborLine(LaborPrefix + serviceLabel, entry.LaborHours));
+        }
+
+        return lines;
     }
 
     public static bool Holds(VehiclePriceEntry entry, int year) => year >= entry.YearFrom && year <= entry.YearTo;
@@ -138,7 +146,23 @@ public static class VehiclePricing
             return "The labor rate is not set, so the labor hours can't be priced.";
         }
 
-        return null;
+        // What the calculator makes of this entry alone: each line is rounded to cents, so labor of a hundredth of an hour at a
+        // rate of a cent is 0.00, and a part priced 0 is 0. An entry that comes to nothing is not a price, and one too large for a
+        // quote cannot be one. Price asks the same, so the detail and the matcher cannot disagree.
+        try
+        {
+            var calculation = QuoteCalculator.CalculateCustom(
+                new PriceBook([]),
+                QuoteKinds.CarInstall,
+                LinesOf(entry, entry.Service),
+                0m,
+                laborRate);
+            return calculation.Total > 0m ? null : "This price comes to $0.00, so it can't be priced.";
+        }
+        catch (QuoteAmountTooLargeException)
+        {
+            return "The amounts are too large for a quote.";
+        }
     }
 
     // The entry of the same service whose years touch from..to (inclusive), active or not, other than the one being saved.
