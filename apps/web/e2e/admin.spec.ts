@@ -52,6 +52,11 @@
 //   192.0.2.24  1 sign-in of the shared account, then the performance test: 1 beacon post of the dev site (1 of the 60 a minute), about 30
 //               admin calls (of 100): the performance page, asked again every 3 seconds until the five samples and a request of the
 //               API are in it (at most about 12 reads), the host status (1 read), axe at two widths. It posts no public form.
+//   192.0.2.25  1 sign-in of the shared account, then the vehicle price test: no public form posted, about 50 admin calls (of 100): the
+//               home page's counts, the vehicle price list and its filters (about 8 reads), two entries made and one refused, one save, one
+//               turn off, two deletes, the pages read again, axe at two widths. It makes labor-only entries of a make of its own and no car
+//               catalog item (the catalog test asserts that the car site has none, and the tests run in parallel), and never sets the car
+//               labor rate (the entries then say the API's reason for not pricing, which the test reads from the API's own answer).
 // Wrong passwords of the real account are 1 in the whole run: five in a row would lock it for 30 minutes, and any sign-in
 // resets the count. The 429 test uses an unknown email so it can never lock the account everyone else signs in with.
 import { readFileSync } from 'node:fs';
@@ -924,6 +929,141 @@ test.describe('the admin sign-in against the real API', () => {
     expect(await axeViolations(page)).toEqual([]);
     // The one answer the browser logs is the 404 of the deleted item's page, which this test asked for.
     expect(await watched.problems([...EXPECTED_FAILURES, url(`/api/admin/lan/catalog/${partId}`)])).toEqual([]);
+  });
+
+  test('car vehicle prices are listed, made with labor only, edited, refused when their years overlap, turned off, filtered and deleted @up', async ({ page, watched }) => {
+    await asClient(page, '192.0.2.25');
+    await openSignIn(page);
+    await fillAndSubmit(page, EMAIL, password());
+    await expect(page).toHaveURL(url('/'));
+
+    // The section is in the nav, and the list is empty for a make nobody has.
+    const sections = page.getByRole('navigation', { name: 'Sections' });
+    await sections.getByRole('link', { name: 'Vehicle prices' }).click();
+    await expect(page).toHaveURL(url('/vehicle-prices'));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Vehicle prices');
+    await expect(sections.getByRole('link', { name: 'Vehicle prices' })).toHaveAttribute('aria-current', 'page');
+    const token = Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, 'X');
+    const make = `Zz${token}`;
+    await page.goto(url(`/vehicle-prices?q=${make}`));
+    await expect(page.locator('main')).toContainText('No vehicle prices match these filters.');
+    expect(await axeViolations(page)).toEqual([]);
+
+    // The car catalog has no items, so the entry is made with labor hours alone: the page says so and links to the car catalog.
+    page.on('dialog', () => {
+      throw new Error('a browser dialog was opened: the page asks in the page');
+    });
+    async function fillEntry(model: string, yearFrom: string, yearTo: string, service: string, hours: string): Promise<void> {
+      await page.getByLabel('Make', { exact: true }).fill(make);
+      await page.getByLabel('Model', { exact: true }).fill(model);
+      await page.getByLabel('Year from').fill(yearFrom);
+      await page.getByLabel('Year to').fill(yearTo);
+      await page.getByLabel('Service', { exact: true }).selectOption({ label: service });
+      await page.getByLabel('Labor hours', { exact: true }).fill(hours);
+    }
+    await page.getByRole('link', { name: 'New vehicle price' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('New vehicle price');
+    await expect(page.locator('.parts-empty')).toContainText('The car catalog has no items that can be a part yet.');
+    await expect(page.locator('.parts-empty a')).toHaveAttribute('href', '/catalog?site=car');
+    await expect(page.getByLabel('Active', { exact: true })).toHaveCount(0);
+    await fillEntry('Alpha', '2018', '2020', 'Car audio', '1.5');
+    expect(await axeViolations(page)).toEqual([]);
+    const firstAnswer = page.waitForResponse((response) => /\/api\/admin\/car\/vehicle-prices\/[0-9a-f-]{36}$/.test(response.url()) && response.request().method() === 'GET');
+    await page.getByRole('button', { name: 'Make this price' }).click();
+    await expect(page).toHaveURL(/\/vehicle-prices\/[0-9a-f-]{36}$/);
+    const firstUrl = page.url();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${make} Alpha`);
+    await expect(page.locator('.identity')).toContainText('2018–2020');
+    await expect(page.locator('.identity')).toContainText('Car audio');
+    await expect(page.locator('.identity')).toContainText('On');
+
+    // The page says what the API says about pricing: its reason when it does not price, never a rule of its own.
+    const first = (await (await firstAnswer).json()) as { priceable: boolean; reason: string | null };
+    if (first.priceable) {
+      await expect(page.locator('.pricing')).toContainText('Gives an instant price');
+    } else {
+      expect(first.reason).toBeTruthy();
+      await expect(page.locator('.pricing .verdict')).toContainText(`Does not price: ${first.reason}`);
+    }
+    expect(await axeViolations(page)).toEqual([]);
+
+    // The years are edited and saved with the version the page saw, and read back after a reload.
+    await page.getByLabel('Year to').fill('2021');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.locator('main')).toContainText('Saved: the price is updated.');
+    await expect(page.locator('.identity')).toContainText('2018–2021');
+    await page.reload();
+    await expect(page.getByLabel('Year to')).toHaveValue('2021');
+
+    // A second entry of the same make, model and service whose years overlap is refused, on the field the API names.
+    await page.goto(url(`/vehicle-prices?q=${make}`));
+    await page.getByRole('link', { name: 'New vehicle price' }).click();
+    await fillEntry('Alpha', '2021', '2022', 'Car audio', '1');
+    await page.getByRole('button', { name: 'Make this price' }).click();
+    await expect(page.locator('#year-from-error')).toContainText('already has a price');
+    await expect(page.getByLabel('Year from')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('aj-admin-status').first()).toContainText('1 problem to fix');
+    await expect(page).toHaveURL(url('/vehicle-prices/new'));
+
+    // Another service for the same years is its own entry.
+    await page.getByLabel('Service', { exact: true }).selectOption({ label: 'Security and dash cams' });
+    await expect(page.locator('#year-from-error')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Make this price' }).click();
+    await expect(page).toHaveURL(/\/vehicle-prices\/[0-9a-f-]{36}$/);
+    const secondUrl = page.url();
+    expect(secondUrl).not.toBe(firstUrl);
+    await expect(page.locator('.identity')).toContainText('Security and dash cams');
+
+    // The first entry is turned off: the word is on the page and in the list, and the API's reason says it does not price.
+    await page.goto(firstUrl);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${make} Alpha`);
+    await page.getByLabel('Active', { exact: true }).uncheck();
+    await expect(page.locator('main')).toContainText('Turned off.');
+    await expect(page.locator('.identity')).toContainText('Off');
+    await expect(page.locator('.pricing .verdict')).toContainText('Does not price');
+
+    // The list: both entries, then the state and the service filters narrow it.
+    await page.goto(url(`/vehicle-prices?q=${make}`));
+    await expect(page.locator('tbody tr')).toHaveCount(2);
+    const off = page.locator('tbody tr', { hasText: 'Car audio' });
+    await expect(off).toContainText('2018–2021');
+    await expect(off).toContainText('Off');
+    const on = page.locator('tbody tr', { hasText: 'Security and dash cams' });
+    await expect(on).toContainText('2021–2022');
+    await expect(on).toContainText('On');
+    expect(await axeViolations(page)).toEqual([]);
+    await page.getByLabel('State', { exact: true }).selectOption({ label: 'Off' });
+    await expect(page).toHaveURL(url(`/vehicle-prices?active=off&q=${make}`));
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await expect(page.locator('tbody tr')).toContainText('Car audio');
+    await page.getByLabel('State', { exact: true }).selectOption({ label: 'On or off' });
+    await page.getByLabel('Service', { exact: true }).selectOption({ label: 'Security and dash cams' });
+    await expect(page).toHaveURL(url(`/vehicle-prices?service=security&q=${make}`));
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await expect(page.locator('tbody tr')).toContainText('Security and dash cams');
+
+    // The mobile width is as clean, on the list and on an entry.
+    await page.setViewportSize({ width: 375, height: 700 });
+    expect(await axeViolations(page)).toEqual([]);
+    await page.goto(secondUrl);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${make} Alpha`);
+    expect(await axeViolations(page)).toEqual([]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Both entries are deleted, asked in the page and never with a browser dialog.
+    for (const entry of [secondUrl, firstUrl]) {
+      await page.goto(entry);
+      await page.getByRole('button', { name: 'Delete this price' }).click();
+      await expect(page.locator('.confirm-delete')).toContainText(`Delete ${make} Alpha`);
+      await page.getByRole('button', { name: 'Yes, delete it' }).click();
+      await expect(page).toHaveURL(/\/vehicle-prices(\?.*)?$/);
+    }
+    await page.goto(url(`/vehicle-prices?q=${make}`));
+    await expect(page.locator('main')).toContainText('No vehicle prices match these filters.');
+    await page.goto(firstUrl);
+    await expect(page.locator('main')).toContainText('Vehicle price not found');
+    // The two answers the browser logs are the ones this test asked for: the 400 of the overlapping entry and the 404 of the deleted one.
+    expect(await watched.problems([...EXPECTED_FAILURES, url('/api/admin/car/vehicle-prices'), url(`/api/admin/car/vehicle-prices/${firstUrl.split('/').pop()}`)])).toEqual([]);
   });
 
   test('files are attached to a quote, listed, downloaded byte for byte, refused by their bytes and removed @up', async ({ page, watched }) => {
