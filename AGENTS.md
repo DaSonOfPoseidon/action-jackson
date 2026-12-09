@@ -737,7 +737,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
 - Admin (web), the vehicle prices (`vehicle-prices/`). The nav has **Vehicle prices** (`/vehicle-prices`), the car site's list of vehicles that
   get an instant price (the API is "Admin vehicle prices" above; the site is always `car`, so no route or call names one).
   `/vehicle-prices?q=&service=&active=` lists the entries (make and model, years as "2018–2022" or one year, service, labor hours, parts and On
-  or Off in words); the filters live in the address (a select applies when changed, the search when submitted), a `service` that is not in
+  or Off in words); the filters live in the address (a select applies when changed (with the search text typed so far), the search when submitted), a `service` that is not in
   `contracts/car-options.json` or a state that is not all, on or off falls back to "all" with no error, an answer for filters the admin has since
   changed is dropped, the list says in words when the API cut it ("Showing the first 1,000 prices"), and an empty list says a car quote for a
   vehicle not on it stays a request. `/vehicle-prices/new` and `/vehicle-prices/:id` are one page: make, model, year from and to (number inputs;

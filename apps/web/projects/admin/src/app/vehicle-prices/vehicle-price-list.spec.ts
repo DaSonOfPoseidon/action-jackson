@@ -159,6 +159,20 @@ describe('VehiclePriceListPage', () => {
     http.expectOne((r) => r.url === URL && r.params.get('q') === 'civic');
   });
 
+  it('sends the search text typed so far when a select changes', async () => {
+    const { http, navigate, open, settle, choose, $ } = await setup();
+    await open();
+
+    const q = $<HTMLInputElement>('#filter-q');
+    q.value = 'civic';
+    q.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    await choose('#filter-service', 'remote-start');
+
+    expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { service: 'remote-start', q: 'civic' } }));
+    http.expectOne((r) => r.url === URL && r.params.get('q') === 'civic');
+  });
+
   it('keeps the filters for the entry page to go back to', async () => {
     const { open } = await setup({ service: 'car-audio', active: 'on' });
     await open();
