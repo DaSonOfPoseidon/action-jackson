@@ -743,7 +743,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   vehicle not on it stays a request. `/vehicle-prices/new` and `/vehicle-prices/:id` are one page: make, model, year from and to (number inputs;
   the contract's `vehicleYearMin` is a hint only), the service (a select of the contract's labels, which are imported, never copied, and so are the
   make and model limits), the labor hours, and the **parts** editor, all saved whole with the version (`expectedUpdatedAt`) in one PUT (a new entry is
-  one POST, then the page goes to `/vehicle-prices/<id>` in place of itself). The parts are picked from `GET car/quotes/builder` (the items the API
+  one POST, then the page goes to `/vehicle-prices/<id>` in place of itself, carrying whatever was typed while the POST was out, which shows
+  there as unsaved changes: `VehiclePriceCarry`). The parts are picked from `GET car/quotes/builder` (the items the API
   accepts as a part), with a quantity and Remove, **no up or down buttons, because the table keeps no order**, at most 20; a stored part the API no
   longer accepts (its item was turned off) keeps its row with its code and name, says so in words and can only be removed; when the builder cannot be
   read the stored parts still show and save, and adding a part says it can't be done now. **Active** is a checkbox on the same line as its label,

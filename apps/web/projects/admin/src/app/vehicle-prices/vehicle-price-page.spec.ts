@@ -5,6 +5,8 @@ import { ActivatedRoute, type Params, Router, convertToParamMap, provideRouter }
 import { provideSite } from '@aj/shared';
 import { BehaviorSubject } from 'rxjs';
 import { adminUnauthorizedInterceptor } from '../session/unauthorized.interceptor';
+import { type PriceCarry, VehiclePriceCarry } from './vehicle-price-carry';
+import { draftFromDetail } from './vehicle-price-draft';
 import { VehiclePriceListMemory } from './vehicle-price-filters';
 import {
   LATER,
@@ -26,7 +28,7 @@ const LIST = '/api/admin/car/vehicle-prices';
 const BUILDER = '/api/admin/car/quotes/builder';
 const CHANGED = 'This price changed since you opened it; reload it.';
 
-async function setup(params: Params = { id: PRICE_ID }) {
+async function setup(params: Params = { id: PRICE_ID }, carried?: PriceCarry) {
   const params$ = new BehaviorSubject(convertToParamMap(params));
   TestBed.configureTestingModule({
     providers: [
@@ -36,6 +38,9 @@ async function setup(params: Params = { id: PRICE_ID }) {
       { provide: ActivatedRoute, useValue: { snapshot: { paramMap: params$.value }, paramMap: params$ } },
     ],
   });
+  if (carried) {
+    TestBed.inject(VehiclePriceCarry).put(PRICE_ID, carried);
+  }
   const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
   const http = TestBed.inject(HttpTestingController);
   const fixture = TestBed.createComponent(VehiclePricePage);
@@ -549,6 +554,73 @@ describe('VehiclePricePage', () => {
       await settle();
 
       expect(navigate).toHaveBeenCalledWith(['/vehicle-prices', PRICE_ID], { replaceUrl: true });
+    });
+
+    it('carries what was typed while the POST was out to the page of the new entry, and only that', async () => {
+      const { http, navigate, openNew, type, choose, submitForm, settle } = await setup({});
+      await openNew();
+
+      await type('#price-make', 'Honda');
+      await type('#price-model', 'Civic');
+      await type('#price-year-from', '2018');
+      await type('#price-year-to', '2022');
+      await choose('#price-service', 'car-audio');
+      await submitForm();
+      const request = http.expectOne(LIST);
+      await type('#price-model', 'Accord');
+      answered(request, priceDetail(), 201);
+      await settle();
+
+      expect(navigate).toHaveBeenCalledWith(['/vehicle-prices', PRICE_ID], { replaceUrl: true });
+      const carry = TestBed.inject(VehiclePriceCarry).take(PRICE_ID);
+      expect(carry?.draft).toMatchObject({ make: 'Honda', model: 'Accord' });
+      expect(carry?.parts).toBeUndefined();
+    });
+
+    it('carries nothing when nothing was typed while the POST was out', async () => {
+      const { http, openNew, type, choose, submitForm, settle } = await setup({});
+      await openNew();
+
+      await type('#price-make', 'Honda');
+      await type('#price-model', 'Civic');
+      await type('#price-year-from', '2018');
+      await type('#price-year-to', '2022');
+      await choose('#price-service', 'car-audio');
+      await submitForm();
+      answered(http.expectOne(LIST), priceDetail(), 201);
+      await settle();
+
+      expect(TestBed.inject(VehiclePriceCarry).take(PRICE_ID)).toBeNull();
+    });
+
+    it('drops what it carried when the navigation to the new entry is refused', async () => {
+      const { http, navigate, openNew, type, choose, submitForm, settle } = await setup({});
+      await openNew();
+      navigate.mockResolvedValue(false);
+
+      await type('#price-make', 'Honda');
+      await type('#price-model', 'Civic');
+      await type('#price-year-from', '2018');
+      await type('#price-year-to', '2022');
+      await choose('#price-service', 'car-audio');
+      await submitForm();
+      const request = http.expectOne(LIST);
+      await type('#price-model', 'Accord');
+      answered(request, priceDetail(), 201);
+      await settle();
+
+      expect(TestBed.inject(VehiclePriceCarry).take(PRICE_ID)).toBeNull();
+    });
+
+    it('shows the carried edits over the loaded entry, as unsaved changes, and uses them once', async () => {
+      const { open, settle, $ } = await setup({ id: PRICE_ID }, { draft: { ...draftFromDetail(priceDetail()), model: 'Accord' } });
+      await open();
+
+      expect($<HTMLInputElement>('#price-model').value).toBe('Accord');
+      expect($<HTMLInputElement>('#price-make').value).toBe(priceDetail().make);
+      expect($<HTMLButtonElement>('form button[type="submit"]').disabled).toBe(false);
+      expect(TestBed.inject(VehiclePriceCarry).take(PRICE_ID)).toBeNull();
+      await settle();
     });
 
     it('does not go to the new entry when the admin has left the page before the answer', async () => {

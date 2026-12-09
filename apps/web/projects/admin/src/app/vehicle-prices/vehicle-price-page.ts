@@ -19,6 +19,7 @@ import {
   partsKey,
   priceBody,
 } from './vehicle-price-draft';
+import { type PriceCarry, VehiclePriceCarry } from './vehicle-price-carry';
 import { VehiclePriceListMemory } from './vehicle-price-filters';
 import {
   MAKE_MAX,
@@ -328,6 +329,7 @@ export class VehiclePricePage {
   private readonly router = inject(Router);
   private readonly api = inject(VehiclePriceApi);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly carry = inject(VehiclePriceCarry);
   protected readonly memory = inject(VehiclePriceListMemory);
 
   protected readonly makeMax = MAKE_MAX;
@@ -497,7 +499,17 @@ export class VehiclePricePage {
     switch (result.kind) {
       case 'ok':
         if (!d) {
-          await this.router.navigate(['/vehicle-prices', result.value.id], { replaceUrl: true });
+          // The page of the new entry is another page: what the admin typed while the POST was out goes with the navigation.
+          const draft = this.draft();
+          const parts = this.parts();
+          const draftEdited = draftKey(draft) !== draftKey(sentDraft);
+          const partsEdited = partsKey(parts) !== partsKey(sentParts);
+          if (draftEdited || partsEdited) {
+            this.carry.put(result.value.id, { draft: draftEdited ? draft : undefined, parts: partsEdited ? parts : undefined });
+          }
+          if (!(await this.router.navigate(['/vehicle-prices', result.value.id], { replaceUrl: true }))) {
+            this.carry.clear();
+          }
           return;
         }
         this.show(result.value, { draft: draftKey(sentDraft), parts: partsKey(sentParts) });
@@ -628,6 +640,7 @@ export class VehiclePricePage {
       case 'ok':
         this.detail.set(result.value);
         this.setDraft(draftFromDetail(result.value), partsFromDetail(result.value));
+        this.putCarried(this.carry.take(result.value.id));
         this.load.set('ready');
         return;
       case 'not-found':
@@ -646,6 +659,16 @@ export class VehiclePricePage {
     const result = await this.api.builderItems();
     if (run === this.run && result.kind === 'ok') {
       this.choices.set(result.value);
+    }
+  }
+
+  // The edits carried over from the form this entry was made on go back over what was loaded, and count as changed.
+  private putCarried(carried: PriceCarry | null): void {
+    if (carried?.draft) {
+      this.draft.set(carried.draft);
+    }
+    if (carried?.parts) {
+      this.parts.set(carried.parts);
     }
   }
 
