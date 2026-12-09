@@ -67,6 +67,27 @@ describe('theme tokens', () => {
     }
   });
 
+  it('gives car one orange: the link, the accent and the icon colour are the same, with dark text on it, AAA on the page and both surfaces', () => {
+    const car = ALL_SITE_TOKENS.find((t) => t.key === 'car')!;
+    expect(car.colors.link).toBe('#fb923c');
+    expect(car.colors.accent).toBe(car.colors.link);
+    expect(car.colors.carAccent).toBe(car.colors.accent);
+    expect(contrastRatio(car.colors.onAccent, car.colors.accent)).toBeGreaterThanOrEqual(7);
+    expect(contrastRatio(car.colors.onAccent, car.colors.accentDeep)).toBeGreaterThanOrEqual(7);
+    for (const background of ['bg', 'surface', 'surfaceRaised'] as const) {
+      expect(contrastRatio(car.colors.link, car.colors[background]), `link on ${background}`).toBeGreaterThanOrEqual(7);
+      expect(contrastRatio(car.colors.text, car.colors[background]), `text on ${background}`).toBeGreaterThanOrEqual(7);
+      expect(contrastRatio(car.colors.textMuted, car.colors[background]), `muted on ${background}`).toBeGreaterThanOrEqual(7);
+    }
+  });
+
+  it('keeps green, purple, cyan and blue out of car: it is orange only', () => {
+    const car = ALL_SITE_TOKENS.find((t) => t.key === 'car')!;
+    for (const banned of ['#22c55e', '#d8b4fe', '#22d3ee', '#1d4ed8']) {
+      expect(Object.values(car.colors), banned).not.toContain(banned);
+    }
+  });
+
   describe('the admin theme', () => {
     // The admin has its own colours. The one place a site's colour appears is the site badge: lanAccent and carAccent.
     const SITE_BADGE_TOKENS: readonly TokenName[] = ['lanAccent', 'carAccent'];
