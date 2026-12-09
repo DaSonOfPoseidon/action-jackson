@@ -37,9 +37,9 @@ export const SITES: readonly SiteExpectation[] = [
     key: 'car',
     host: 'car.localhost',
     production: 'car.actionjacksoninstalls.com',
-    h1: 'Action Jackson · Car Audio & Remote Start',
+    h1: 'Make the drive yours.',
     title: 'Home · Action Jackson Car Audio & Remote Start',
-    text: 'This site is being rebuilt.',
+    text: 'Car audio, remote start, security and lighting for your vehicle.',
     framed: true,
   },
   {
