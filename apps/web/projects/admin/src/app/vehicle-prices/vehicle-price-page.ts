@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { type FormStatusError } from '@aj/shared';
@@ -327,6 +327,7 @@ export class VehiclePricePage {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly api = inject(VehiclePriceApi);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly memory = inject(VehiclePriceListMemory);
 
   protected readonly makeMax = MAKE_MAX;
@@ -397,10 +398,12 @@ export class VehiclePricePage {
     return bad;
   });
 
-  // Each load takes a number; an answer for an older load, or for an entry the admin has since left, is ignored.
+  // Each load takes a number; an answer for an older load, or for an entry the admin has since left, is ignored. Leaving the page
+  // takes one too, so a save, a delete or a switch still out when the admin goes never moves them on to a page they did not ask for.
   private run = 0;
 
   constructor() {
+    this.destroyRef.onDestroy(() => this.run++);
     effect(() => {
       this.params();
       untracked(() => void this.fetch());

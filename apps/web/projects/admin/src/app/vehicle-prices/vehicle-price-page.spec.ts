@@ -551,6 +551,24 @@ describe('VehiclePricePage', () => {
       expect(navigate).toHaveBeenCalledWith(['/vehicle-prices', PRICE_ID], { replaceUrl: true });
     });
 
+    it('does not go to the new entry when the admin has left the page before the answer', async () => {
+      const { fixture, http, navigate, openNew, type, choose, submitForm, settle } = await setup({});
+      await openNew();
+
+      await type('#price-make', 'Honda');
+      await type('#price-model', 'Civic');
+      await type('#price-year-from', '2018');
+      await type('#price-year-to', '2022');
+      await choose('#price-service', 'car-audio');
+      await submitForm();
+      const request = http.expectOne(LIST);
+      fixture.destroy();
+      answered(request, priceDetail(), 201);
+      await settle();
+
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
     it('puts the 400 of a new entry on its fields', async () => {
       const { root, http, openNew, type, submitForm, settle, $ } = await setup({});
       await openNew();
@@ -632,6 +650,21 @@ describe('VehiclePricePage', () => {
 
       expect(navigate).toHaveBeenCalledWith(['/vehicle-prices'], { queryParams: { active: 'off' } });
       expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('does not go back to the list when the admin has left the page before the answer', async () => {
+      const { fixture, http, navigate, open, click, settle, buttonWithText } = await setup();
+      await open();
+
+      await click('.delete-open');
+      buttonWithText('Yes, delete it').click();
+      await settle();
+      const request = http.expectOne(ENTRY());
+      fixture.destroy();
+      request.flush(null, { status: 204, statusText: 'No Content' });
+      await settle();
+
+      expect(navigate).not.toHaveBeenCalled();
     });
 
     it('keeps the entry when the admin keeps it', async () => {
