@@ -633,7 +633,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   service container, and both edges.
 - The admin app (`projects/admin`, client-rendered, noindex) has these routes behind the edge's SPA fallback: `/login` (public),
   `/` (the home page), `/consultations` and `/consultations/:site/:requestNumber`, `/quotes` and `/quotes/:site/:quoteNumber`,
-  `/invoices` and `/invoices/:site/:invoiceNumber`, `/appointments`, `/appointments/:site/:id`, `/availability`, `/catalog`, `/catalog/:site/new`, `/catalog/:site/:id`, `/visits`, `/errors`, `/errors/:source/:id`, `/performance` and `/settings`, and a `**` wildcard that is the shared not-found page. All sit in `AdminFrame` (skip link, header with the site name, the sections nav (`ADMIN_NAV`) and, when signed in, the email
+  `/invoices` and `/invoices/:site/:invoiceNumber`, `/appointments`, `/appointments/:site/:id`, `/availability`, `/catalog`, `/catalog/:site/new`, `/catalog/:site/:id`, `/vehicle-prices`, `/vehicle-prices/new`, `/vehicle-prices/:id`, `/visits`, `/errors`, `/errors/:source/:id`, `/performance` and `/settings`, and a `**` wildcard that is the shared not-found page. All sit in `AdminFrame` (skip link, header with the site name, the sections nav (`ADMIN_NAV`) and, when signed in, the email
   and a Sign out button, an offline notice in the admin's own words, `<main>`, footer). `signedInGuard` asks `GET auth/me` once, keeps `{ email, roles }` in `AdminSession` (a signal), and sends a 401 to
   `/login?next=<path+query+fragment>`; an answer it cannot get (the edge's 503, no connection, a 5xx) opens the page and says
   it cannot tell, never a redirect loop. `signedOutGuard` sends a signed-in admin from `/login` to `/`. An admin call that is
@@ -734,6 +734,28 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   it is saved again in the builder; invoices never change; no email). Every amount shown comes from the API and is only formatted. The site, the
   id and the filters in the address are untrusted: an id that is not a hyphenated GUID, or a site that is not `lan` or `car`, is "not found" without
   a call.
+- Admin (web), the vehicle prices (`vehicle-prices/`). The nav has **Vehicle prices** (`/vehicle-prices`), the car site's list of vehicles that
+  get an instant price (the API is "Admin vehicle prices" above; the site is always `car`, so no route or call names one).
+  `/vehicle-prices?q=&service=&active=` lists the entries (make and model, years as "2018–2022" or one year, service, labor hours, parts and On
+  or Off in words); the filters live in the address (a select applies when changed (with the search text typed so far), the search when submitted), a `service` that is not in
+  `contracts/car-options.json` or a state that is not all, on or off falls back to "all" with no error, an answer for filters the admin has since
+  changed is dropped, the list says in words when the API cut it ("Showing the first 1,000 prices"), and an empty list says a car quote for a
+  vehicle not on it stays a request. `/vehicle-prices/new` and `/vehicle-prices/:id` are one page: make, model, year from and to (number inputs;
+  the contract's `vehicleYearMin` is a hint only), the service (a select of the contract's labels, which are imported, never copied, and so are the
+  make and model limits), the labor hours, and the **parts** editor, all saved whole with the version (`expectedUpdatedAt`) in one PUT (a new entry is
+  one POST, then the page goes to `/vehicle-prices/<id>` in place of itself, carrying whatever was typed while the POST was out, which shows
+  there as unsaved changes: `VehiclePriceCarry`). The parts are picked from `GET car/quotes/builder` (the items the API
+  accepts as a part), with a quantity and Remove, **no up or down buttons, because the table keeps no order**, at most 20; a stored part the API no
+  longer accepts (its item was turned off) keeps its row with its code and name, says so in words and can only be removed; when the builder cannot be
+  read the stored parts still show and save, and adding a part says it can't be done now. **Active** is a checkbox on the same line as its label,
+  applies at once and goes back when refused (not shown for a new entry). The **Instant price** panel is the API's own verdict on the saved
+  entry: "Gives an instant price" with a check mark, or "Does not price: <the API's reason>" in words, never by colour alone, the car labor
+  rate formatted or "The car labor rate is not set" with a link to `/settings?site=car`, and each part's price now; **the page decides nothing and
+  computes nothing** (no total, no priceability rule, an unread amount is never $0.00). The page says what an entry does, and only that: a car quote
+  gets the price at once when its vehicle matches, the customer says we supply the parts and every service they chose has an active price, any other
+  stays a request, a saved quote keeps its prices, no email. A 400 goes on its field (`yearFrom` for the overlap sentence, a part's under that
+  part), a 409 shows the API's sentence with Reload, what was typed is kept through a failed save, and Delete is confirmed in the page, never with
+  `window.confirm`. The id in the address is untrusted: one that is not a non-zero hyphenated GUID is "not found" without a call.
 - Admin (web), the files (`attachments/`). The quote, invoice and appointment pages each have a **Files** panel (`<aj-attachments-panel>`, one
   component for the three): the list from `GET .../attachments` (name as a plain download link to `GET .../attachments/{id}`, which the
   session cookie carries; a type word from the stored content type, the size formatted with `Intl.NumberFormat`, who added it and the Chicago

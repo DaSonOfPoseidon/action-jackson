@@ -1,0 +1,81 @@
+:host {
+  display: block;
+}
+
+.back {
+  margin: 0 0 1rem;
+}
+
+.identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0.25rem 0 0;
+}
+
+.pair {
+  display: grid;
+  gap: 0 1rem;
+}
+
+.pricing p {
+  margin: 0 0 0.5rem;
+}
+
+.verdict {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.parts-block {
+  margin-top: 0.5rem;
+}
+
+.parts-title {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.effects {
+  margin: 1rem 0;
+}
+
+.status {
+  margin-top: 1rem;
+}
+
+/* The checkbox and its label are always on one line. */
+.check-line {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.check-line input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.check-line label {
+  font-weight: 600;
+}
+
+.confirm-delete p {
+  margin: 0 0 0.75rem;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@media (min-width: 40rem) {
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

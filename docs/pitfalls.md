@@ -101,3 +101,7 @@ A rules doc said the PR loop re-checked a fallback label at Pick, triaged first 
 ## A check on the latest item of a list that the API caps
 
 A command took an issue's "latest" comment from `gh issue list --json comments`, which fetches only the first 100 comments and does not page them, so on a longer issue it judged comment 100. Check that a "latest" or "every" read of a nested list asks for the end directly (GraphQL `last: 1`) or pages through it, and that a fixed `first: N` is either guarded by its `totalCount` or cannot be reached. Bit: `docs/labels.md` › Triage (PR #81).
+
+## An in-flight write that navigates after its page is gone
+
+An admin page guards a save, a delete or a create with a run counter that only a newer load bumps, and does not bump it when the component is destroyed. An admin who presses Save or Delete and then follows a link before the answer comes still gets the page's `router.navigate` when the answer arrives: a create redirects them to the new entry, a delete sends them back to the list, from whatever page they went to. Check that a page whose handler awaits a write and then navigates, or sets state, invalidates its pending calls in `DestroyRef.onDestroy` (as `vehicle-prices/vehicle-price-page.ts` does), and that a spec destroys the fixture with the request still open and asserts the navigation does not happen. Bit: `apps/web/projects/admin/src/app/vehicle-prices/vehicle-price-page.ts` (PR #92, found by Codex); the same pattern is still in the other admin pages (`catalog/catalog-item.ts` and others).

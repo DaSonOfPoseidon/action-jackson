@@ -82,6 +82,22 @@ export const routes: Routes = [
         title: `Catalog item · ${SUFFIX}`,
       },
       {
+        path: 'vehicle-prices',
+        loadComponent: () => import('./vehicle-prices/vehicle-price-list').then((m) => m.VehiclePriceListPage),
+        title: `Vehicle prices · ${SUFFIX}`,
+      },
+      // `new` is a literal segment, so it is never taken for an entry's id.
+      {
+        path: 'vehicle-prices/new',
+        loadComponent: () => import('./vehicle-prices/vehicle-price-page').then((m) => m.VehiclePricePage),
+        title: `New vehicle price · ${SUFFIX}`,
+      },
+      {
+        path: 'vehicle-prices/:id',
+        loadComponent: () => import('./vehicle-prices/vehicle-price-page').then((m) => m.VehiclePricePage),
+        title: `Vehicle price · ${SUFFIX}`,
+      },
+      {
         path: 'settings',
         loadComponent: () => import('./settings/settings-page').then((m) => m.SettingsPage),
         title: `Settings · ${SUFFIX}`,
