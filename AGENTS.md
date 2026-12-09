@@ -453,10 +453,10 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   are one model and a make or model with no letter or digit is a 400. `GET /api/admin/car/vehicle-prices?q=&service=&active=all|on|off`
   is `{ items, truncated }` cut at 1000, ordered by make key, model key, service (bytewise) and first year; `q` is the make or the model
   (case-insensitive, `%`, `_` and `\` escaped), a bad `service` or `active` is a 400 keyed by its name. An item has `serviceLabel`,
-  `laborHours`, `partCount`, `isActive` and `updatedAt`. `GET .../vehicle-prices/{id}` is read in one snapshot: the parts (code, name,
+  `laborHours`, `partCount`, `isActive` and `updatedAt`. `GET .../vehicle-prices/{id}` is read in one repeatable-read snapshot, with the labor rate read through the same site context (`core.settings` is in the same database): the parts (code, name,
   price now, quantity, `isActive`, `isLineable`), the car labor rate (null when it has none), the version `updatedAt` and **`priceable`
   with its `reason`** (Core's `VehiclePricing.Problem`, the one copy the public matcher uses: turned off, a part turned off or not
-  lineable, labor hours with no rate). `POST` (a 201 with the detail, active), `PUT .../{id}` (every field and the whole parts list,
+  lineable, labor hours with no rate, or an entry that comes to $0.00 or too much for a quote, each line rounded to cents). `POST` (a 201 with the detail, active), `PUT .../{id}` (every field and the whole parts list,
   with `expectedUpdatedAt`), `PATCH .../{id}/active { isActive, expectedUpdatedAt }` and `DELETE .../{id} { expectedUpdatedAt }` (a 204;
   the parts go with the entry, and quotes keep their lines: a quote line has no link to the list). A write lands only while the entry is
   still the one the admin saw (`WHERE id AND updated_at`, a 409 "This price changed since you opened it; reload it."), writes one
@@ -549,14 +549,14 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   **A car quote is a request, unless the vehicle is on the price list** (issue #1, unit 20b1; the list is `car.vehicle_prices`, edited in
   "Admin vehicle prices", and it starts empty). Core's `VehiclePricing` is the one decision and prices **only** when the equipment answer
   is `we-supply` and **every** chosen service has exactly one **active** entry for the make and model (matched by `VehicleKey`) whose
-  years hold the vehicle's year, with every part still lineable and active and, when it has labor hours, a usable car labor rate;
+  years hold the vehicle's year, with every part still lineable and active and, when it has labor hours, a usable car labor rate, and the entry on its own coming to more than $0.00 (labor of 0.01 hours at a rate of $0.01 rounds to nothing);
   anything less (no entry, a gap in the years, one service of three missing, `customer-supplies` or `not-sure`, a part turned off, no rate,
   a total of 0) is a request, never a partial price and never an error. The lines are in the contract's order of the services, each
   entry's parts by catalog code, then one labor line "Labor: <service label>" when it has hours, and the amounts are
   `QuoteCalculator.CalculateCustom` (kind `car-install`, no discount, `Money.Round`), never a second calculation. **`POST /quotes/calculate`**
   writes nothing and answers 200 `{ priced, lines: [ { description, quantity, unitPrice, lineTotal } ], subtotal, total, deposit }`:
   **`subtotal` and `total` are null and `lines` empty when it is not priced** (never 0 as a price), and `deposit` is always 0 (car has no
-  `DEPOSIT-*` items and nothing 503s for that). **`POST /quotes`** reads the same data through the same loader (`Business/CarPricing.cs`)
+  `DEPOSIT-*` items and nothing 503s for that). **`POST /quotes`** reads the same data through the same loader (`Business/CarPricing.cs`: the entries and the car labor rate in one snapshot, or, inside the create's own read-committed transaction, with the rate read on both sides of the entries and the read repeated while it changed)
   and, when priced, stores the quote lines and amounts exactly as the admin builder's save does (catalog item, text, quantity, unit
   price, line total, labor hours), still `Pending` for the admin; when not, no lines and amounts of 0, shown in the admin as "Not
   priced" until an admin saves lines in the quote builder (catalog lines from car's own catalog and labor lines at car's rate). Its 201 is

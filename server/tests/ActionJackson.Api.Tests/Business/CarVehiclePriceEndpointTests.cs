@@ -1,8 +1,10 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ActionJackson.Api.Business;
 using ActionJackson.Core;
 using ActionJackson.Core.Pricing;
+using ActionJackson.Data;
 using ActionJackson.Data.Entities;
 using ActionJackson.Data.Tests;
 using Microsoft.EntityFrameworkCore;
@@ -317,5 +319,45 @@ public class CarVehiclePriceEndpointTests(TestDatabase database) : IClassFixture
         var body = await FormsHost.Json(response);
 
         Assert.Equal(120m, body.GetProperty("total").GetDecimal());
+    }
+
+    [DbFact]
+    public async Task The_labor_rate_is_read_through_the_same_snapshot_as_the_entries()
+    {
+        await VehiclePriceRows.SetRateAsync(database, 50m);
+        try
+        {
+            await using var car = database.Car();
+            var read = await ReadSnapshot.ExecuteAsync(
+                car,
+                async token =>
+                {
+                    var before = await CarPricing.LaborRateAsync(car, Site.Car, token);
+
+                    // Another connection changes the rate: this snapshot must not see it.
+                    await VehiclePriceRows.SetRateAsync(database, 75m);
+                    var during = await CarPricing.LaborRateAsync(car, Site.Car, token);
+                    return (before, during);
+                },
+                CancellationToken.None);
+
+            Assert.Equal(50m, read.before);
+            Assert.Equal(50m, read.during);
+            await using var again = database.Car();
+            Assert.Equal(75m, await CarPricing.LaborRateAsync(again, Site.Car, CancellationToken.None));
+        }
+        finally
+        {
+            await VehiclePriceRows.SetRateAsync(database, null);
+        }
+    }
+
+    [DbFact]
+    public async Task A_missing_or_unusable_rate_is_null()
+    {
+        await VehiclePriceRows.SetRateAsync(database, null);
+        await using var car = database.Car();
+
+        Assert.Null(await CarPricing.LaborRateAsync(car, Site.Car, CancellationToken.None));
     }
 }

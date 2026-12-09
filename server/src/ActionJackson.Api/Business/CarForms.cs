@@ -121,7 +121,7 @@ internal sealed partial class PublicForms
         var vehicle = VehicleOf(input!.Vehicle!);
         var chosen = input.Services!.Select(service => service!).ToList();
         var db = SiteDbContexts.For(services, Car);
-        var result = await CarPricing.PriceAsync(db, core, vehicle.Year, vehicle.Make, vehicle.Model, chosen, input.Equipment!, cancellationToken);
+        var result = await CarPricing.PriceAsync(db, vehicle.Year, vehicle.Make, vehicle.Model, chosen, input.Equipment!, cancellationToken);
         return TypedResults.Ok(CarCalculationResponse.From(result));
     }
 
@@ -176,7 +176,7 @@ internal sealed partial class PublicForms
                 }
 
                 // Inside the transaction, and again on each attempt at a number: the price stored is the one of the data read here.
-                priced = await CarPricing.PriceAsync(db, core, vehicle.Year, vehicle.Make, vehicle.Model, quoteServices, equipment, token);
+                priced = await CarPricing.PriceAsync(db, vehicle.Year, vehicle.Make, vehicle.Model, quoteServices, equipment, token);
                 var calculation = priced.Calculation;
 
                 var customerId = await ReuseOrAddCustomerAsync(

@@ -514,18 +514,17 @@ public sealed class VehiclePriceAdmin(
     }
 
     // The detail is several queries (the entry, its parts with their items): one snapshot, so a change meanwhile cannot show an entry
-    // that never was. The labor rate is core's and is read after it.
+    // that never was. The labor rate (core.settings) is read through the same context, so it is in the same snapshot.
     private async Task<VehiclePriceDetail?> FindAsync(Site site, Guid id, CancellationToken cancellationToken)
     {
         var db = SiteDbContexts.For(services, site);
-        var read = await ReadSnapshot.ExecuteAsync(db, token => ReadDetailAsync(db, id, token), cancellationToken);
+        var read = await ReadSnapshot.ExecuteAsync(db, token => ReadDetailAsync(db, site, id, token), cancellationToken);
         if (read is null)
         {
             return null;
         }
 
-        var rate = await CarPricing.LaborRateAsync(core, cancellationToken);
-        var (row, parts) = read.Value;
+        var (row, parts, rate) = read.Value;
         var entry = new VehiclePriceEntry(
             row.Id,
             row.Service,
@@ -562,8 +561,9 @@ public sealed class VehiclePriceAdmin(
             row.UpdatedAt);
     }
 
-    private static async Task<(VehiclePrice Row, List<VehiclePriceItem> Parts)?> ReadDetailAsync(
+    private static async Task<(VehiclePrice Row, List<VehiclePriceItem> Parts, decimal? Rate)?> ReadDetailAsync(
         BusinessDbContext db,
+        Site site,
         Guid id,
         CancellationToken cancellationToken)
     {
@@ -579,6 +579,7 @@ public sealed class VehiclePriceAdmin(
             join item in db.CatalogItems.AsNoTracking() on part.CatalogItemId equals item.Id
             select new { item.Id, item.Code, item.Name, item.Category, item.UnitLabel, item.Price, item.UnitType, item.IsActive, part.Quantity })
             .ToListAsync(cancellationToken);
+        var rate = await CarPricing.LaborRateAsync(db, site, cancellationToken);
         return (
             row,
             [
@@ -587,7 +588,8 @@ public sealed class VehiclePriceAdmin(
                     .Select(part => new VehiclePriceItem(
                         new BuilderItem(part.Id, part.Code, part.Name, part.Category, part.UnitLabel, part.Price, part.UnitType, part.IsActive),
                         part.Quantity)),
-            ]);
+            ],
+            rate);
     }
 
     private static async Task<VehiclePriceListView> ReadListAsync(BusinessDbContext db, VehiclePriceListQuery query, CancellationToken cancellationToken)
