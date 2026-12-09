@@ -9,6 +9,8 @@
   --c2: #fb923c;
   --c3: #ea580c;
   --rule: #4a3523;
+  /* The one gap between two sections of a page (and under the last one, above the footer). */
+  --section: clamp(2.75rem, 6vw, 5rem);
   --font: 'Archivo', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 
@@ -25,6 +27,29 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* The frame fills the window, so the footer sits at the bottom of a short page (a holding page, the not-found page) and follows
+   the content on a long one. */
+.car-frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.car-frame > main {
+  flex: 1 0 auto;
+  padding-bottom: var(--section);
+}
+
+/* The page's own element (<aj-home> and the like) is the one child of <main>; its sections are the ones that are spaced. */
+main > * {
+  display: block;
+}
+
+main > * > section + section {
+  margin-top: var(--section);
+}
+
 h1,
 h2,
 h3 {
@@ -35,7 +60,7 @@ h3 {
 
 .wrap {
   max-width: 1200px;
-  margin: 0 auto;
+  margin-inline: auto;
   padding-inline: clamp(1rem, 4vw, 3rem);
 }
 
@@ -407,19 +432,11 @@ summary::-webkit-details-marker {
   margin-top: 1.75rem;
 }
 
-.hero-short {
-  padding-bottom: 1rem;
-}
-
 .hero-short h1 {
   font-size: clamp(2rem, 5vw, 4rem);
 }
 
 /* sections */
-.work {
-  padding-block: clamp(2.5rem, 7vw, 6rem) clamp(2rem, 5vw, 4rem);
-}
-
 .work h2,
 .faq h2 {
   margin-bottom: 1.75rem;
@@ -617,10 +634,6 @@ details.job[open] .job-toggle::after {
 }
 
 /* the questions */
-.faq {
-  padding-block: clamp(3rem, 7vw, 6rem) clamp(3rem, 6vw, 5rem);
-}
-
 .faq-list {
   max-width: 52rem;
 }
@@ -663,7 +676,6 @@ details.faq-item p {
 .prose {
   max-width: 46rem;
   margin-inline: auto;
-  padding-block: 1rem 3rem;
 }
 
 .prose .actions {

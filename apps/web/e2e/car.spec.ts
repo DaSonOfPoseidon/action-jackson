@@ -280,6 +280,38 @@ test.describe('car pages', () => {
     expect(lede.y).toBeGreaterThanOrEqual(dial.y + dial.height - 1);
   });
 
+  test('on a short page the footer sits at the bottom of the window, and the page does not scroll for it', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const path of ['/get-started', '/quote', '/book', '/no-such-page']) {
+      await page.goto(pageUrl(HOST, path));
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      const footer = (await page.locator('footer').boundingBox())!;
+      expect(Math.round(footer.y + footer.height), path).toBe(900);
+      expect(await page.evaluate(() => document.documentElement.scrollHeight), path).toBe(900);
+    }
+  });
+
+  test('the gap between one section of a page and the next is the same everywhere on it', async ({ page }) => {
+    for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(size);
+      for (const route of ROUTES) {
+        await page.goto(pageUrl(HOST, route.path));
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        const gaps = await page.locator('main > * > section').evaluateAll((sections) =>
+          sections.slice(1).map((section, index) => Math.round(section.getBoundingClientRect().top - sections[index].getBoundingClientRect().bottom)),
+        );
+        // The home page has four sections, a service page five, the about page two and a holding page one.
+        const expected = route.path === '/' ? 3 : route.path === '/about' ? 1 : route.path.startsWith('/services/') ? 4 : 0;
+        expect(gaps.length, route.path).toBe(expected);
+        for (const gap of gaps) {
+          expect(gap, `${route.path} at ${size.width}: ${gaps.join(', ')}`).toBe(gaps[0]);
+          expect(gap, `${route.path} at ${size.width}`).toBeGreaterThanOrEqual(40);
+          expect(gap, `${route.path} at ${size.width}`).toBeLessThanOrEqual(80);
+        }
+      }
+    }
+  });
+
   test('a label of the dial opens its service page without a page load', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(pageUrl(HOST));
