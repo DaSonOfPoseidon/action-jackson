@@ -3,7 +3,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HOLDING_PAGES, type HoldingPage } from '../data/copy';
 import { Text } from '../ui/text';
 
-// The page of a form that is not built yet (/get-started, /quote, /book): it says so, and links to the others, so every link of
+// The page of a form that is not built yet (/quote and /book): it says so, and links back to the home page, so every link of
 // the site works. Unit 20d replaces each with its form. The route carries the page's path in its data.
 @Component({
   selector: 'aj-holding',

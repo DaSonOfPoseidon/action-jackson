@@ -1,6 +1,6 @@
 import { OWN_PARTS_FAQ, type Faq } from './services';
 
-// The words of the home, about and holding pages. Where the text is not written yet, a visible PLACEHOLDER marks it: the
+// The words of the home, about and holding pages (the forms' are in form-copy.ts). Where the text is not written yet, a visible PLACEHOLDER marks it: the
 // page shows the word PLACEHOLDER (as a chip) where this file has the marker below. Nothing here is computed, and nothing
 // promises an email or a time: a car quote is a request we price, unless the vehicle is on our price list and we supply
 // the parts, and then it is priced at once.
@@ -61,7 +61,8 @@ export const ABOUT = {
   quoteLine: 'A quote is a request we price, unless your vehicle and every service you choose are on our price list and we supply the parts: then it is priced at once.',
 } as const;
 
-// The three form pages are holding pages until the forms are built (unit 20d): each says so and links to the others.
+// The booking page is a holding page until its form is built (unit 20d2): it says so and links back to the home page. The other two
+// form pages (/get-started and /quote) have their forms, and their words are in form-copy.ts.
 export interface HoldingPage {
   readonly path: string;
   readonly title: string;
@@ -71,13 +72,6 @@ export interface HoldingPage {
 }
 
 export const HOLDING_PAGES: readonly HoldingPage[] = [
-  {
-    path: 'get-started',
-    title: 'Get started',
-    description: 'Ask Action Jackson Installs a question about a car audio, remote start, security or lighting install.',
-    headline: 'Get started.',
-    text: `The consultation request form is not ready yet. ${PLACEHOLDER} the form comes in a later update.`,
-  },
   {
     path: 'quote',
     title: 'Get a quote',
