@@ -4,5 +4,5 @@ import { provideSite } from '@aj/shared';
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
-  providers: [provideSite('car'), provideRouter(routes, withInMemoryScrolling({ scrollPositionRestoration: 'enabled' }))],
+  providers: [provideSite('car'), provideRouter(routes, withInMemoryScrolling({ anchorScrolling: 'enabled', scrollPositionRestoration: 'enabled' }))],
 };

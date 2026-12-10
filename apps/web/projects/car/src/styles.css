@@ -506,6 +506,12 @@ details.job summary:hover .job-name {
   font-weight: 700;
 }
 
+/* The price in the opened panel, for the narrow screen, where the row has no room for it. */
+.job-price-inline {
+  display: none;
+  font-weight: 700;
+}
+
 .job-toggle {
   position: relative;
   width: 2rem;
@@ -795,6 +801,10 @@ details.faq-item p {
 
   .job-price {
     display: none;
+  }
+
+  .job-price-inline {
+    display: inline;
   }
 
   .job-more {

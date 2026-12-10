@@ -246,6 +246,19 @@ test.describe('car pages', () => {
     await expect(page.getByRole('link', { name: 'See the services' })).toHaveAttribute('href', '/#services');
   });
 
+  test('on a phone the row hides its price and the opened panel shows it, and See the services scrolls to the services', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(pageUrl(HOST));
+    await hydrated(page);
+    await expect(page.locator('details.job .job-price').first()).toBeHidden();
+    await expect(page.locator('details.job').first().locator('.job-price-inline')).toBeVisible();
+    await expect(page.locator('details.job').first().locator('.job-price-inline')).toHaveText('from $PLACEHOLDER.');
+    // The router keeps the fragment's scroll (anchorScrolling), instead of sending the page back to the top.
+    await page.getByRole('link', { name: 'See the services' }).click();
+    await expect(page).toHaveURL(/#services$/);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+  });
+
   test('the dial is whole static SVG: four arcs, 51 ticks, a needle, and a link for each service (also with JavaScript off)', async ({ browser }) => {
     const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1440, height: 900 } });
     try {

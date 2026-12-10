@@ -45,6 +45,7 @@ import { Text } from '../ui/text';
             <div class="job-more">
               <p>
                 <strong>{{ sentence(service) }}</strong>
+                <span class="job-price-inline">from $<span class="ph">PLACEHOLDER</span>.</span>
                 {{ copy.ballpark }}
               </p>
               <p class="job-links">

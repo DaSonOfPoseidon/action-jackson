@@ -27,6 +27,8 @@ describe('Home', () => {
     expect(jobs.map((j) => j.hasAttribute('open'))).toEqual([true, false, false, false]);
     for (const job of jobs) {
       expect(job.querySelector('.job-price .ph')!.textContent).toBe('PLACEHOLDER');
+      // A narrow screen hides the row's price, so the opened panel carries it too.
+      expect(job.querySelector('.job-more .job-price-inline .ph')!.textContent).toBe('PLACEHOLDER');
     }
     expect(root.querySelectorAll('details.faq-item').length).toBe(4);
   });
