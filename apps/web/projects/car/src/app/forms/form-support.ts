@@ -31,6 +31,17 @@ export function newestVehicleYear(now: Date = new Date()): number {
   return Number(CHICAGO_YEAR.format(now)) + 1;
 }
 
+// A length the API answered in minutes, as words: "3 hours", "1 hour", "2 hours 30 minutes". Formatting only: the number is the API's.
+export function durationWords(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const part = (count: number, unit: string): string => `${count} ${unit}${count === 1 ? '' : 's'}`;
+  if (hours === 0) {
+    return part(rest, 'minute');
+  }
+  return rest === 0 ? part(hours, 'hour') : `${part(hours, 'hour')} ${part(rest, 'minute')}`;
+}
+
 // One place on the page an API error path can land: the JSON path the API uses, the id of the control to focus, the label,
 // and the form's own state for it (client checks, touched).
 export interface FieldInfo {
@@ -93,6 +104,11 @@ export class FormErrors {
     if (this.server()[path]) {
       this.server.update(({ [path]: _gone, ...rest }) => rest);
     }
+  }
+
+  // A message the page learned itself (the booking page's length call: no such quote), shown on its field until the field is edited.
+  put(path: string, message: string): void {
+    this.server.update((shown) => ({ ...shown, [path]: [message] }));
   }
 
   // The summary entries of the fields that show a message, in the order of the page.

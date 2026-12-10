@@ -1,7 +1,7 @@
 import { type Routes } from '@angular/router';
 import { ROUTE_DESCRIPTION, ROUTE_NOT_FOUND } from '@aj/shared';
-import { ABOUT_META, HOLDING_PAGES, HOME_META } from './data/copy';
-import { GET_STARTED_PAGE, QUOTE_PAGE } from './data/form-copy';
+import { ABOUT_META, HOME_META } from './data/copy';
+import { BOOK_PAGE, GET_STARTED_PAGE, QUOTE_PAGE } from './data/form-copy';
 import { SERVICES } from './data/services';
 import { About } from './pages/about';
 import { Home } from './pages/home';
@@ -23,7 +23,7 @@ export const routes: Routes = [
     title: service.label,
     data: { [ROUTE_DESCRIPTION]: service.seoDescription, serviceValue: service.value },
   })),
-  // The form pages are lazy, like the service pages: the prerendered page has its form already, and no other page carries it.
+  // The form pages (get-started, quote and book) are lazy, like the service pages: the prerendered page has its form already, and no other page carries it.
   {
     path: 'get-started',
     loadComponent: () => import('./pages/get-started').then((m) => m.GetStarted),
@@ -36,13 +36,12 @@ export const routes: Routes = [
     title: QUOTE_PAGE.title,
     data: { [ROUTE_DESCRIPTION]: QUOTE_PAGE.description },
   },
-  // The booking page is a holding page until its form is built (unit 20d2).
-  ...HOLDING_PAGES.map((page) => ({
-    path: page.path,
-    loadComponent: () => import('./pages/holding').then((m) => m.Holding),
-    title: page.title,
-    data: { [ROUTE_DESCRIPTION]: page.description, holding: page.path },
-  })),
+  {
+    path: 'book',
+    loadComponent: () => import('./pages/book').then((m) => m.Book),
+    title: BOOK_PAGE.title,
+    data: { [ROUTE_DESCRIPTION]: BOOK_PAGE.description },
+  },
   { path: '404', ...notFound },
   { path: '**', ...notFound },
 ];

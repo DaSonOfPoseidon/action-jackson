@@ -1183,6 +1183,182 @@ details.faq-item p {
   }
 }
 
+/* the booking form (/book): the kind choice with a line on each, the install's length, then the day and time picker. It reuses the
+   forms' fields and tiles; every colour is a pair the theme checks (the muted text on the raised surface, the on-accent text on the
+   orange). */
+.bf-kind-name,
+.bf-kind-desc {
+  display: block;
+}
+
+.bf-kind-name {
+  font-weight: 700;
+}
+
+.bf-kind-desc {
+  color: var(--aj-text-muted);
+}
+
+.bf-length {
+  margin: 1rem 0 0;
+  color: var(--aj-text);
+  font-weight: 700;
+}
+
+.bf-length p {
+  margin: 0;
+}
+
+.bf-retry {
+  margin-top: 0.75rem;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.bf-slot {
+  outline-offset: 0.5rem;
+}
+
+/* Earlier, the window, Later: the window's text wraps between the two buttons and never pushes them off a narrow screen. */
+.bf-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.bf-window {
+  flex: 1 1 8rem;
+  margin: 0;
+  text-align: center;
+  font-weight: 700;
+  color: var(--aj-text);
+}
+
+.bf-nav .btn {
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+/* Disabled (the first or the last window): the muted text on the raised surface, like the switched-off submit. */
+.bf-nav .btn:disabled {
+  border-color: rgba(187, 179, 171, 0.6);
+  background: var(--aj-surface-raised);
+  color: var(--aj-text-muted);
+  cursor: not-allowed;
+}
+
+.bf-slots-live {
+  margin-top: 1rem;
+}
+
+.bf-slots-note {
+  margin: 0;
+  color: var(--aj-text-muted);
+}
+
+/* The open days are pills that wrap; the chosen one is solid orange, and aria-pressed says it. */
+.bf-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bf-day {
+  min-height: 3rem;
+  padding: 0.5rem 1.25rem;
+  border: 1px solid rgba(187, 179, 171, 0.6);
+  border-radius: 999px;
+  background: var(--aj-surface-raised);
+  color: var(--aj-text);
+  font: inherit;
+  line-height: 1.5rem;
+  cursor: pointer;
+}
+
+.bf-day:hover {
+  border-color: var(--aj-accent);
+}
+
+.bf-day[aria-pressed='true'] {
+  border-color: var(--aj-accent);
+  background: var(--aj-accent);
+  color: var(--aj-on-accent);
+  font-weight: 700;
+}
+
+.bf-times {
+  min-width: 0;
+  margin: 1.5rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.bf-times legend {
+  margin-bottom: 0.75rem;
+  padding: 0;
+  font-weight: 700;
+  color: var(--aj-text);
+}
+
+/* The start times are chips: the radio and its time on one line, wrapping across the panel. */
+.bf-time-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.bf-time-list .cf-choice {
+  align-items: center;
+  padding: 0.5rem 1.125rem;
+  border-radius: 999px;
+}
+
+.bf-time-list .cf-choice input {
+  margin: 0;
+}
+
+.bf-slot-error {
+  margin-top: 1rem;
+}
+
+.bf-notes {
+  margin-top: 1rem;
+}
+
+.cf-sent .bf-kind-booked {
+  color: var(--aj-text);
+  font-weight: 700;
+}
+
+.bf-when {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  color: var(--aj-text-muted);
+}
+
+.bf-when div {
+  display: grid;
+  gap: 0.125rem;
+}
+
+.bf-when dt {
+  color: var(--aj-text-muted);
+}
+
+.bf-when dd {
+  margin: 0;
+  color: var(--aj-text);
+  font-weight: 700;
+}
+
 /* the footer: one slim row */
 .site-footer {
   display: flex;
@@ -1271,6 +1447,7 @@ details.faq-item p {
   .form-card,
   .qf-price,
   .cf-choice,
+  .bf-day,
   .cf-field input,
   .cf-field select,
   .cf-field textarea {

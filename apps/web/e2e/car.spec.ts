@@ -295,8 +295,8 @@ test.describe('car pages', () => {
 
   test('on a short page the footer sits at the bottom of the window, and the page does not scroll for it', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    // The two form pages are taller than a window; the booking page (a holding page) and the not-found page are short.
-    for (const path of ['/book', '/no-such-page']) {
+    // The three form pages are taller than a window; the not-found page is short.
+    for (const path of ['/no-such-page']) {
       await page.goto(pageUrl(HOST, path));
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       const footer = (await page.locator('footer').boundingBox())!;
@@ -314,9 +314,15 @@ test.describe('car pages', () => {
         const gaps = await page.locator('main > * > section').evaluateAll((sections) =>
           sections.slice(1).map((section, index) => Math.round(section.getBoundingClientRect().top - sections[index].getBoundingClientRect().bottom)),
         );
-        // The home page has four sections, a service page five, the about page and a form page two, and a holding page one.
+        // The home page has four sections, a service page five, and the about page and a form page two.
         const expected =
-          route.path === '/' ? 3 : route.path === '/about' || route.path === '/get-started' || route.path === '/quote' ? 1 : route.path.startsWith('/services/') ? 4 : 0;
+          route.path === '/'
+            ? 3
+            : ['/about', '/get-started', '/quote', '/book'].includes(route.path)
+              ? 1
+              : route.path.startsWith('/services/')
+                ? 4
+                : 0;
         expect(gaps.length, route.path).toBe(expected);
         for (const gap of gaps) {
           expect(gap, `${route.path} at ${size.width}: ${gaps.join(', ')}`).toBe(gaps[0]);
@@ -394,16 +400,8 @@ test.describe('car pages', () => {
     await expect(first.locator('p')).toBeVisible();
   });
 
-  test('the booking page is a holding page that says the form is not ready, with no form on it', async ({ page }) => {
-    await page.goto(pageUrl(HOST, '/book'));
-    await expect(page.locator('main')).toContainText('not ready yet');
-    await expect(page.locator('main .ph')).toHaveText('PLACEHOLDER');
-    await expect(page.locator('main form')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Go to the home page' })).toHaveAttribute('href', '/');
-  });
-
   test('the form pages have a form and no PLACEHOLDER', async ({ page }) => {
-    for (const path of ['/get-started', '/quote']) {
+    for (const path of ['/get-started', '/quote', '/book']) {
       await page.goto(pageUrl(HOST, path));
       await expect(page.locator('main form.cform')).toHaveCount(1);
       await expect(page.locator('main .ph')).toHaveCount(0);
@@ -745,4 +743,162 @@ test.describe('the car forms, before the API is needed', () => {
     await expect(alertRegion(page)).toContainText(OFFLINE);
     expect(api.filter((call) => call === 'POST /api/car/quotes')).toEqual(['POST /api/car/quotes']);
   });
+});
+
+// The booking form (/book) on the API-down edge: what it is before the API is needed, its client checks, and what it says when the API
+// cannot be reached. e2e/car-forms.spec.ts books an install against a real API.
+const BOOK = 'Book my appointment';
+
+async function openBook(page: Page): Promise<void> {
+  await page.goto(pageUrl(HOST, '/book'));
+  await expect(page.getByRole('button', { name: BOOK })).toBeEnabled({ timeout: 15_000 });
+}
+
+function trackApi(page: Page): string[] {
+  const api: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/') && !isBeacon(url.pathname)) {
+      api.push(`${request.method()} ${url.pathname}`);
+    }
+  });
+  return api;
+}
+
+test.describe('the car booking form, before the API is needed', () => {
+  test('is in the prerendered page with its button off, and with JavaScript off nothing can be sent', async ({ browser }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    try {
+      const page = await context.newPage();
+      const sent: string[] = [];
+      page.on('request', (request) => {
+        if (request.method() !== 'GET') {
+          sent.push(`${request.method()} ${request.url()}`);
+        }
+      });
+      await page.goto(pageUrl(HOST, '/book'));
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Book an appointment.');
+      await expect(page.locator('form.cform')).toHaveAttribute('method', 'post');
+      await expect(page.getByRole('button', { name: BOOK })).toBeDisabled();
+      await expect(page.locator('.cf-wait')).toContainText('needs JavaScript');
+      await page.locator('#bf-email').fill('someone@example.com');
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(500);
+      expect(page.url()).toBe(pageUrl(HOST, '/book'));
+      expect(sent).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('an empty submit lists what is missing, focuses the summary and sends nothing; the trap field is out of reach', async ({ page, watched }) => {
+    const api = trackApi(page);
+    await openBook(page);
+    await expect(page.locator('.cf-trap')).toHaveAttribute('aria-hidden', 'true');
+    await expect(page.locator('#bf-honeypot')).toHaveAttribute('tabindex', '-1');
+    await page.getByRole('button', { name: BOOK }).click();
+    await expect(summary(page)).toBeFocused();
+    await expect(summary(page).getByRole('heading', { level: 2 })).toHaveText('4 problems to fix');
+    await expect(summary(page).getByRole('link')).toHaveText([
+      'Quote number: Enter the 8-digit quote number.',
+      'Email: Enter your email address.',
+      'Appointment type: Choose a consultation or an install.',
+      'Day: Choose a day.',
+    ]);
+    await expect(page.locator('#bf-quote-number')).toHaveAttribute('aria-invalid', 'true');
+    expect(api).toEqual([]);
+    expect(await watched.problems()).toEqual([]);
+  });
+
+  test('says the open times cannot be reached for a consultation, shows no day, and asks again with Try again', async ({ page }) => {
+    const api = trackApi(page);
+    await openBook(page);
+    await page.locator('#bf-kind-0').check();
+    await expect(page.locator('.bf-length')).toHaveText('A consultation takes 1 hour.');
+    await expect(page.locator('.bf-slots-live')).toContainText(OFFLINE);
+    await expect(page.locator('button.bf-day')).toHaveCount(0);
+    await page.locator('#bf-slots-retry').click();
+    await expect.poll(() => api.length).toBe(2);
+    expect(api).toEqual(['GET /api/car/availability', 'GET /api/car/availability']);
+  });
+
+  test('asks the length of an install once, says it cannot be reached, and asks for no open times without it', async ({ page }) => {
+    const api = trackApi(page);
+    await openBook(page);
+    await page.locator('#bf-kind-1').check();
+    await expect(page.locator('.bf-length')).toContainText('Enter your quote number and email to see how long the install takes.');
+    await page.locator('#bf-quote-number').fill('12345678');
+    await page.locator('#bf-email').fill('ada@example.com');
+    await expect(page.locator('.bf-length')).toContainText(OFFLINE);
+    await expect(page.locator('#bf-length-retry')).toBeVisible();
+    await expect(page.locator('#bf-earlier')).toHaveCount(0);
+    await page.waitForTimeout(900);
+    expect(api).toEqual(['POST /api/car/appointments/length']);
+  });
+
+  test('has no horizontal scroll at 320px wide with the errors showing, and its choices wrap beside their boxes', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openBook(page);
+    await page.locator('#bf-kind-0').check();
+    await page.getByRole('button', { name: BOOK }).click();
+    await expect(summary(page)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    const misplaced = await page.locator('label.cf-choice').evaluateAll((labels) =>
+      labels.flatMap((label) => {
+        const box = label.querySelector('input')!.getBoundingClientRect();
+        const text = label.querySelector('span')!.getBoundingClientRect();
+        const sameLine = text.top < box.bottom && box.top < text.top + 28;
+        const beside = box.right <= text.left + 1;
+        return sameLine && beside ? [] : [label.textContent!.trim().slice(0, 30)];
+      }),
+    );
+    expect(misplaced).toEqual([]);
+  });
+
+  for (const width of [320, 1280]) {
+    test(`axe finds no violation at ${width}px: empty, with the errors showing, and with each kind chosen and the API down`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 320 ? 640 : 800 });
+      await openBook(page);
+      await hydrated(page);
+      expect(await axeViolations(page)).toEqual([]);
+      await page.getByRole('button', { name: BOOK }).click();
+      await expect(summary(page)).toBeFocused();
+      expect(await axeViolations(page)).toEqual([]);
+      await page.locator('#bf-kind-0').check();
+      await expect(page.locator('.bf-slots-live')).toContainText(OFFLINE);
+      expect(await axeViolations(page)).toEqual([]);
+      await page.locator('#bf-kind-1').check();
+      await page.locator('#bf-quote-number').fill('12345678');
+      await page.locator('#bf-email').fill('ada@example.com');
+      await expect(page.locator('.bf-length')).toContainText(OFFLINE);
+      expect(await axeViolations(page)).toEqual([]);
+    });
+  }
+
+  for (const [name, size] of [
+    ['desktop', { width: 1440, height: 900 }],
+    ['mobile', { width: 390, height: 844 }],
+  ] as const) {
+    test(`every piece of text meets AAA against what is drawn behind it, with the errors, the consultation and the install offline, ${name}`, async ({ page, browser }) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize(size);
+      await openBook(page);
+      await page.getByRole('button', { name: BOOK }).click();
+      await expect(summary(page)).toBeFocused();
+      await settled(page);
+      expect(await contrastFailures(page, browser)).toEqual([]);
+
+      await page.locator('#bf-kind-0').check();
+      await expect(page.locator('.bf-slots-live')).toContainText(OFFLINE);
+      await settled(page);
+      expect(await contrastFailures(page, browser)).toEqual([]);
+
+      await page.locator('#bf-kind-1').check();
+      await page.locator('#bf-quote-number').fill('12345678');
+      await page.locator('#bf-email').fill('ada@example.com');
+      await expect(page.locator('.bf-length')).toContainText(OFFLINE);
+      await settled(page);
+      expect(await contrastFailures(page, browser)).toEqual([]);
+    });
+  }
 });
