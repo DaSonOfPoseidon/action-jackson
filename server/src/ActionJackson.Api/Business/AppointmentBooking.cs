@@ -229,7 +229,7 @@ internal sealed class AppointmentBooking(
         var quote = await db.Quotes
             .AsNoTracking()
             .Where(q => q.QuoteNumber == request.QuoteNumber)
-            .Select(q => new { q.Id, q.Kind, q.Status, q.CustomerId })
+            .Select(q => new { q.Id, q.Kind, q.Status, q.CustomerId, q.Details })
             .SingleOrDefaultAsync(cancellationToken);
         var customer = quote is null
             ? null
@@ -243,9 +243,7 @@ internal sealed class AppointmentBooking(
         // numbers or emails exist.
         if (quote is null || customer is null || CustomerRules.NormalizeEmail(customer.Email) != request.Email)
         {
-            return Results.Problem(
-                statusCode: StatusCodes.Status404NotFound,
-                detail: "No quote matches that number and email.");
+            return NoQuote();
         }
 
         var kindLabel = options.Kinds.LabelOf(request.Kind) ?? request.Kind;
@@ -263,6 +261,13 @@ internal sealed class AppointmentBooking(
             return Results.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 detail: "This quote can't be booked.");
+        }
+
+        // A car install's length is its quote's, never the client's (the validator refuses a durationMinutes for it). It is read here,
+        // in this transaction with the rest of the booking's reads, so a change of the times applies to the next booking only.
+        if (request.Kind == BookingKinds.CarInstall)
+        {
+            request = request with { Duration = await CarInstallDuration.ForQuoteAsync(db, quote.Details, cancellationToken) };
         }
 
         AppointmentStatus[] blocking = [.. AppointmentStatuses.Blocking];
@@ -378,6 +383,64 @@ internal sealed class AppointmentBooking(
 
         return Results.Text(json, "application/json", System.Text.Encoding.UTF8, StatusCodes.Status201Created);
     }
+
+    // POST /api/car/appointments/length: how long the car install of a quote would take, for the booking page to ask for open times.
+    // The quote is found as a booking finds it (its number and the customer's email), and every other case is the one 404 sentence
+    // the booking gives, so the answer cannot tell an existing quote from a missing one, another customer's, a consultation's or a
+    // closed one. A POST, so the email never goes in an address. It writes nothing; the booking reads the length again.
+    public async Task<IResult> LengthAsync(HttpContext http, CancellationToken cancellationToken)
+    {
+        var (body, bodyFailure) = await JsonBody.ReadBytesAsync(http.Request, cancellationToken);
+        if (bodyFailure is not null)
+        {
+            return bodyFailure;
+        }
+
+        var (input, parseFailure) = JsonBody.Parse<CarInstallLengthInput>(body);
+        if (parseFailure is not null)
+        {
+            return parseFailure;
+        }
+
+        var validation = CarInstallLengthValidator.Validate(input);
+        if (!validation.Errors.IsValid)
+        {
+            return PublicForms.Invalid(validation.Errors);
+        }
+
+        var request = validation.Request!;
+        var db = SiteDbContexts.For(services, Site.Car);
+        http.Response.Headers.CacheControl = "no-store";
+        return await ReadSnapshot.ExecuteAsync(
+            db,
+            async token =>
+            {
+                var quote = await db.Quotes
+                    .AsNoTracking()
+                    .Where(q => q.QuoteNumber == request.QuoteNumber)
+                    .Select(q => new { q.Kind, q.Status, q.CustomerId, q.Details })
+                    .SingleOrDefaultAsync(token);
+                var email = quote is null
+                    ? null
+                    : await db.Customers.AsNoTracking().Where(c => c.Id == quote.CustomerId).Select(c => c.Email).SingleOrDefaultAsync(token);
+                if (quote is null
+                    || email is null
+                    || CustomerRules.NormalizeEmail(email) != request.Email
+                    || quote.Kind != QuoteKinds.CarInstall
+                    || !Bookable.Contains(quote.Status))
+                {
+                    return NoQuote();
+                }
+
+                var length = await CarInstallDuration.ForQuoteAsync(db, quote.Details, token);
+                return Results.Ok(new CarInstallLengthResponse((int)length.TotalMinutes));
+            },
+            cancellationToken);
+    }
+
+    // The one answer for a quote that cannot be booked by this number and email, whatever the reason.
+    private static IResult NoQuote() =>
+        Results.Problem(statusCode: StatusCodes.Status404NotFound, detail: "No quote matches that number and email.");
 
     // Held until the transaction ends: two requests with one idempotency key take turns.
     private static Task LockKeyAsync(BusinessDbContext db, Site site, string key, CancellationToken cancellationToken)

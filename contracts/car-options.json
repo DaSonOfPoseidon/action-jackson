@@ -38,6 +38,8 @@
     "textLength": 2000,
     "booking": {
       "durationMinutes": { "min": 60, "max": 480 },
+      "installMinutes": { "min": 0, "max": 480, "step": 15, "default": 120 },
+      "installAdjustMinutes": { "min": -240, "max": 240, "step": 15 },
       "daysAhead": 90,
       "notesLength": 500
     }

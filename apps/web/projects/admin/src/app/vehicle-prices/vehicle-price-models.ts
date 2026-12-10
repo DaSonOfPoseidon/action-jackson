@@ -20,6 +20,8 @@ export const MAKE_MAX: number = carOptions.limits.make.max;
 export const MODEL_MAX: number = carOptions.limits.model.max;
 // A hint for the year inputs only: the API checks the range (it also knows next year by its clock).
 export const YEAR_MIN: number = carOptions.limits.vehicleYearMin;
+// The install time adjustment of an entry, in minutes: a hint on the field only (the API checks the range and the steps).
+export const ADJUST_LIMITS = carOptions.limits.booking.installAdjustMinutes;
 
 // The limits of the API that the page only states. The API says the rest.
 export const SEARCH_MAX = 100;
@@ -52,6 +54,8 @@ export interface VehiclePriceRow {
   readonly service: string;
   readonly serviceLabel: string;
   readonly laborHours: number;
+  // Minutes added to (or, negative, taken from) the install time of the entry's service for these vehicles; 0 for none.
+  readonly installMinutesAdjust: number;
   readonly partCount: number;
   readonly isActive: boolean;
   readonly updatedAt: string;
@@ -84,6 +88,7 @@ export interface VehiclePriceDetail {
   readonly service: string;
   readonly serviceLabel: string;
   readonly laborHours: number;
+  readonly installMinutesAdjust: number;
   readonly isActive: boolean;
   readonly parts: readonly VehiclePart[];
   // The car site's labor rate now; null when it has none.
@@ -105,6 +110,11 @@ export function isVehiclePriceId(id: string | null): id is string {
   return id !== null && PRICE_ID.test(id) && id !== NIL_ID;
 }
 
+// "+30 min" or "−15 min" (a real minus sign), and nothing for 0: an entry with no adjustment says nothing.
+export function adjustText(minutes: number): string {
+  return minutes === 0 ? '' : `${minutes > 0 ? '+' : '−'}${Math.abs(minutes)} min`;
+}
+
 // "2018–2022", or "2019" for one year.
 export function yearsText(yearFrom: number, yearTo: number): string {
   return yearFrom === yearTo ? String(yearFrom) : `${yearFrom}–${yearTo}`;
@@ -122,7 +132,7 @@ function parseRow(value: unknown): VehiclePriceRow | null {
   if (!isRecord(value)) {
     return null;
   }
-  const { id, make, model, yearFrom, yearTo, service, serviceLabel: label, laborHours, partCount, isActive, updatedAt } = value;
+  const { id, make, model, yearFrom, yearTo, service, serviceLabel: label, laborHours, installMinutesAdjust, partCount, isActive, updatedAt } = value;
   if (
     typeof id !== 'string' ||
     typeof make !== 'string' ||
@@ -132,13 +142,14 @@ function parseRow(value: unknown): VehiclePriceRow | null {
     typeof service !== 'string' ||
     typeof label !== 'string' ||
     !isAmount(laborHours) ||
+    !Number.isInteger(installMinutesAdjust) ||
     !isAmount(partCount) ||
     typeof isActive !== 'boolean' ||
     typeof updatedAt !== 'string'
   ) {
     return null;
   }
-  return { id, make, model, yearFrom, yearTo, service, serviceLabel: label, laborHours, partCount, isActive, updatedAt };
+  return { id, make, model, yearFrom, yearTo, service, serviceLabel: label, laborHours, installMinutesAdjust: installMinutesAdjust as number, partCount, isActive, updatedAt };
 }
 
 // The answers are the API's own, but they are parsed rather than cast: an answer of another shape is "unreadable", never a page
@@ -181,7 +192,7 @@ export function parseVehiclePriceDetail(body: unknown): VehiclePriceDetail | nul
   if (!isRecord(body) || !Array.isArray(body['parts'])) {
     return null;
   }
-  const { id, make, model, yearFrom, yearTo, service, laborHours, isActive, laborRate, priceable, reason, createdAt, updatedAt } = body;
+  const { id, make, model, yearFrom, yearTo, service, laborHours, installMinutesAdjust, isActive, laborRate, priceable, reason, createdAt, updatedAt } = body;
   const label = body['serviceLabel'];
   if (
     typeof id !== 'string' ||
@@ -192,6 +203,7 @@ export function parseVehiclePriceDetail(body: unknown): VehiclePriceDetail | nul
     typeof service !== 'string' ||
     typeof label !== 'string' ||
     !isAmount(laborHours) ||
+    !Number.isInteger(installMinutesAdjust) ||
     typeof isActive !== 'boolean' ||
     (laborRate !== null && !isAmount(laborRate)) ||
     typeof priceable !== 'boolean' ||
@@ -209,5 +221,5 @@ export function parseVehiclePriceDetail(body: unknown): VehiclePriceDetail | nul
     }
     parts.push(part);
   }
-  return { id, make, model, yearFrom, yearTo, service, serviceLabel: label, laborHours, isActive, parts, laborRate, priceable, reason, createdAt, updatedAt };
+  return { id, make, model, yearFrom, yearTo, service, serviceLabel: label, laborHours, installMinutesAdjust: installMinutesAdjust as number, isActive, parts, laborRate, priceable, reason, createdAt, updatedAt };
 }

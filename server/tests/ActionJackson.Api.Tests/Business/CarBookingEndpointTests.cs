@@ -27,7 +27,8 @@ public class CarBookingEndpointTests(TestDatabase database) : IClassFixture<Test
     private async Task<Quoted> NewCarQuote(
         string kind = QuoteKinds.CarInstall,
         QuoteStatus status = QuoteStatus.Pending,
-        string? email = null)
+        string? email = null,
+        string? details = null)
     {
         email = (email ?? Forms.NewEmail()).ToLowerInvariant();
         await using var car = database.Car();
@@ -38,7 +39,7 @@ public class CarBookingEndpointTests(TestDatabase database) : IClassFixture<Test
             car.Customers.Add(customer);
         }
 
-        var quote = new Quote { QuoteNumber = UniqueNumber.RandomEightDigits(), CustomerId = customer.Id, Status = status, Kind = kind };
+        var quote = new Quote { QuoteNumber = UniqueNumber.RandomEightDigits(), CustomerId = customer.Id, Status = status, Kind = kind, Details = details ?? "{}" };
         car.Quotes.Add(quote);
         await car.SaveChangesAsync();
         return new Quoted(quote.QuoteNumber, email, quote.Id, customer.Id);
@@ -54,6 +55,16 @@ public class CarBookingEndpointTests(TestDatabase database) : IClassFixture<Test
 
         return body;
     }
+
+    // The details a car quote's create stores, as far as the install's length reads them: a vehicle and the chosen services.
+    internal static string CarDetails(params string[] services) => CarDetails(2020, "Honda", "Civic", services);
+
+    internal static string CarDetails(int year, string make, string model, params string[] services) =>
+        new JsonObject
+        {
+            ["vehicle"] = new JsonObject { ["year"] = year, ["make"] = make, ["model"] = model },
+            ["services"] = new JsonArray([.. services.Select(service => (JsonNode)JsonValue.Create(service)!)]),
+        }.ToJsonString();
 
     private static string Url(string from, string to, string kind = BookingKinds.CarConsult, string? extra = null) =>
         $"/api/car/availability?from={from}&to={to}&kind={kind}{extra}";
@@ -105,9 +116,10 @@ public class CarBookingEndpointTests(TestDatabase database) : IClassFixture<Test
     [DbFact]
     public async Task A_booked_install_takes_its_hours_from_the_list_of_another_install_but_not_the_day()
     {
-        var quote = await NewCarQuote();
+        // Two services at the default 2 hours each: the install is 4 hours, 09:00 to 13:00.
+        var quote = await NewCarQuote(details: CarDetails("car-audio", "remote-start"));
         var date = Bookings.NextDay(database);
-        using var booked = await host.Post(Path, Body(quote, date, "09:00", BookingKinds.CarInstall, 180));
+        using var booked = await host.Post(Path, Body(quote, date, "09:00", BookingKinds.CarInstall));
         Assert.Equal(HttpStatusCode.Created, booked.StatusCode);
 
         using var response = await host.Get(Url(Bookings.Text(date), Bookings.Text(date), BookingKinds.CarConsult));
@@ -116,8 +128,9 @@ public class CarBookingEndpointTests(TestDatabase database) : IClassFixture<Test
         Assert.DoesNotContain("09:00", starts);
         Assert.DoesNotContain("10:00", starts);
         Assert.DoesNotContain("11:00", starts);
+        Assert.DoesNotContain("12:00", starts);
         Assert.Contains("08:00", starts);
-        Assert.Contains("12:00", starts);
+        Assert.Contains("13:00", starts);
         Assert.Contains("18:00", starts);
     }
 
@@ -162,40 +175,43 @@ public class CarBookingEndpointTests(TestDatabase database) : IClassFixture<Test
         Assert.Contains("Appointment: Consultation (1 hour)", admin.TextBody);
     }
 
+    private static TimeSpan LengthOf(JsonElement booked) =>
+        booked.GetProperty("endsAt").GetDateTimeOffset() - booked.GetProperty("startsAt").GetDateTimeOffset();
+
     [DbFact]
-    public async Task An_install_takes_the_requested_hours_rounded_up_and_two_when_none_is_asked()
+    public async Task An_install_takes_the_length_of_its_quote_and_a_quote_with_no_details_takes_two_hours()
     {
         var plain = await NewCarQuote();
-        var rounded = await NewCarQuote();
+        var single = await NewCarQuote(details: CarDetails("security"));
+        var three = await NewCarQuote(details: CarDetails("car-audio", "remote-start", "security"));
 
         using var first = await host.Post(Path, Body(plain, Bookings.NextDay(database), "09:00", BookingKinds.CarInstall));
-        using var second = await host.Post(Path, Body(rounded, Bookings.NextDay(database), "09:00", BookingKinds.CarInstall, 61));
+        using var second = await host.Post(Path, Body(single, Bookings.NextDay(database), "09:00", BookingKinds.CarInstall));
+        using var third = await host.Post(Path, Body(three, Bookings.NextDay(database), "09:00", BookingKinds.CarInstall));
 
-        var a = await FormsHost.Json(first);
-        var b = await FormsHost.Json(second);
-        Assert.Equal(TimeSpan.FromHours(2), a.GetProperty("endsAt").GetDateTimeOffset() - a.GetProperty("startsAt").GetDateTimeOffset());
-        Assert.Equal(TimeSpan.FromHours(2), b.GetProperty("endsAt").GetDateTimeOffset() - b.GetProperty("startsAt").GetDateTimeOffset());
+        // The three services are 6 hours at the default 2 each.
+        Assert.Equal(TimeSpan.FromHours(2), LengthOf(await FormsHost.Json(first)));
+        Assert.Equal(TimeSpan.FromHours(2), LengthOf(await FormsHost.Json(second)));
+        Assert.Equal(TimeSpan.FromHours(6), LengthOf(await FormsHost.Json(third)));
     }
 
     [DbTheory]
-    [InlineData(59, false)]
-    [InlineData(60, true)]
-    [InlineData(480, true)]
-    [InlineData(481, false)]
-    public async Task An_install_of_59_60_480_and_481_minutes(int minutes, bool booked)
+    [InlineData(0)]
+    [InlineData(60)]
+    [InlineData(120)]
+    [InlineData(480)]
+    [InlineData(481)]
+    public async Task A_car_install_with_a_duration_in_its_body_is_a_400_whatever_it_is(int minutes)
     {
         var quote = await NewCarQuote();
+        var date = Bookings.NextDay(database);
 
-        using var response = await host.Post(Path, Body(quote, Bookings.NextDay(database), "08:00", BookingKinds.CarInstall, minutes));
+        using var response = await host.Post(Path, Body(quote, date, "08:00", BookingKinds.CarInstall, minutes));
 
-        if (booked)
-        {
-            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        }
-        else
-        {
-            Assert.True((await ErrorsOf(response)).TryGetProperty("durationMinutes", out _));
-        }
+        var errors = await ErrorsOf(response);
+        Assert.Equal("The install's length comes from its quote.", errors.GetProperty("durationMinutes")[0].GetString());
+        await using var car = database.Car();
+        Assert.Equal(0, await car.Appointments.CountAsync(a => a.QuoteId == quote.QuoteId));
     }
 
     [DbFact]
@@ -205,7 +221,7 @@ public class CarBookingEndpointTests(TestDatabase database) : IClassFixture<Test
         var first = await NewCarQuote();
         var second = await NewCarQuote();
 
-        using var install = await host.Post(Path, Body(first, date, "12:00", BookingKinds.CarInstall, 120));
+        using var install = await host.Post(Path, Body(first, date, "12:00", BookingKinds.CarInstall));
         using var consult = await host.Post(Path, Body(second, date, "09:00"));
 
         Assert.Equal(HttpStatusCode.Created, install.StatusCode);
@@ -219,7 +235,7 @@ public class CarBookingEndpointTests(TestDatabase database) : IClassFixture<Test
         var one = await NewCarQuote();
         var two = await NewCarQuote();
         var three = await NewCarQuote();
-        using var held = await host.Post(Path, Body(one, date, "09:00", BookingKinds.CarInstall, 120));
+        using var held = await host.Post(Path, Body(one, date, "09:00", BookingKinds.CarInstall));
 
         using var overlap = await host.Post(Path, Body(two, date, "10:00"));
         using var touching = await host.Post(Path, Body(three, date, "11:00"));

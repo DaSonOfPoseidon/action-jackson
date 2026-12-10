@@ -100,7 +100,18 @@ public class BookingKindsTests
     }
 
     [Fact]
-    public void The_car_install_takes_a_duration_needs_a_car_install_quote_and_blocks_nothing()
+    public void The_car_install_takes_a_duration_in_a_list_query_only_never_in_a_booking_body()
+    {
+        Assert.True(BookingKinds.BodyTakesDuration(BookingKinds.DropsOnlyInstall));
+        Assert.False(BookingKinds.BodyTakesDuration(BookingKinds.CarInstall));
+        Assert.False(BookingKinds.BodyTakesDuration(BookingKinds.CarConsult));
+        Assert.Equal("The install's length comes from its quote.", BookingKinds.BodyDurationSentence(BookingKinds.CarInstall));
+        Assert.Equal("Only an install takes a duration.", BookingKinds.BodyDurationSentence(BookingKinds.CarConsult));
+        Assert.Equal("Only a drops-only install takes a duration.", BookingKinds.BodyDurationSentence(BookingKinds.Survey));
+    }
+
+    [Fact]
+    public void The_car_install_needs_a_car_install_quote_and_blocks_nothing()
     {
         Assert.True(BookingKinds.TakesDuration(BookingKinds.CarInstall));
         Assert.False(BookingKinds.TakesDuration(BookingKinds.CarConsult));

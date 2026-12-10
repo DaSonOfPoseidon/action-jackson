@@ -88,6 +88,10 @@ public class VehiclePrice : IHasUpdatedAt
 
     // numeric(6,2)
     public decimal LaborHours { get; set; }
+
+    // Minutes added to (or, negative, taken from) the base time of this entry's service when a car install is booked for a vehicle
+    // this entry applies to: -240 to 240, in steps of 15 (a check constraint). 0 is no adjustment.
+    public int InstallMinutesAdjust { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;

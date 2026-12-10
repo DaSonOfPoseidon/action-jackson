@@ -19,7 +19,7 @@ const UNREADABLE_CHANGE = 'The change could not be read. Reload the price and tr
 const PART_PATH = /^parts\[(\d+)\]\.(catalogItemId|quantity)$/;
 
 // The JSON paths the entry form has a place for: each field, the parts list as a whole, and the version.
-export const PRICE_FIELDS = ['make', 'model', 'yearFrom', 'yearTo', 'service', 'laborHours', 'parts', 'expectedUpdatedAt'] as const;
+export const PRICE_FIELDS = ['make', 'model', 'yearFrom', 'yearTo', 'service', 'laborHours', 'installMinutesAdjust', 'parts', 'expectedUpdatedAt'] as const;
 
 // The key a 400 about one part is said under (the part's catalog item, not its position, so an edit made while the save was out
 // cannot move the message to another part).

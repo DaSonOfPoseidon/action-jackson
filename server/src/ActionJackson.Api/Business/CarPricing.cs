@@ -76,12 +76,35 @@ internal static class CarPricing
     // The car site's labor rate from core.settings, or null when there is none or it is not usable (the one reading the admin's
     // builder and settings page use). Read through the car context, so it is in that context's transaction or snapshot: the core
     // schema is in the same database.
-    public static async Task<decimal?> LaborRateAsync(BusinessDbContext db, Site site, CancellationToken cancellationToken)
+    public static async Task<decimal?> LaborRateAsync(BusinessDbContext db, Site site, CancellationToken cancellationToken) =>
+        LaborRate.FromSettings(await SettingsTextAsync(db, site, cancellationToken));
+
+    // The site's settings row as text (what LaborRate.FromSettings and CarInstallLength.BaseMinutes read), or null when it has none.
+    public static async Task<string?> SettingsTextAsync(BusinessDbContext db, Site site, CancellationToken cancellationToken)
     {
         var rows = await db.Database
             .SqlQuery<string>($"""SELECT data::text AS "Value" FROM core.settings WHERE site = {site.Schema()}""")
             .ToListAsync(cancellationToken);
-        return LaborRate.FromSettings(rows.SingleOrDefault());
+        return rows.SingleOrDefault();
+    }
+
+    // The entries of the make and model with only what the install's length asks: the service, the years, whether it is active and
+    // the adjustment (no parts, no labor hours). Whether an entry can be priced does not matter to its time.
+    public static async Task<List<VehiclePriceEntry>> LoadAdjustmentsAsync(
+        BusinessDbContext db,
+        string makeKey,
+        string modelKey,
+        CancellationToken cancellationToken)
+    {
+        var rows = await db.VehiclePrices
+            .AsNoTracking()
+            .Where(price => price.MakeKey == makeKey && price.ModelKey == modelKey)
+            .Select(price => new { price.Id, price.Service, price.YearFrom, price.YearTo, price.IsActive, price.InstallMinutesAdjust })
+            .ToListAsync(cancellationToken);
+        return
+        [
+            .. rows.Select(row => new VehiclePriceEntry(row.Id, row.Service, row.YearFrom, row.YearTo, 0m, row.IsActive, [], row.InstallMinutesAdjust)),
+        ];
     }
 
     // Every entry of the make and model (active or not), each with its parts and their catalog items, in ONE statement: a statement
@@ -105,6 +128,7 @@ internal static class CarPricing
                 price.YearTo,
                 price.LaborHours,
                 price.IsActive,
+                price.InstallMinutesAdjust,
                 ItemId = (Guid?)item.Id,
                 Code = item.Code,
                 Name = item.Name,
@@ -128,7 +152,7 @@ internal static class CarPricing
                         new BuilderItem(row.ItemId!.Value, row.Code, row.Name, row.Category, row.UnitLabel, row.Price!.Value, row.UnitType!.Value, row.ItemActive!.Value),
                         row.Quantity!.Value))
                     .ToList();
-                return new VehiclePriceEntry(first.Id, first.Service, first.YearFrom, first.YearTo, first.LaborHours, first.IsActive, parts);
+                return new VehiclePriceEntry(first.Id, first.Service, first.YearFrom, first.YearTo, first.LaborHours, first.IsActive, parts, first.InstallMinutesAdjust);
             }),
         ];
     }

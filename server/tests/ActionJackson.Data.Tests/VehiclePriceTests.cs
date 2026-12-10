@@ -49,6 +49,7 @@ public class VehiclePriceTests(TestDatabase database) : IClassFixture<TestDataba
         foreach (var constraint in new[]
         {
             "ck_vehicle_prices_years", "ck_vehicle_prices_labor_hours", "ck_vehicle_prices_keys", "ck_vehicle_price_parts_quantity",
+            "ck_vehicle_prices_install_minutes_adjust",
         })
         {
             Assert.Equal(1, await Rows.ScalarAsync<long>(database, $"SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = '{schema}' AND c.conname = '{constraint}'"));
@@ -80,6 +81,37 @@ public class VehiclePriceTests(TestDatabase database) : IClassFixture<TestDataba
         db.VehiclePrices.AddRange(Price(2020, 2020), Price(1950, 2100, "security"));
 
         Assert.Null(await Rows.SaveFailureAsync(db));
+    }
+
+    [DbTheory]
+    [MemberData(nameof(Schemas))]
+    public async Task An_entry_has_no_adjustment_until_one_is_set_and_the_edges_are_stored(string schema)
+    {
+        await using var db = Open(schema);
+        var plain = Price();
+        db.VehiclePrices.AddRange(plain, Adjusted(-240, "security"), Adjusted(240, "lighting"), Adjusted(15, "remote-start"));
+
+        Assert.Null(await Rows.SaveFailureAsync(db));
+        Assert.Equal(0, plain.InstallMinutesAdjust);
+    }
+
+    [DbTheory]
+    [MemberData(nameof(Schemas))]
+    public async Task An_adjustment_off_the_steps_or_out_of_range_is_refused(string schema)
+    {
+        foreach (var minutes in new[] { 7, -7, 241, -241, 255, 1000 })
+        {
+            await using var db = Open(schema);
+            db.VehiclePrices.Add(Adjusted(minutes, "car-audio"));
+            Assert.Equal("ck_vehicle_prices_install_minutes_adjust", (await Rows.SaveFailureAsync(db))?.ConstraintName);
+        }
+    }
+
+    private static VehiclePrice Adjusted(int minutes, string service)
+    {
+        var price = Price(service: service);
+        price.InstallMinutesAdjust = minutes;
+        return price;
     }
 
     [DbTheory]

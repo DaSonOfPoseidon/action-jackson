@@ -338,4 +338,233 @@ public class SettingsAdminTests(SharedAdminHost shared) : CatalogTestBase(shared
             await Reset("lan");
         }
     }
+
+    private static JsonObject CarBody(decimal rate, DateTimeOffset version, JsonObject? times) => new()
+    {
+        ["laborRate"] = rate,
+        ["expectedUpdatedAt"] = Version(version),
+        ["installMinutes"] = times,
+    };
+
+    private async Task<DateTimeOffset> CarVersion(AdminSession session) =>
+        (await Read(session, "car")).GetProperty("updatedAt").GetDateTimeOffset();
+
+    private static readonly string[] ContractServices = ["car-audio", "remote-start", "security", "lighting"];
+
+    [DbFact]
+    public async Task The_car_settings_list_every_service_time_in_contract_order_and_the_lan_ones_have_none()
+    {
+        var session = await SignedIn();
+        await Reset("car", """{"laborRate": 50, "installMinutes": {"security": 45, "lighting": 100, "remote-start": "x", "gone": 15}}""");
+        try
+        {
+            var car = await Read(session, "car");
+            var times = car.GetProperty("installMinutes");
+
+            Assert.Equal(ContractServices, times.EnumerateObject().Select(member => member.Name));
+            Assert.Equal([120, 120, 45, 120], times.EnumerateObject().Select(member => member.Value.GetInt32()));
+            Assert.False((await Read(session, "lan")).TryGetProperty("installMinutes", out _));
+        }
+        finally
+        {
+            await Reset("car");
+        }
+    }
+
+    [DbFact]
+    public async Task A_save_writes_the_times_it_changes_keeps_the_others_and_audits_the_services()
+    {
+        var session = await SignedIn();
+        await Reset("car", """{"laborRate": 50, "keep": 1, "installMinutes": {"security": 45, "gone": 15}}""");
+        await using var before = database.Core();
+        var rowsBefore = await before.AuditLog.CountAsync(row => row.Action == AuditActions.SettingsUpdate && row.Site == Site.Car);
+        try
+        {
+            var version = await CarVersion(session);
+
+            using var response = await session.Send(
+                HttpMethod.Put,
+                Path("car"),
+                CarBody(50m, version, new JsonObject { ["car-audio"] = 90, ["security"] = 45, ["lighting"] = 0 }),
+                true);
+
+            var view = await Ok(response);
+            Assert.True(view.GetProperty("updatedAt").GetDateTimeOffset() > version);
+            Assert.Equal([90, 120, 45, 0], view.GetProperty("installMinutes").EnumerateObject().Select(member => member.Value.GetInt32()));
+            var data = JsonDocument.Parse((await Stored("car")).Data).RootElement;
+            Assert.Equal(50m, data.GetProperty("laborRate").GetDecimal());
+            Assert.Equal(1, data.GetProperty("keep").GetInt32());
+            var stored = data.GetProperty("installMinutes");
+            Assert.Equal(90, stored.GetProperty("car-audio").GetInt32());
+            Assert.Equal(45, stored.GetProperty("security").GetInt32());
+            Assert.Equal(0, stored.GetProperty("lighting").GetInt32());
+            Assert.Equal(15, stored.GetProperty("gone").GetInt32());
+            Assert.False(stored.TryGetProperty("remote-start", out _));
+
+            await using var core = database.Core();
+            var rows = await core.AuditLog.Where(row => row.Action == AuditActions.SettingsUpdate && row.Site == Site.Car).OrderBy(row => row.Id).ToListAsync();
+            Assert.Equal(rowsBefore + 1, rows.Count);
+            var audit = JsonDocument.Parse(rows[^1].Data).RootElement;
+            Assert.Equal(["car-audio", "lighting"], audit.GetProperty("installMinutesChanged").EnumerateArray().Select(item => item.GetString()));
+            Assert.Equal(50m, audit.GetProperty("toLaborRate").GetDecimal());
+        }
+        finally
+        {
+            await Reset("car");
+        }
+    }
+
+    [DbFact]
+    public async Task A_save_with_no_times_leaves_the_stored_times_alone()
+    {
+        var session = await SignedIn();
+        await Reset("car", """{"laborRate": 50, "installMinutes": {"security": 45}}""");
+        try
+        {
+            var version = await CarVersion(session);
+
+            using var response = await session.Send(HttpMethod.Put, Path("car"), CarBody(61m, version, null), true);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var data = JsonDocument.Parse((await Stored("car")).Data).RootElement;
+            Assert.Equal(61m, data.GetProperty("laborRate").GetDecimal());
+            Assert.Equal(45, data.GetProperty("installMinutes").GetProperty("security").GetInt32());
+        }
+        finally
+        {
+            await Reset("car");
+        }
+    }
+
+    [DbFact]
+    public async Task A_time_alone_changing_is_a_write_with_the_rate_unchanged_in_the_audit()
+    {
+        var session = await SignedIn();
+        try
+        {
+            var version = await CarVersion(session);
+
+            using var response = await session.Send(HttpMethod.Put, Path("car"), CarBody(50m, version, new JsonObject { ["lighting"] = 15 }), true);
+
+            var view = await Ok(response);
+            Assert.True(view.GetProperty("updatedAt").GetDateTimeOffset() > version);
+            Assert.Equal(15, view.GetProperty("installMinutes").GetProperty("lighting").GetInt32());
+            await using var core = database.Core();
+            var last = await core.AuditLog.Where(row => row.Action == AuditActions.SettingsUpdate && row.Site == Site.Car).OrderByDescending(row => row.Id).FirstAsync();
+            var audit = JsonDocument.Parse(last.Data).RootElement;
+            Assert.Equal(audit.GetProperty("fromLaborRate").GetDecimal(), audit.GetProperty("toLaborRate").GetDecimal());
+            Assert.Equal("lighting", Assert.Single(audit.GetProperty("installMinutesChanged").EnumerateArray()).GetString());
+        }
+        finally
+        {
+            await Reset("car");
+        }
+    }
+
+    [DbFact]
+    public async Task The_same_rate_and_the_same_times_are_a_200_with_no_write_and_no_audit_row()
+    {
+        var session = await SignedIn();
+        await Reset("car", """{"laborRate": 50, "installMinutes": {"security": 45}}""");
+        try
+        {
+            var before = await Stored("car");
+            await using var core = database.Core();
+            var rowsBefore = await core.AuditLog.CountAsync(row => row.Action == AuditActions.SettingsUpdate && row.Site == Site.Car);
+
+            // security is as stored, and car-audio is the default it already has: nothing changes.
+            using var response = await session.Send(
+                HttpMethod.Put,
+                Path("car"),
+                CarBody(50m, before.UpdatedAt, new JsonObject { ["security"] = 45, ["car-audio"] = 120 }),
+                true);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(before, await Stored("car"));
+            Assert.Equal(rowsBefore, await core.AuditLog.CountAsync(row => row.Action == AuditActions.SettingsUpdate && row.Site == Site.Car));
+        }
+        finally
+        {
+            await Reset("car");
+        }
+    }
+
+    [DbFact]
+    public async Task A_stored_times_value_that_is_not_an_object_is_replaced_by_a_save()
+    {
+        var session = await SignedIn();
+        await Reset("car", """{"laborRate": 50, "installMinutes": 7}""");
+        try
+        {
+            var version = await CarVersion(session);
+
+            using var response = await session.Send(HttpMethod.Put, Path("car"), CarBody(50m, version, new JsonObject { ["security"] = 30 }), true);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var data = JsonDocument.Parse((await Stored("car")).Data).RootElement;
+            Assert.Equal(30, data.GetProperty("installMinutes").GetProperty("security").GetInt32());
+        }
+        finally
+        {
+            await Reset("car");
+        }
+    }
+
+    [DbTheory]
+    [InlineData("-15")]
+    [InlineData("7")]
+    [InlineData("100")]
+    [InlineData("495")]
+    [InlineData("90.5")]
+    public async Task A_time_that_is_not_whole_steps_in_range_is_a_400_on_its_service_and_nothing_is_written(string minutes)
+    {
+        var session = await SignedIn();
+        var before = await Stored("car");
+        var times = JsonNode.Parse($$"""{"security": {{minutes}}, "lighting": 30}""")!.AsObject();
+
+        using var response = await session.Send(HttpMethod.Put, Path("car"), CarBody(50m, before.UpdatedAt, times), true);
+
+        Assert.Equal(["installMinutes.security"], await ErrorKeys(response));
+        Assert.Equal(before, await Stored("car"));
+    }
+
+    [DbFact]
+    public async Task An_unknown_service_or_a_time_sent_as_text_is_a_400_and_lan_takes_no_times()
+    {
+        var session = await SignedIn();
+        var car = await Stored("car");
+        var lan = await Stored("lan");
+
+        using var unknown = await session.Send(HttpMethod.Put, Path("car"), CarBody(50m, car.UpdatedAt, new JsonObject { ["boats"] = 60 }), true);
+        using var text = await session.Send(HttpMethod.Put, Path("car"), CarBody(50m, car.UpdatedAt, new JsonObject { ["security"] = "60" }), true);
+        using var onLan = await session.Send(HttpMethod.Put, Path("lan"), CarBody(50m, lan.UpdatedAt, new JsonObject()), true);
+
+        Assert.Equal(["installMinutes"], await ErrorKeys(unknown));
+        Assert.Equal(HttpStatusCode.BadRequest, text.StatusCode);
+        Assert.Equal(["installMinutes"], await ErrorKeys(onLan));
+        Assert.Equal(car, await Stored("car"));
+        Assert.Equal(lan, await Stored("lan"));
+    }
+
+    [DbFact]
+    public async Task A_times_save_from_an_old_version_is_a_409_and_changes_nothing()
+    {
+        var session = await SignedIn();
+        try
+        {
+            var version = await CarVersion(session);
+            using var first = await session.Send(HttpMethod.Put, Path("car"), CarBody(50m, version, new JsonObject { ["security"] = 30 }), true);
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+
+            using var second = await session.Send(HttpMethod.Put, Path("car"), CarBody(50m, version, new JsonObject { ["security"] = 60 }), true);
+
+            await DetailOf(second, HttpStatusCode.Conflict);
+            var data = JsonDocument.Parse((await Stored("car")).Data).RootElement;
+            Assert.Equal(30, data.GetProperty("installMinutes").GetProperty("security").GetInt32());
+        }
+        finally
+        {
+            await Reset("car");
+        }
+    }
 }

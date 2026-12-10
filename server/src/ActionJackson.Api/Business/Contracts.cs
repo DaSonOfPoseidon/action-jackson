@@ -10,6 +10,9 @@ namespace ActionJackson.Api.Business;
 
 internal sealed record ConsultationCreated(string RequestNumber);
 
+// The answer of POST /api/car/appointments/length.
+internal sealed record CarInstallLengthResponse(int DurationMinutes);
+
 // The 201 of a booking: the quote number is the reference, the instants carry the Chicago offset. No id and no
 // customer data.
 internal sealed record AppointmentBooked(string Reference, string Kind, DateTimeOffset StartsAt, DateTimeOffset EndsAt);

@@ -9,7 +9,7 @@ public static class BookingKinds
     public const string DropsOnlyInstall = "drops-only-install";
     public const string WholeHomeInstall = "whole-home-install";
 
-    // The car site's kinds: a consultation of an hour, and an install of the length the customer picks.
+    // The car site's kinds: a consultation of an hour, and an install whose length comes from its quote (CarInstallLength).
     public const string CarConsult = "car-consult";
     public const string CarInstall = "car-install";
 
@@ -42,8 +42,16 @@ public static class BookingKinds
         _ => throw new ArgumentException($"'{kind}' is not a booking kind", nameof(kind)),
     };
 
-    // Only an install has a length the customer picks: a drops-only install, or a car install.
+    // An availability list takes a length for a drops-only install or a car install (a car booking never does: BodyTakesDuration).
     public static bool TakesDuration(string kind) => kind is DropsOnlyInstall or CarInstall;
+
+    // Whether a booking's body may carry durationMinutes: only a drops-only install. A car install's length comes from its quote
+    // (CarInstallLength), so the customer never sends one (the availability list still takes one: TakesDuration).
+    public static bool BodyTakesDuration(string kind) => kind is DropsOnlyInstall;
+
+    // The 400 sentence for a durationMinutes in a booking's body that the kind does not take.
+    public static string BodyDurationSentence(string kind) =>
+        kind == CarInstall ? "The install's length comes from its quote." : NoDurationSentence(kind);
 
     // The 400 sentence for a duration sent with a kind that takes none. Lan's wording stays as it was.
     public static string NoDurationSentence(string kind) =>

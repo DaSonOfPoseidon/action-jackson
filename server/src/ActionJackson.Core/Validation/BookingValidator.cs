@@ -52,11 +52,11 @@ public static partial class BookingValidator
         if (kindOk)
         {
             var requested = input?.DurationMinutes;
-            if (!BookingKinds.TakesDuration(kind!))
+            if (!BookingKinds.BodyTakesDuration(kind!))
             {
                 if (requested is not null)
                 {
-                    errors.Add("durationMinutes", BookingKinds.NoDurationSentence(kind!));
+                    errors.Add("durationMinutes", BookingKinds.BodyDurationSentence(kind!));
                 }
             }
             else if (requested is { } minutes && !form.Limits.DurationMinutes.Contains(minutes))

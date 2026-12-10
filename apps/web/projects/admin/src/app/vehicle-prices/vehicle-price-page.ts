@@ -22,6 +22,7 @@ import {
 import { type PriceCarry, VehiclePriceCarry } from './vehicle-price-carry';
 import { VehiclePriceListMemory } from './vehicle-price-filters';
 import {
+  ADJUST_LIMITS,
   MAKE_MAX,
   MODEL_MAX,
   SERVICE_OPTIONS,
@@ -47,6 +48,7 @@ const FIELD_IDS: Readonly<Record<ErrorField, string>> = {
   yearTo: 'price-year-to',
   service: 'price-service',
   laborHours: 'price-hours',
+  installMinutesAdjust: 'price-adjust',
   parts: 'price-parts',
 };
 
@@ -57,6 +59,7 @@ const ERROR_IDS: Readonly<Record<ErrorField, string>> = {
   yearTo: 'year-to-error',
   service: 'service-error',
   laborHours: 'hours-error',
+  installMinutesAdjust: 'adjust-error',
   parts: 'parts-error',
 };
 
@@ -67,6 +70,7 @@ const FIELD_LABELS: Readonly<Record<ErrorField, string>> = {
   yearTo: 'Year to',
   service: 'Service',
   laborHours: 'Labor hours',
+  installMinutesAdjust: 'Install time adjustment',
   parts: 'Parts',
 };
 
@@ -267,6 +271,25 @@ export const EFFECTS_COPY =
               </div>
             </div>
 
+            <div class="field">
+              <label for="price-adjust">Install time adjustment (minutes)</label>
+              <input
+                id="price-adjust"
+                class="input num"
+                type="text"
+                inputmode="text"
+                autocomplete="off"
+                [value]="draft().installMinutesAdjust"
+                [attr.aria-invalid]="fieldInvalid('installMinutesAdjust')"
+                [attr.aria-describedby]="describedBy('installMinutesAdjust', 'adjust-hint')"
+                (input)="edit('installMinutesAdjust', $any($event.target).value)"
+              />
+              <p id="adjust-hint" class="hint">{{ adjustHint }} The base time of each service is on <a routerLink="/settings" [queryParams]="{ site: 'car' }">the car settings</a>.</p>
+              @if (fieldError('installMinutesAdjust'); as text) {
+                <p id="adjust-error" class="field-error"><span class="sr-only">Error: </span>{{ text }}</p>
+              }
+            </div>
+
             <div class="parts-block" id="price-parts" tabindex="-1">
               <h3 class="parts-title">Parts</h3>
               <p class="hint">The car catalog items that go on the quote, with how many. The parts are listed by code after a save.</p>
@@ -336,6 +359,7 @@ export class VehiclePricePage {
   protected readonly modelMax = MODEL_MAX;
   protected readonly yearMin = YEAR_MIN;
   protected readonly effects = EFFECTS_COPY;
+  protected readonly adjustHint = `Minutes added to (+) or taken from (−) the install time of this service when a car install is booked for one of these vehicles, from ${ADJUST_LIMITS.min} to ${ADJUST_LIMITS.max} in steps of ${ADJUST_LIMITS.step}. Leave empty for none. It is not a price: an entry still needs a part or labor hours.`;
 
   // The address: the id, or none for /vehicle-prices/new. It is untrusted: a value that cannot name an entry is "not found" without
   // a call.

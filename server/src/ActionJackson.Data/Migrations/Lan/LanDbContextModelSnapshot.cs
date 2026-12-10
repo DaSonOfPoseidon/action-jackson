@@ -18,7 +18,7 @@ namespace ActionJackson.Data.Migrations.Lan
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("lan")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1009,6 +1009,10 @@ namespace ActionJackson.Data.Migrations.Lan
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<int>("InstallMinutesAdjust")
+                        .HasColumnType("integer")
+                        .HasColumnName("install_minutes_adjust");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
@@ -1063,6 +1067,8 @@ namespace ActionJackson.Data.Migrations.Lan
 
                     b.ToTable("vehicle_prices", "lan", t =>
                         {
+                            t.HasCheckConstraint("ck_vehicle_prices_install_minutes_adjust", "install_minutes_adjust BETWEEN -240 AND 240 AND install_minutes_adjust % 15 = 0");
+
                             t.HasCheckConstraint("ck_vehicle_prices_keys", "make_key <> '' AND model_key <> ''");
 
                             t.HasCheckConstraint("ck_vehicle_prices_labor_hours", "labor_hours >= 0");

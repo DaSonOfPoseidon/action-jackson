@@ -75,6 +75,7 @@ public abstract class BusinessDbContext : DbContext
                 t.HasCheckConstraint("ck_vehicle_prices_years", "year_from <= year_to");
                 t.HasCheckConstraint("ck_vehicle_prices_labor_hours", "labor_hours >= 0");
                 t.HasCheckConstraint("ck_vehicle_prices_keys", "make_key <> '' AND model_key <> ''");
+                t.HasCheckConstraint("ck_vehicle_prices_install_minutes_adjust", "install_minutes_adjust BETWEEN -240 AND 240 AND install_minutes_adjust % 15 = 0");
             });
         });
 
