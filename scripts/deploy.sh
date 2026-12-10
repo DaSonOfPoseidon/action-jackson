@@ -69,9 +69,12 @@ on_exit() {
 }
 trap on_exit EXIT
 
-# 2. Build and start; --wait blocks until every service is healthy and fails otherwise.
+# 2. Build and start; --wait blocks until every service is healthy and fails otherwise. The Dockerfiles use the floating
+# tags dotnet/sdk:10.0 and dotnet/aspnet:10.0, and a build never pulls a base it already has, so --pull fetches the current
+# ones (a .NET patch release) before each build.
 started=1
-compose up -d --build --wait
+compose build --pull
+compose up -d --wait
 
 # 3. Layout, bucket and key in Garage.
 "$root/deploy/pc/garage-init.sh"

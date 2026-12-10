@@ -908,8 +908,9 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   with `SMTP_PASSWORD` if the server needs a login) and redeploy to deliver the queue. The names that may be empty are listed
   once, in `deploy/pc/env-lib.sh`, which `scripts/deploy.sh` and `scripts/deploy-lint.sh` both read.
 - `scripts/deploy.sh pc` brings the stack up (idempotent): it refuses an empty or missing `.env`, runs
-  `docker compose up -d --build --wait`, bootstraps Garage (`deploy/pc/garage-init.sh`: layout, the `aj-attachments`
-  bucket, the API's key), checks `/healthz` shows `"db":"ok"` and prints each container's health. `scripts/deploy.sh pi`
+  `docker compose build --pull` (a build never pulls a base image it already has, and the Dockerfiles use the floating
+  `dotnet/sdk:10.0` and `dotnet/aspnet:10.0`, so each redeploy picks up a .NET patch release) and `docker compose up -d --wait`,
+  bootstraps Garage (`deploy/pc/garage-init.sh`: layout, the `aj-attachments` bucket, the API's key), checks `/healthz` shows `"db":"ok"` and prints each container's health. `scripts/deploy.sh pi`
   deploys the edge (below).
 - Data lives in the named volumes `action-jackson_pg_data` (Postgres), `action-jackson_garage_meta` and
   `action-jackson_garage_data` (Garage). Redis keeps nothing. `docker compose down` keeps the volumes; never add `-v`.
@@ -930,7 +931,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `sites.json` (from `apps/web/dist/<key>` when that exists, otherwise `deploy/pi/placeholder/`), rsyncs the stage to
   `/srv/action-jackson-edge` on the Pi (`AJ_PI_HOST` and `AJ_PI_DIR` override the ssh target and folder; the folder name must end
   in `action-jackson-edge`), writes the Pi's `.env` over ssh's stdin (the key is never in an argument, a log or the stage), runs
-  `docker compose up -d --build --wait` there and checks `/healthz`, the lan host, the `www` redirect and a proxied
+  `docker compose build --pull` (the current `dotnet/aspnet:10.0`, so a redeploy picks up a .NET patch release) and
+  `docker compose up -d --wait` there and checks `/healthz`, the lan host, the `www` redirect and a proxied
   `GET /api/lan/quotes/pricing` from .195. The Pi never builds .NET: `deploy/pi/Dockerfile` only copies.
 - The compose project is `action-jackson-edge` (the legacy stack on the Pi is `action-jackson`: never touch it). The edge has two
   listeners, told apart by the connection's local port, never by a header: `HTTP_PORT` (8080, published on the LAN as

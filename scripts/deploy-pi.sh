@@ -104,8 +104,9 @@ rsync -a --no-owner --no-group --delete --exclude=/.env -e 'ssh -o BatchMode=yes
 	if [ -n "${AJ_TUNNEL_PORT:-}" ]; then printf 'AJ_TUNNEL_PORT=%s\n' "$AJ_TUNNEL_PORT"; fi
 } | ssh_pi "cd '$pi_dir' && umask 077 && cat >.env.new && mv .env.new .env"
 
-# 6. Build on the Pi (a COPY only) and start; --wait blocks until the edge's healthcheck passes.
-ssh_pi "cd '$pi_dir' && docker compose up -d --build --wait"
+# 6. Build on the Pi (a COPY only) and start; --wait blocks until the edge's healthcheck passes. --pull fetches the
+# current dotnet/aspnet:10.0 first: a build never pulls a base it already has, so a .NET patch release would be missed.
+ssh_pi "cd '$pi_dir' && docker compose build --pull && docker compose up -d --wait"
 
 # 7. Check from here, through the published LAN port, the way a client reaches it. /healthz is the edge's own answer
 # and passes before the proxy works, so the last check goes through the proxy to the API (docs/pitfalls.md).
