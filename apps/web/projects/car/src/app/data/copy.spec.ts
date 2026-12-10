@@ -36,8 +36,8 @@ describe('the car copy', () => {
     expect(HOME_FAQS.some((faq) => faq.answer.includes(PLACEHOLDER))).toBe(true);
   });
 
-  it('has a holding page for each of the three forms, each saying it is not ready', () => {
-    expect(HOLDING_PAGES.map((p) => p.path)).toEqual(['quote', 'book']);
+  it('has a holding page only for the booking form, saying it is not ready', () => {
+    expect(HOLDING_PAGES.map((p) => p.path)).toEqual(['book']);
     for (const page of HOLDING_PAGES) {
       expect(page.text).toMatch(/not ready yet/);
     }

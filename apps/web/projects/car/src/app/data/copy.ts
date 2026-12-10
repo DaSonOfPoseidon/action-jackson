@@ -73,13 +73,6 @@ export interface HoldingPage {
 
 export const HOLDING_PAGES: readonly HoldingPage[] = [
   {
-    path: 'quote',
-    title: 'Get a quote',
-    description: 'Ask for a quote for a car audio, remote start, security or lighting install from Action Jackson Installs.',
-    headline: 'Get a quote.',
-    text: `The quote form is not ready yet. ${PLACEHOLDER} the form comes in a later update.`,
-  },
-  {
     path: 'book',
     title: 'Book an appointment',
     description: 'Book a consultation or an install with Action Jackson Installs, with the number of your quote.',

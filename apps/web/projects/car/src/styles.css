@@ -763,7 +763,7 @@ details.faq-item p {
 .form-aside a:hover,
 .cf-link:hover,
 .cf-wait a:hover {
-  color: var(--aj-accent-deep);
+  text-decoration-thickness: 3px;
 }
 
 .form-card {
@@ -1040,6 +1040,149 @@ details.faq-item p {
   color: var(--aj-text);
 }
 
+/* the quote form's price: a panel with an orange edge. On a wide screen it sits beside the form and follows the page. */
+.qf-price {
+  padding: 1.75rem;
+  border: 2px solid var(--aj-accent);
+  border-radius: 1rem;
+  background: var(--aj-surface-raised);
+  color: var(--aj-text);
+}
+
+.qf-price h3 {
+  margin: 0 0 1rem;
+  font-size: 1.15rem;
+  line-height: 1.3;
+}
+
+.qf-price-note {
+  margin: 0;
+  color: var(--aj-text-muted);
+}
+
+.qf-price-note + .qf-price-note {
+  margin-top: 0.75rem;
+}
+
+.qf-price-retry {
+  margin-top: 0.75rem;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.qf-price-lines {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A line: its name, then the quantity at the unit price, with the line total beside both. The text wraps; nothing scrolls. */
+.qf-price-lines li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.125rem 1rem;
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+
+.qf-price-lines li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.qf-line-name {
+  grid-column: 1;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.qf-line-math {
+  grid-column: 1;
+  color: var(--aj-text-muted);
+}
+
+.qf-line-total {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.qf-sum {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+  padding-top: 1rem;
+  border-top: 2px solid var(--rule);
+}
+
+.qf-sum-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+}
+
+.qf-sum-row dt,
+.qf-sum-row dd {
+  margin: 0;
+}
+
+.qf-sum-row dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.qf-sum-main {
+  font-weight: 700;
+}
+
+.qf-sum-main dd {
+  font-stretch: 125%;
+  font-size: clamp(1.6rem, 2.4vw, 2.1rem);
+  line-height: 1.1;
+  font-weight: 800;
+}
+
+.cf-sent .qf-number {
+  font-size: 2rem;
+  line-height: 2.5rem;
+}
+
+.cf-sent .qf-amount strong {
+  font-size: 1.25rem;
+}
+
+@media (min-width: 62rem) {
+  .cform:has(.qf-price) {
+    grid-template-columns: minmax(0, 1fr) 24rem;
+    column-gap: 3rem;
+    row-gap: 0;
+  }
+
+  .cform:has(.qf-price) > * {
+    grid-column: 1;
+    margin-bottom: 2rem;
+  }
+
+  .cform:has(.qf-price) > .qf-price {
+    grid-column: 2;
+    grid-row: 1 / span 8;
+    position: sticky;
+    top: 1.5rem;
+    align-self: start;
+    margin-bottom: 0;
+  }
+}
+
+@media (max-width: 62rem) {
+  .qf-price {
+    padding: 1.375rem;
+  }
+}
+
 /* the footer: one slim row */
 .site-footer {
   display: flex;
@@ -1126,6 +1269,7 @@ details.faq-item p {
 /* In forced-colors mode the browser draws its own colours; keep every edge visible. */
 @media (forced-colors: active) {
   .form-card,
+  .qf-price,
   .cf-choice,
   .cf-field input,
   .cf-field select,

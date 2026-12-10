@@ -1,7 +1,7 @@
 import { type Routes } from '@angular/router';
 import { ROUTE_DESCRIPTION, ROUTE_NOT_FOUND } from '@aj/shared';
 import { ABOUT_META, HOLDING_PAGES, HOME_META } from './data/copy';
-import { GET_STARTED_PAGE } from './data/form-copy';
+import { GET_STARTED_PAGE, QUOTE_PAGE } from './data/form-copy';
 import { SERVICES } from './data/services';
 import { About } from './pages/about';
 import { Home } from './pages/home';
@@ -29,6 +29,12 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/get-started').then((m) => m.GetStarted),
     title: GET_STARTED_PAGE.title,
     data: { [ROUTE_DESCRIPTION]: GET_STARTED_PAGE.description },
+  },
+  {
+    path: 'quote',
+    loadComponent: () => import('./pages/quote').then((m) => m.Quote),
+    title: QUOTE_PAGE.title,
+    data: { [ROUTE_DESCRIPTION]: QUOTE_PAGE.description },
   },
   // The booking page is a holding page until its form is built (unit 20d2).
   ...HOLDING_PAGES.map((page) => ({
