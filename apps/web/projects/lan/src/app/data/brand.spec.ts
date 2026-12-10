@@ -1,4 +1,6 @@
 import { SITE_META } from '@aj/shared';
+import * as about from './about';
+import * as home from './home';
 import { SERVICE_LINKS } from './service-links';
 import { SERVICES } from './services';
 import { breadcrumbList, faqPage, localBusiness } from './structured-data';
@@ -23,9 +25,12 @@ describe('the lan brand', () => {
   });
 
   // The site speaks as the business ("we", "our"), and the brand is always the full "Action Jackson Installs".
-  // The page templates (home, about) keep their copy inline, so the e2e spec checks their headings.
+  // The page templates keep their own inline text (home's "Why Action Jackson Installs?", about's difference band),
+  // which e2e/lan.spec.ts checks by its headings.
   it('never names Jackson on its own: every "Jackson" is part of "Action Jackson Installs"', () => {
     const everything = {
+      home,
+      about,
       services: SERVICES,
       links: SERVICE_LINKS,
       siteMeta: SITE_META.lan,

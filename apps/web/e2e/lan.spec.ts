@@ -302,6 +302,12 @@ test.describe('lan pages', () => {
     });
   }
 
+  test('the about page titles its difference band with the full brand', async ({ page }) => {
+    await page.goto(pageUrl(HOST, '/about'));
+    const headings = await page.getByRole('heading', { level: 2 }).allTextContents();
+    expect(headings).toContain('The Action Jackson Installs Difference');
+  });
+
   test('says nothing about a reply time, a free consultation, a volume discount or an email in the inbox', async ({ page }) => {
     const claims = [/within 24 hours/i, /no obligations?/i, /free consultation/i, /volume discount/i, /proposal within/i, /check your inbox/i];
     for (const route of ROUTES) {
