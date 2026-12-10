@@ -94,4 +94,28 @@ internal static class VehiclePriceRows
 
         await core.SaveChangesAsync();
     }
+
+    // The car site's settings row as the given JSON text, whole (what a test needs it to be, whatever an earlier test of the class left).
+    public static async Task SetSettingsAsync(TestDatabase database, string json)
+    {
+        await using var core = database.Core();
+        var row = await core.Settings.SingleOrDefaultAsync(setting => setting.Site == Site.Car);
+        if (row is null)
+        {
+            core.Settings.Add(new Setting { Site = Site.Car, Data = json });
+        }
+        else
+        {
+            row.Data = json;
+        }
+
+        await core.SaveChangesAsync();
+    }
+
+    // An entry's install time adjustment, set directly.
+    public static async Task AdjustAsync(TestDatabase database, VehiclePrice price, int minutes)
+    {
+        await using var car = database.Car();
+        await car.VehiclePrices.Where(row => row.Id == price.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.InstallMinutesAdjust, minutes));
+    }
 }

@@ -14,7 +14,8 @@ public sealed record VehiclePriceEntry(
     int YearTo,
     decimal LaborHours,
     bool IsActive,
-    IReadOnlyList<VehiclePriceItem> Parts);
+    IReadOnlyList<VehiclePriceItem> Parts,
+    int InstallMinutesAdjust = 0);
 
 // Calculation is null when the vehicle is not priced: a request that the admin prices by hand.
 public sealed record VehiclePriceResult(bool Priced, CustomQuoteCalculation? Calculation)
@@ -60,16 +61,13 @@ public static class VehiclePricing
         var lines = new List<CustomLine>();
         foreach (var service in services.Where(option => chosenServices.Contains(option.Value, StringComparer.Ordinal)))
         {
-            var matches = entries
-                .Where(entry => entry.IsActive && string.Equals(entry.Service, service.Value, StringComparison.Ordinal) && Holds(entry, year))
-                .Take(2)
-                .ToList();
-            if (matches.Count != 1 || Problem(matches[0], laborRate) is not null)
+            var match = Pick(entries, service.Value, year);
+            if (match is null || Problem(match, laborRate) is not null)
             {
                 return VehiclePriceResult.Request;
             }
 
-            lines.AddRange(LinesOf(matches[0], service.Label));
+            lines.AddRange(LinesOf(match, service.Label));
         }
 
         try
@@ -100,6 +98,19 @@ public static class VehiclePricing
         }
 
         return lines;
+    }
+
+    // The entry that applies to a service for a vehicle of this year: the one active entry of the service that holds the year, or null
+    // when there is none or more than one. The one copy: the price and the install's length both ask it (the length does not care
+    // whether the entry can be priced now).
+    public static VehiclePriceEntry? Pick(IEnumerable<VehiclePriceEntry> entries, string service, int year)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        var matches = entries
+            .Where(entry => entry.IsActive && string.Equals(entry.Service, service, StringComparison.Ordinal) && Holds(entry, year))
+            .Take(2)
+            .ToList();
+        return matches.Count == 1 ? matches[0] : null;
     }
 
     public static bool Holds(VehiclePriceEntry entry, int year) => year >= entry.YearFrom && year <= entry.YearTo;

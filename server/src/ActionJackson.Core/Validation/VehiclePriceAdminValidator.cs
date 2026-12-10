@@ -82,7 +82,8 @@ public sealed record VehiclePriceInput(
     string? Service,
     decimal? LaborHours,
     List<VehiclePricePartInput?>? Parts,
-    DateTimeOffset? ExpectedUpdatedAt);
+    DateTimeOffset? ExpectedUpdatedAt,
+    decimal? InstallMinutesAdjust = null);
 
 public sealed record VehiclePricePartInput(string? CatalogItemId, decimal? Quantity);
 
@@ -98,7 +99,8 @@ public sealed record VehiclePriceFields(
     int YearTo,
     string Service,
     decimal LaborHours,
-    IReadOnlyList<VehiclePricePartLine> Parts);
+    IReadOnlyList<VehiclePricePartLine> Parts,
+    int InstallMinutesAdjust = 0);
 
 public sealed record VehiclePriceRequest(VehiclePriceFields Fields, DateTimeOffset? ExpectedUpdatedAt);
 
@@ -152,6 +154,24 @@ public static class VehiclePriceValidator
             hours = sentHours;
         }
 
+        // Minutes added to (or, negative, taken from) the service's base time when a car install is booked for this vehicle. Not
+        // sent is 0. It is not a price: an entry with no part and no labor hours is still refused below.
+        var adjust = 0;
+        if (input?.InstallMinutesAdjust is { } sentAdjust)
+        {
+            var adjustLimit = limits.Booking.InstallAdjustMinutes!;
+            if (sentAdjust != decimal.Truncate(sentAdjust) || !adjustLimit.Allows((int)Math.Clamp(sentAdjust, int.MinValue, int.MaxValue)))
+            {
+                errors.Add(
+                    "installMinutesAdjust",
+                    $"The install time adjustment must be a whole number of minutes from {adjustLimit.Min} to {adjustLimit.Max}, in steps of {adjustLimit.Step}.");
+            }
+            else
+            {
+                adjust = (int)sentAdjust;
+            }
+        }
+
         var parts = new List<VehiclePricePartLine>();
         if (input?.Parts is null)
         {
@@ -187,7 +207,7 @@ public static class VehiclePriceValidator
         if (errors.IsValid)
         {
             request = new VehiclePriceRequest(
-                new VehiclePriceFields(make!, model!, makeKey!, modelKey!, from!.Value, to!.Value, input!.Service!, hours, parts),
+                new VehiclePriceFields(make!, model!, makeKey!, modelKey!, from!.Value, to!.Value, input!.Service!, hours, parts, adjust),
                 input.ExpectedUpdatedAt);
         }
 

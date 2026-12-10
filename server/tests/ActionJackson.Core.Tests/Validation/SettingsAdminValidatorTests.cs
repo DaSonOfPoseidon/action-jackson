@@ -16,7 +16,7 @@ public class SettingsAdminValidatorTests
     {
         var rate = decimal.Parse(text, CultureInfo.InvariantCulture);
 
-        var errors = SettingsPutValidator.Validate(new SettingsPutInput(rate, Version), out var put);
+        var errors = SettingsPutValidator.Validate(new SettingsPutInput(rate, Version), Site.Lan, out var put);
 
         Assert.True(errors.IsValid);
         Assert.Equal(new SettingsPut(rate, Version), put);
@@ -34,7 +34,7 @@ public class SettingsAdminValidatorTests
     {
         var rate = decimal.Parse(text, CultureInfo.InvariantCulture);
 
-        var errors = SettingsPutValidator.Validate(new SettingsPutInput(rate, Version), out var put);
+        var errors = SettingsPutValidator.Validate(new SettingsPutInput(rate, Version), Site.Lan, out var put);
 
         Assert.Equal(["laborRate"], errors.Keys);
         Assert.Null(put);
@@ -43,8 +43,8 @@ public class SettingsAdminValidatorTests
     [Fact]
     public void A_missing_rate_or_version_is_refused_by_name()
     {
-        Assert.Equal(["laborRate", "expectedUpdatedAt"], SettingsPutValidator.Validate(new SettingsPutInput(null, null), out _).Keys);
-        Assert.Equal(["laborRate", "expectedUpdatedAt"], SettingsPutValidator.Validate(null, out _).Keys);
+        Assert.Equal(["laborRate", "expectedUpdatedAt"], SettingsPutValidator.Validate(new SettingsPutInput(null, null), Site.Lan, out _).Keys);
+        Assert.Equal(["laborRate", "expectedUpdatedAt"], SettingsPutValidator.Validate(null, Site.Lan, out _).Keys);
     }
 
     [Fact]
@@ -59,5 +59,65 @@ public class SettingsAdminValidatorTests
 
         Assert.False(LaborRate.IsAcceptable(10000m));
         Assert.True(LaborRate.IsUsable(10000m));
+    }
+
+    private static SettingsPutInput Car(Dictionary<string, decimal?>? times) => new(50m, Version, times);
+
+    [Fact]
+    public void Install_times_are_optional_and_a_save_without_them_carries_none()
+    {
+        var errors = SettingsPutValidator.Validate(Car(null), Site.Car, out var put);
+
+        Assert.True(errors.IsValid);
+        Assert.Null(put!.InstallMinutes);
+    }
+
+    [Fact]
+    public void Install_times_of_contract_services_are_taken_and_a_service_left_out_is_left_out()
+    {
+        var errors = SettingsPutValidator.Validate(Car(new() { ["car-audio"] = 90m, ["security"] = 0m, ["lighting"] = 480m }), Site.Car, out var put);
+
+        Assert.True(errors.IsValid);
+        Assert.Equal(new Dictionary<string, int> { ["car-audio"] = 90, ["security"] = 0, ["lighting"] = 480 }, put!.InstallMinutes);
+    }
+
+    [Fact]
+    public void An_empty_set_of_times_is_valid_and_changes_nothing()
+    {
+        Assert.True(SettingsPutValidator.Validate(Car([]), Site.Car, out var put).IsValid);
+        Assert.Empty(put!.InstallMinutes!);
+    }
+
+    [Theory]
+    [InlineData("-15")]
+    [InlineData("7")]
+    [InlineData("100")]
+    [InlineData("495")]
+    [InlineData("481")]
+    [InlineData("90.5")]
+    [InlineData("7922816251426433759354395033")]
+    public void A_time_that_is_not_whole_steps_in_range_is_refused_on_its_service(string text)
+    {
+        var minutes = decimal.Parse(text, CultureInfo.InvariantCulture);
+
+        var errors = SettingsPutValidator.Validate(Car(new() { ["remote-start"] = minutes }), Site.Car, out var put);
+
+        Assert.Equal(["installMinutes.remote-start"], errors.Keys);
+        Assert.Null(put);
+    }
+
+    [Fact]
+    public void A_null_time_and_an_unknown_service_are_refused_without_echoing_the_key()
+    {
+        var errors = SettingsPutValidator.Validate(Car(new() { ["car-audio"] = null, ["<script>"] = 60m }), Site.Car, out _);
+
+        Assert.Equal(["installMinutes", "installMinutes.car-audio"], errors.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Lan_takes_no_install_times_even_an_empty_set()
+    {
+        Assert.Equal(["installMinutes"], SettingsPutValidator.Validate(Car([]), Site.Lan, out var put).Keys);
+        Assert.Null(put);
     }
 }

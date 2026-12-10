@@ -83,6 +83,13 @@ public static class BusinessEndpoints
                     (PublicForms forms, HttpContext http, CancellationToken cancellationToken) =>
                         forms.CreateCarConsultationAsync(http, cancellationToken))
                 .RequireRateLimiting(RateLimitPolicies.ConsultationCreate);
+
+            // A car install's length comes from its quote: the page asks it here, then asks for open times of that length. Car only.
+            group.MapPost(
+                    "/appointments/length",
+                    (AppointmentBooking booking, HttpContext http, CancellationToken cancellationToken) =>
+                        booking.LengthAsync(http, cancellationToken))
+                .RequireRateLimiting(RateLimitPolicies.CatalogRead);
         }
 
         group.MapGet(

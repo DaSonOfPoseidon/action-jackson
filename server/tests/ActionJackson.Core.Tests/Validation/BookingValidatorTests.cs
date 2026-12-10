@@ -246,20 +246,26 @@ public class BookingValidatorTests
     }
 
     [Theory]
-    [InlineData(59, false)]
-    [InlineData(60, true)]
-    [InlineData(61, true)]
-    [InlineData(480, true)]
-    [InlineData(481, false)]
-    public void A_car_install_takes_60_to_480_minutes_rounded_up_to_the_hour(int minutes, bool valid)
+    [InlineData(0)]
+    [InlineData(59)]
+    [InlineData(60)]
+    [InlineData(120)]
+    [InlineData(480)]
+    [InlineData(481)]
+    public void A_car_install_takes_no_duration_from_the_body_whatever_it_is(int minutes)
     {
         var result = BookingValidator.Validate(CarBooking(BookingKinds.CarInstall, minutes), Car);
 
-        Assert.Equal(valid, result.Errors.IsValid);
-        if (valid)
-        {
-            Assert.Equal(TimeSpan.FromHours(Math.Ceiling(minutes / 60.0)), result.Request!.Duration);
-        }
+        Assert.False(result.Errors.IsValid);
+        Assert.Equal("The install's length comes from its quote.", Assert.Single(result.Errors.ToDictionary()["durationMinutes"]));
+    }
+
+    [Fact]
+    public void A_car_install_without_a_duration_is_valid_and_its_length_is_left_to_the_quote()
+    {
+        var result = BookingValidator.Validate(CarBooking(BookingKinds.CarInstall), Car);
+
+        Assert.True(result.Errors.IsValid);
     }
 
     [Fact]

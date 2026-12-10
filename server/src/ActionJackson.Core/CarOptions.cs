@@ -71,6 +71,19 @@ public sealed record CarOptions(CarConsultationOptions Consultation, CarQuoteOpt
             throw new InvalidOperationException("The options file has incomplete booking limits");
         }
 
+        // The install's length: every service's time and the vehicle's adjustment, in whole steps. The booking's own range holds
+        // the sum (an install is never shorter than its min or longer than its max, whatever the services add up to).
+        if (booking.InstallMinutes is not { Step: >= 1, Min: >= 0 } installMinutes
+            || installMinutes.Max < installMinutes.Min
+            || !installMinutes.Allows(installMinutes.Default)
+            || installMinutes.Min % installMinutes.Step != 0
+            || booking.InstallAdjustMinutes is not { Step: >= 1 } adjust
+            || adjust.Min > 0 || adjust.Max < 0
+            || adjust.Min % adjust.Step != 0 || adjust.Max % adjust.Step != 0)
+        {
+            throw new InvalidOperationException("The options file has incomplete install time limits");
+        }
+
         return options;
     }
 

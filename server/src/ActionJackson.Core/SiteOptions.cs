@@ -31,7 +31,28 @@ public sealed record BookingOptions(IReadOnlyList<Option> Kinds);
 
 // The limits of the booking form: the drops-only install's length, how far ahead a date may be (Chicago
 // dates, counted from today) and the longest note.
-public sealed record BookingLimits(IntRange DurationMinutes, int DaysAhead, int NotesLength);
+//
+// InstallMinutes and InstallAdjustMinutes are car's only (the length of a car install is derived from its quote, see
+// CarInstallLength); lan's file has neither, and car's loader refuses a file without them.
+public sealed record BookingLimits(
+    IntRange DurationMinutes,
+    int DaysAhead,
+    int NotesLength,
+    StepRange? InstallAdjustMinutes = null,
+    BaseMinutesLimit? InstallMinutes = null);
+
+// A whole number of minutes from Min to Max in steps of Step (counted from 0).
+public sealed record StepRange(int Min, int Max, int Step)
+{
+    public bool Allows(int value) => Step > 0 && value >= Min && value <= Max && value % Step == 0;
+}
+
+// The time one service of a car install takes before any vehicle adjustment: Min to Max in steps of Step, and Default for a
+// service with no usable stored value.
+public sealed record BaseMinutesLimit(int Min, int Max, int Step, int Default)
+{
+    public bool Allows(int value) => Step > 0 && value >= Min && value <= Max && value % Step == 0;
+}
 
 // What the booking code reads of a business site's options, whatever shape its file has: the kinds of booking,
 // the quote kinds a booking may name (for the label of the one it needs) and the booking limits.

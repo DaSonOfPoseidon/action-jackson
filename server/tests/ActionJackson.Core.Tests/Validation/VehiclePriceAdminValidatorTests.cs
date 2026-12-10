@@ -24,8 +24,9 @@ public class VehiclePriceAdminValidatorTests
         string? service = "car-audio",
         decimal? hours = 1.5m,
         List<VehiclePricePartInput?>? parts = null,
-        DateTimeOffset? version = null) =>
-        new(make, model, from, to, service, hours, parts ?? [new VehiclePricePartInput(Head.Id.ToString(), 1m)], version);
+        DateTimeOffset? version = null,
+        decimal? adjust = null) =>
+        new(make, model, from, to, service, hours, parts ?? [new VehiclePricePartInput(Head.Id.ToString(), 1m)], version, adjust);
 
     private static ValidationErrors Check(VehiclePriceInput? input, out VehiclePriceRequest? request, bool requireVersion = false) =>
         VehiclePriceValidator.Validate(input, Options, Newest, Catalog, requireVersion, out request);
@@ -43,6 +44,50 @@ public class VehiclePriceAdminValidatorTests
         Assert.Equal("c300", fields.ModelKey);
         Assert.Equal(1.5m, fields.LaborHours);
         Assert.Equal(new VehiclePricePartLine(Head.Id, 1m), Assert.Single(fields.Parts));
+    }
+
+    [Fact]
+    public void An_adjustment_not_sent_is_0()
+    {
+        Assert.True(Check(Input(), out var request).IsValid);
+        Assert.Equal(0, request!.Fields.InstallMinutesAdjust);
+    }
+
+    [Theory]
+    [InlineData(-240)]
+    [InlineData(-15)]
+    [InlineData(0)]
+    [InlineData(15)]
+    [InlineData(240)]
+    public void An_adjustment_in_steps_of_15_from_minus_240_to_240_is_taken(int minutes)
+    {
+        Assert.True(Check(Input(adjust: minutes), out var request).IsValid);
+        Assert.Equal(minutes, request!.Fields.InstallMinutesAdjust);
+    }
+
+    [Theory]
+    [InlineData("-255")]
+    [InlineData("-241")]
+    [InlineData("241")]
+    [InlineData("7")]
+    [InlineData("-7")]
+    [InlineData("22.5")]
+    [InlineData("79228162514264337593543950335")]
+    [InlineData("-79228162514264337593543950335")]
+    public void An_adjustment_off_the_steps_or_out_of_range_is_refused_on_its_field(string text)
+    {
+        var errors = Check(Input(adjust: decimal.Parse(text, CultureInfo.InvariantCulture)), out var request);
+
+        Assert.Equal(["installMinutesAdjust"], errors.Keys);
+        Assert.Null(request);
+    }
+
+    [Fact]
+    public void An_adjustment_does_not_make_an_entry_with_no_part_and_no_hours()
+    {
+        var errors = Check(Input(hours: 0m, parts: [], adjust: 60), out _);
+
+        Assert.Equal(["parts"], errors.Keys);
     }
 
     [Fact]

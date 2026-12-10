@@ -38,6 +38,8 @@ public class CarOptionsTests
         Assert.Equal(new IntRange(60, 480), Car.Limits.Booking.DurationMinutes);
         Assert.Equal(90, Car.Limits.Booking.DaysAhead);
         Assert.Equal(500, Car.Limits.Booking.NotesLength);
+        Assert.Equal(new BaseMinutesLimit(0, 480, 15, 120), Car.Limits.Booking.InstallMinutes);
+        Assert.Equal(new StepRange(-240, 240, 15), Car.Limits.Booking.InstallAdjustMinutes);
     }
 
     [Fact]
@@ -81,6 +83,15 @@ public class CarOptionsTests
     [InlineData("\"textLength\": 2000", "\"textLength\": 0")]
     [InlineData("\"daysAhead\": 90", "\"daysAhead\": 0")]
     [InlineData("\"min\": 60, \"max\": 480", "\"min\": 60, \"max\": 59")]
+    [InlineData("\"installMinutes\": { \"min\": 0, \"max\": 480, \"step\": 15, \"default\": 120 },", "")]
+    [InlineData("\"installAdjustMinutes\": { \"min\": -240, \"max\": 240, \"step\": 15 }", "\"installAdjustMinutes\": null")]
+    [InlineData("\"step\": 15, \"default\": 120", "\"step\": 0, \"default\": 120")]
+    [InlineData("\"step\": 15, \"default\": 120", "\"step\": 15, \"default\": 100")]
+    [InlineData("\"step\": 15, \"default\": 120", "\"step\": 15, \"default\": 600")]
+    [InlineData("\"installMinutes\": { \"min\": 0, \"max\": 480", "\"installMinutes\": { \"min\": 0, \"max\": -15")]
+    [InlineData("\"min\": -240, \"max\": 240, \"step\": 15", "\"min\": 15, \"max\": 240, \"step\": 15")]
+    [InlineData("\"min\": -240, \"max\": 240, \"step\": 15", "\"min\": -240, \"max\": -15, \"step\": 15")]
+    [InlineData("\"min\": -240, \"max\": 240, \"step\": 15", "\"min\": -250, \"max\": 240, \"step\": 15")]
     public void Limits_that_cannot_work_are_refused(string from, string to)
     {
         var json = SiteOptions.ReadEmbedded(Site.Car).Replace(from, to, StringComparison.Ordinal);

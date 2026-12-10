@@ -110,3 +110,7 @@ public sealed record CarQuoteInput(
 
 // The car quote's price check, for the calculate endpoint: what the price depends on, and no customer. It writes nothing.
 public sealed record CarCalculateInput(VehicleInput? Vehicle, List<string?>? Services, string? Equipment);
+
+// The body of POST /api/car/appointments/length: the car install quote whose length is asked, found by its number and the
+// customer's email, as a booking finds it.
+public sealed record CarInstallLengthInput(string? QuoteNumber, string? Email);

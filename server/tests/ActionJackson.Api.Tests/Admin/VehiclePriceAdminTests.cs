@@ -325,7 +325,7 @@ public class VehiclePriceAdminTests(SharedAdminHost shared) : CatalogTestBase(sh
         Assert.Equal(make, data.GetProperty("make").GetString());
         Assert.Equal(2, data.GetProperty("partCount").GetInt32());
         Assert.Equal(1.25m, data.GetProperty("laborHours").GetDecimal());
-        Assert.Equal(7, data.EnumerateObject().Count());
+        Assert.Equal(8, data.EnumerateObject().Count());
     }
 
     [DbFact]
@@ -713,5 +713,126 @@ public class VehiclePriceAdminTests(SharedAdminHost shared) : CatalogTestBase(sh
         {
             call.Dispose();
         }
+    }
+
+    // ---- the install time adjustment ----
+
+    private static JsonObject WithAdjust(JsonObject body, JsonNode? minutes)
+    {
+        body["installMinutesAdjust"] = minutes;
+        return body;
+    }
+
+    [DbFact]
+    public async Task An_entry_with_no_adjustment_sent_has_0_and_one_that_is_sent_is_stored_listed_and_audited()
+    {
+        var session = await SignedIn();
+        var item = await SeedItem(Site.Car);
+        var plainMake = Name("Adj0");
+        var make = Name("Adj1");
+
+        var plain = await Ok(await Post(session, "car", Body(plainMake, "Civic", parts: (item.Id, 1m))), HttpStatusCode.Created);
+        var created = await Ok(await Post(session, "car", WithAdjust(Body(make, "Civic", parts: (item.Id, 1m)), 30)), HttpStatusCode.Created);
+
+        Assert.Equal(0, plain.GetProperty("installMinutesAdjust").GetInt32());
+        Assert.Equal(30, created.GetProperty("installMinutesAdjust").GetInt32());
+        var id = created.GetProperty("id").GetGuid();
+        Assert.Equal(30, (await StoredPrice(id))!.InstallMinutesAdjust);
+        Assert.Equal(30, Data(Assert.Single(await AuditFor(AuditActions.VehiclePriceCreate, id.ToString()))).GetProperty("installMinutesAdjust").GetInt32());
+        using var list = await session.Get($"{PricesPath("car")}?q={make}");
+        var items = (await Ok(list)).GetProperty("items");
+        Assert.Equal(30, Assert.Single(items.EnumerateArray()).GetProperty("installMinutesAdjust").GetInt32());
+    }
+
+    [DbTheory]
+    [InlineData(-240)]
+    [InlineData(-15)]
+    [InlineData(0)]
+    [InlineData(15)]
+    [InlineData(240)]
+    public async Task The_edges_and_steps_of_an_adjustment_are_saved(int minutes)
+    {
+        var session = await SignedIn();
+        var item = await SeedItem(Site.Car);
+
+        using var response = await Post(session, "car", WithAdjust(Body(Name("Edge"), "Civic", parts: (item.Id, 1m)), minutes));
+
+        Assert.Equal(minutes, (await Ok(response, HttpStatusCode.Created)).GetProperty("installMinutesAdjust").GetInt32());
+    }
+
+    [DbTheory]
+    [InlineData("-255")]
+    [InlineData("-241")]
+    [InlineData("241")]
+    [InlineData("255")]
+    [InlineData("7")]
+    [InlineData("-7")]
+    [InlineData("22.5")]
+    [InlineData("7922816251426433759354395033")]
+    public async Task An_adjustment_off_the_steps_or_out_of_range_is_a_400_on_its_field_and_makes_nothing(string minutes)
+    {
+        var session = await SignedIn();
+        var item = await SeedItem(Site.Car);
+        var make = Name("Bad");
+
+        using var response = await Post(session, "car", WithAdjust(Body(make, "Civic", parts: (item.Id, 1m)), JsonNode.Parse(minutes)));
+
+        Assert.Equal(["installMinutesAdjust"], await ErrorKeys(response));
+        await using var db = database.Car();
+        Assert.False(await db.VehiclePrices.AnyAsync(price => price.Make == make));
+    }
+
+    [DbFact]
+    public async Task An_adjustment_alone_is_not_an_entry_and_one_sent_as_text_is_a_400()
+    {
+        var session = await SignedIn();
+
+        using var alone = await Post(session, "car", WithAdjust(Body(Name("Alone"), "Civic"), 60));
+        using var text = await Post(session, "car", WithAdjust(Body(Name("Text"), "Civic", hours: 1m), "60"));
+
+        Assert.Equal(["parts"], await ErrorKeys(alone));
+        Assert.Equal(HttpStatusCode.BadRequest, text.StatusCode);
+    }
+
+    [DbFact]
+    public async Task A_put_changes_the_adjustment_alone_is_a_write_and_an_omitted_one_resets_it_to_0()
+    {
+        var session = await SignedIn();
+        var item = await SeedItem(Site.Car);
+        var created = await Ok(await Post(session, "car", WithAdjust(Body(Name("Mv"), "Civic", parts: (item.Id, 1m)), 30)), HttpStatusCode.Created);
+        var id = created.GetProperty("id").GetGuid();
+        var make = created.GetProperty("make").GetString()!;
+        var version = created.GetProperty("updatedAt").GetDateTimeOffset();
+
+        var same = await Ok(await PutPrice(session, "car", id, WithVersion(WithAdjust(Body(make, "Civic", parts: (item.Id, 1m)), 30), version)));
+        Assert.Equal(version, same.GetProperty("updatedAt").GetDateTimeOffset());
+        Assert.Empty(await AuditFor(AuditActions.VehiclePriceUpdate, id.ToString()));
+
+        var moved = await Ok(await PutPrice(session, "car", id, WithVersion(WithAdjust(Body(make, "Civic", parts: (item.Id, 1m)), -60), version)));
+        Assert.Equal(-60, moved.GetProperty("installMinutesAdjust").GetInt32());
+        Assert.True(moved.GetProperty("updatedAt").GetDateTimeOffset() > version);
+        Assert.Equal(-60, Data(Assert.Single(await AuditFor(AuditActions.VehiclePriceUpdate, id.ToString()))).GetProperty("installMinutesAdjust").GetInt32());
+
+        var reset = await Ok(await PutPrice(session, "car", id, WithVersion(Body(make, "Civic", parts: (item.Id, 1m)), moved.GetProperty("updatedAt").GetDateTimeOffset())));
+        Assert.Equal(0, reset.GetProperty("installMinutesAdjust").GetInt32());
+        Assert.Equal(0, (await StoredPrice(id))!.InstallMinutesAdjust);
+    }
+
+    [DbFact]
+    public async Task An_entry_that_cannot_be_priced_still_has_its_adjustment_in_the_detail()
+    {
+        var session = await SignedIn();
+        var item = await SeedItem(Site.Car);
+        var created = await Ok(await Post(session, "car", WithAdjust(Body(Name("Np"), "Civic", parts: (item.Id, 1m)), 45)), HttpStatusCode.Created);
+        await using (var car = database.Car())
+        {
+            await car.CatalogItems.Where(row => row.Id == item.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.IsActive, false));
+        }
+
+
+        var detail = await PriceDetail(session, created.GetProperty("id").GetGuid());
+
+        Assert.False(detail.GetProperty("priceable").GetBoolean());
+        Assert.Equal(45, detail.GetProperty("installMinutesAdjust").GetInt32());
     }
 }

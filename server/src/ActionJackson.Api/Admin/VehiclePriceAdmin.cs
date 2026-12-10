@@ -19,6 +19,7 @@ public sealed record VehiclePriceListItem(
     string Service,
     string ServiceLabel,
     decimal LaborHours,
+    int InstallMinutesAdjust,
     int PartCount,
     bool IsActive,
     DateTimeOffset UpdatedAt);
@@ -48,6 +49,7 @@ public sealed record VehiclePriceDetail(
     string Service,
     string ServiceLabel,
     decimal LaborHours,
+    int InstallMinutesAdjust,
     bool IsActive,
     IReadOnlyList<VehiclePricePartView> Parts,
     decimal? LaborRate,
@@ -273,6 +275,7 @@ public sealed class VehiclePriceAdmin(
             YearTo = fields.YearTo,
             Service = fields.Service,
             LaborHours = fields.LaborHours,
+            InstallMinutesAdjust = fields.InstallMinutesAdjust,
             IsActive = true,
             CreatedAt = now,
             UpdatedAt = now,
@@ -342,7 +345,8 @@ public sealed class VehiclePriceAdmin(
             && current.YearFrom == fields.YearFrom
             && current.YearTo == fields.YearTo
             && current.Service == fields.Service
-            && current.LaborHours == fields.LaborHours)
+            && current.LaborHours == fields.LaborHours
+            && current.InstallMinutesAdjust == fields.InstallMinutesAdjust)
         {
             return null;
         }
@@ -360,6 +364,7 @@ public sealed class VehiclePriceAdmin(
                     .SetProperty(row => row.YearTo, fields.YearTo)
                     .SetProperty(row => row.Service, fields.Service)
                     .SetProperty(row => row.LaborHours, fields.LaborHours)
+                    .SetProperty(row => row.InstallMinutesAdjust, fields.InstallMinutesAdjust)
                     .SetProperty(row => row.UpdatedAt, now),
                 cancellationToken);
         if (rows == 0)
@@ -443,6 +448,7 @@ public sealed class VehiclePriceAdmin(
                 service = current.Service,
                 partCount,
                 laborHours = current.LaborHours,
+                installMinutesAdjust = current.InstallMinutesAdjust,
                 isActive = request.IsActive,
             },
             cancellationToken);
@@ -500,6 +506,7 @@ public sealed class VehiclePriceAdmin(
                 service = current.Service,
                 partCount,
                 laborHours = current.LaborHours,
+                installMinutesAdjust = current.InstallMinutesAdjust,
             },
             cancellationToken);
         return null;
@@ -532,7 +539,8 @@ public sealed class VehiclePriceAdmin(
             row.YearTo,
             row.LaborHours,
             row.IsActive,
-            [.. parts.Select(part => new VehiclePriceItem(part.Item, part.Quantity))]);
+            [.. parts.Select(part => new VehiclePriceItem(part.Item, part.Quantity))],
+            row.InstallMinutesAdjust);
         var reason = VehiclePricing.Problem(entry, rate);
         return new VehiclePriceDetail(
             row.Id,
@@ -543,6 +551,7 @@ public sealed class VehiclePriceAdmin(
             row.Service,
             ServiceLabel(row.Service),
             row.LaborHours,
+            row.InstallMinutesAdjust,
             row.IsActive,
             [
                 .. parts.Select(part => new VehiclePricePartView(
@@ -631,6 +640,7 @@ public sealed class VehiclePriceAdmin(
                 row.YearTo,
                 row.Service,
                 row.LaborHours,
+                row.InstallMinutesAdjust,
                 PartCount = db.VehiclePriceParts.Count(part => part.VehiclePriceId == row.Id),
                 row.IsActive,
                 row.UpdatedAt,
@@ -648,6 +658,7 @@ public sealed class VehiclePriceAdmin(
                 row.Service,
                 ServiceLabel(row.Service),
                 row.LaborHours,
+                row.InstallMinutesAdjust,
                 row.PartCount,
                 row.IsActive,
                 row.UpdatedAt))
@@ -721,6 +732,7 @@ public sealed class VehiclePriceAdmin(
         service = fields.Service,
         partCount = fields.Parts.Count,
         laborHours = fields.LaborHours,
+        installMinutesAdjust = fields.InstallMinutesAdjust,
     };
 
     private static string ServiceLabel(string service) => CarOptions.Instance.Quote.Services.LabelOf(service) ?? service;
