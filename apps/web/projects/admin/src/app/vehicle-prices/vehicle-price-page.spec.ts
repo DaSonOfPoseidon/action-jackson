@@ -354,6 +354,7 @@ describe('VehiclePricePage', () => {
         yearTo: 2023,
         service: 'security',
         laborHours: 3,
+        installMinutesAdjust: 0,
         parts: [{ catalogItemId: PART_ID, quantity: 2 }],
         expectedUpdatedAt: VERSION,
       });
@@ -548,6 +549,7 @@ describe('VehiclePricePage', () => {
         yearTo: 2022,
         service: 'car-audio',
         laborHours: 0,
+        installMinutesAdjust: 0,
         parts: [{ catalogItemId: PART_ID, quantity: 1 }],
       });
       answered(request, priceDetail(), 201);
@@ -775,6 +777,84 @@ describe('VehiclePricePage', () => {
       await settle();
 
       expect(navigate).toHaveBeenCalledWith(['/vehicle-prices'], { queryParams: {} });
+    });
+  });
+
+  describe('the install time adjustment', () => {
+    it('shows the stored adjustment, with a hint that says what it is and a link to the car settings', async () => {
+      const { root, open, $ } = await setup();
+      await open(priceDetail({ installMinutesAdjust: -45 }));
+
+      expect($<HTMLInputElement>('#price-adjust').value).toBe('-45');
+      expect(root.querySelector('label[for="price-adjust"]')!.textContent).toBe('Install time adjustment (minutes)');
+      const hint = $('#adjust-hint');
+      expect(hint.textContent).toContain('from -240 to 240 in steps of 15');
+      expect(hint.textContent).toContain('Leave empty for none');
+      expect(hint.querySelector('a')!.getAttribute('href')).toBe('/settings?site=car');
+    });
+
+    it('sends the adjustment typed, a negative one included, with the rest of the entry', async () => {
+      const { http, open, type, submitForm, settle, $ } = await setup();
+      await open();
+
+      await type('#price-adjust', '-30');
+      await submitForm();
+
+      const request = http.expectOne(ENTRY());
+      expect(request.request.body).toMatchObject({ installMinutesAdjust: -30, laborHours: 2.5, expectedUpdatedAt: VERSION });
+      answered(request, priceDetail({ installMinutesAdjust: -30, updatedAt: LATER }));
+      await settle();
+
+      expect($<HTMLInputElement>('#price-adjust').value).toBe('-30');
+      expect($<HTMLButtonElement>('form button[type="submit"]').disabled).toBe(true);
+    });
+
+    it('sends 0 for an emptied field', async () => {
+      const { http, open, type, submitForm, settle } = await setup();
+      await open(priceDetail({ installMinutesAdjust: 60 }));
+
+      await type('#price-adjust', '');
+      await submitForm();
+
+      const request = http.expectOne(ENTRY());
+      expect(request.request.body).toMatchObject({ installMinutesAdjust: 0 });
+      answered(request, priceDetail({ installMinutesAdjust: 0, updatedAt: LATER }));
+      await settle();
+    });
+
+    it('sends nothing for text that is not whole minutes, and says which field', async () => {
+      const { root, open, type, submitForm, $ } = await setup();
+      await open();
+
+      await type('#price-adjust', '1.5');
+      await submitForm();
+
+      expect($('#adjust-error').textContent).toContain('Enter a whole number.');
+      expect($('#price-adjust').getAttribute('aria-invalid')).toBe('true');
+      expect(root.querySelector('aj-admin-status')!.textContent).toContain('1 problem to fix');
+    });
+
+    it('puts the API sentence under the field and keeps what was typed', async () => {
+      const { http, open, type, submitForm, settle, $ } = await setup();
+      await open();
+
+      await type('#price-adjust', '25');
+      await submitForm();
+      http.expectOne(ENTRY()).flush(
+        problem(400, { errors: { installMinutesAdjust: ['The install time adjustment must be a whole number of minutes from -240 to 240, in steps of 15.'] } }),
+        { status: 400, statusText: 'Bad' },
+      );
+      await settle();
+
+      expect($('#adjust-error').textContent).toContain('in steps of 15');
+      expect($<HTMLInputElement>('#price-adjust').value).toBe('25');
+    });
+
+    it('is empty on a new entry', async () => {
+      const { openNew, $ } = await setup({});
+      await openNew();
+
+      expect($<HTMLInputElement>('#price-adjust').value).toBe('');
     });
   });
 });

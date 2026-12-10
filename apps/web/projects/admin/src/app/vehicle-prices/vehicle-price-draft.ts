@@ -12,13 +12,15 @@ export interface PriceDraft {
   // The service's value from the contract; empty until one is chosen.
   readonly service: string;
   readonly laborHours: string;
+  // Minutes, signed, as typed; empty is none.
+  readonly installMinutesAdjust: string;
 }
 
-export const PRICE_DRAFT_FIELDS = ['make', 'model', 'yearFrom', 'yearTo', 'service', 'laborHours'] as const;
+export const PRICE_DRAFT_FIELDS = ['make', 'model', 'yearFrom', 'yearTo', 'service', 'laborHours', 'installMinutesAdjust'] as const;
 export type PriceField = (typeof PRICE_DRAFT_FIELDS)[number];
 
 export function emptyDraft(): PriceDraft {
-  return { make: '', model: '', yearFrom: '', yearTo: '', service: '', laborHours: '' };
+  return { make: '', model: '', yearFrom: '', yearTo: '', service: '', laborHours: '', installMinutesAdjust: '' };
 }
 
 export function draftFromDetail(detail: VehiclePriceDetail): PriceDraft {
@@ -29,6 +31,7 @@ export function draftFromDetail(detail: VehiclePriceDetail): PriceDraft {
     yearTo: String(detail.yearTo),
     service: detail.service,
     laborHours: String(detail.laborHours),
+    installMinutesAdjust: String(detail.installMinutesAdjust),
   };
 }
 
@@ -89,6 +92,7 @@ export function priceBody(draft: PriceDraft, parts: readonly PartDraft[], mode: 
     ['yearFrom', true, ''],
     ['yearTo', true, ''],
     ['laborHours', false, '2.5'],
+    ['installMinutesAdjust', true, ''],
   ] as const) {
     const read = readNumber(draft[field], whole, example);
     if ('error' in read) {
@@ -119,6 +123,7 @@ export function priceBody(draft: PriceDraft, parts: readonly PartDraft[], mode: 
     yearTo: numbers['yearTo'],
     service: draft.service,
     laborHours: numbers['laborHours'] ?? 0,
+    installMinutesAdjust: numbers['installMinutesAdjust'] ?? 0,
     parts: lines,
   };
   if (mode.kind === 'edit') {

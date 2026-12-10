@@ -7,13 +7,15 @@ import { BehaviorSubject } from 'rxjs';
 import { adminUnauthorizedInterceptor } from '../session/unauthorized.interceptor';
 import { SettingsApi } from './settings-api';
 import { parseSettings } from './settings-models';
-import { LABOR_EFFECTS_COPY, SettingsPage } from './settings-page';
+import { INSTALL_EFFECTS_COPY, LABOR_EFFECTS_COPY, SettingsPage } from './settings-page';
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 const URL = (site: string) => `/api/admin/${site}/settings`;
 const VERSION = '2026-11-20T12:00:00+00:00';
 const problem = (status: number, extra: object = {}) => ({ type: 'about:blank', title: 'Problem', status, ...extra });
 const view = (overrides: object = {}) => ({ site: 'lan', laborRate: 50, updatedAt: VERSION, ...overrides });
+const TIMES = { 'car-audio': 120, 'remote-start': 120, security: 120, lighting: 120 };
+const carView = (overrides: object = {}) => view({ site: 'car', installMinutes: TIMES, ...overrides });
 
 async function setup(initial: Params = {}) {
   const query$ = new BehaviorSubject(convertToParamMap(initial));
@@ -58,11 +60,15 @@ async function setup(initial: Params = {}) {
 
 describe('parseSettings', () => {
   it('reads an answer with a rate or with none', () => {
-    expect(parseSettings(view())).toEqual({ site: 'lan', laborRate: 50, updatedAt: VERSION });
-    expect(parseSettings(view({ laborRate: null }))).toEqual({ site: 'lan', laborRate: null, updatedAt: VERSION });
+    expect(parseSettings(view())).toEqual({ site: 'lan', laborRate: 50, updatedAt: VERSION, installMinutes: null });
+    expect(parseSettings(view({ laborRate: null }))).toEqual({ site: 'lan', laborRate: null, updatedAt: VERSION, installMinutes: null });
   });
 
-  it.each([null, [], 'x', view({ site: 'main' }), view({ laborRate: '50' }), view({ updatedAt: undefined })])('refuses %j', (body) => {
+  it('reads the car times by service', () => {
+    expect(parseSettings(carView())).toEqual({ site: 'car', laborRate: 50, updatedAt: VERSION, installMinutes: TIMES });
+  });
+
+  it.each([null, [], 'x', view({ site: 'main' }), view({ laborRate: '50' }), view({ updatedAt: undefined }), carView({ installMinutes: [] }), carView({ installMinutes: { security: '90' } }), carView({ installMinutes: { security: 90.5 } })])('refuses %j', (body) => {
     expect(parseSettings(body)).toBeNull();
   });
 });
@@ -78,13 +84,23 @@ describe('SettingsApi', () => {
 
   it('puts the rate and the version', async () => {
     TestBed.configureTestingModule({ providers: [provideSite('admin'), provideHttpClientTesting(), provideRouter([])] });
-    const result = TestBed.inject(SettingsApi).saveLaborRate('car', 52.5, VERSION);
+    const result = TestBed.inject(SettingsApi).save('car', { laborRate: 52.5 }, VERSION);
     const request = TestBed.inject(HttpTestingController).expectOne(URL('car'));
     expect(request.request.method).toBe('PUT');
     expect(request.request.body).toEqual({ laborRate: 52.5, expectedUpdatedAt: VERSION });
     request.flush(view({ site: 'car', laborRate: 52.5 }));
 
     expect(await result).toMatchObject({ kind: 'ok', value: { site: 'car', laborRate: 52.5 } });
+  });
+
+  it('puts the times that changed with the rate', async () => {
+    TestBed.configureTestingModule({ providers: [provideSite('admin'), provideHttpClientTesting(), provideRouter([])] });
+    const result = TestBed.inject(SettingsApi).save('car', { laborRate: 50, installMinutes: { security: 90 } }, VERSION);
+    const request = TestBed.inject(HttpTestingController).expectOne(URL('car'));
+    expect(request.request.body).toEqual({ laborRate: 50, installMinutes: { security: 90 }, expectedUpdatedAt: VERSION });
+    request.flush(carView({ installMinutes: { ...TIMES, security: 90 } }));
+
+    expect(await result).toMatchObject({ kind: 'ok', value: { installMinutes: { security: 90 } } });
   });
 });
 
@@ -219,5 +235,144 @@ describe('SettingsPage', () => {
 
     expect((root.querySelector('#labor-rate') as HTMLInputElement).value).toBe('56');
     expect(root.querySelector<HTMLButtonElement>('form button[type="submit"]')!.disabled).toBe(false);
+  });
+
+  describe('the car site', () => {
+    const car = { site: 'car' };
+    const typeTime = async (settle: () => Promise<void>, root: HTMLElement, service: string, value: string) => {
+      const field = root.querySelector<HTMLInputElement>(`#install-${service}`)!;
+      field.value = value;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+    };
+
+    it('has no install time fields for lan', async () => {
+      const { root, open } = await setup();
+      await open();
+
+      expect(root.querySelector('.times')).toBeNull();
+      expect(root.querySelector('form button[type="submit"]')!.textContent).toContain('Save labor rate');
+    });
+
+    it('shows a field for each contract service with the API times and says what they do', async () => {
+      const { root, open } = await setup(car);
+      await open(carView({ installMinutes: { ...TIMES, security: 45 } }), 'car');
+
+      const labels = [...root.querySelectorAll('.times label')].map((label) => label.textContent!.trim());
+      expect(labels).toEqual([
+        'Install time: Car audio (minutes)',
+        'Install time: Remote start (minutes)',
+        'Install time: Security and dash cams (minutes)',
+        'Install time: Lighting and accessories (minutes)',
+      ]);
+      expect((root.querySelector('#install-security') as HTMLInputElement).value).toBe('45');
+      expect((root.querySelector('#install-car-audio') as HTMLInputElement).value).toBe('120');
+      expect(root.querySelector('.times')!.textContent).toContain(INSTALL_EFFECTS_COPY);
+      expect(root.querySelector('.times')!.textContent).toContain('Whole minutes from 0 to 480, in steps of 15.');
+      expect(INSTALL_EFFECTS_COPY).toContain('rounded up to the whole hour');
+      expect(INSTALL_EFFECTS_COPY).toContain('1 to 8 hours');
+      expect(INSTALL_EFFECTS_COPY).toContain('keeps its length');
+      expect(root.querySelector('form button[type="submit"]')!.textContent).toContain('Save settings');
+    });
+
+    it('sends only the times that changed, with the rate and the version, and shows what the API saved', async () => {
+      const { root, http, open, settle, submit } = await setup(car);
+      await open(carView(), 'car');
+      const save = () => root.querySelector<HTMLButtonElement>('form button[type="submit"]')!;
+      expect(save().disabled).toBe(true);
+
+      await typeTime(settle, root, 'security', '90');
+      expect(save().disabled).toBe(false);
+      await submit();
+      const request = http.expectOne({ method: 'PUT', url: URL('car') });
+      expect(request.request.body).toEqual({ laborRate: 50, installMinutes: { security: 90 }, expectedUpdatedAt: VERSION });
+      request.flush(carView({ installMinutes: { ...TIMES, security: 90 }, updatedAt: '2026-11-20T12:05:00+00:00' }));
+      await settle();
+
+      expect((root.querySelector('#install-security') as HTMLInputElement).value).toBe('90');
+      expect(root.textContent).toContain('Saved: the settings are updated.');
+      expect(save().disabled).toBe(true);
+    });
+
+    it('saves a changed rate alone without sending any time', async () => {
+      const { root, http, open, settle, type, submit } = await setup(car);
+      await open(carView(), 'car');
+
+      await type('55');
+      await submit();
+      const request = http.expectOne({ method: 'PUT', url: URL('car') });
+      expect(request.request.body).toEqual({ laborRate: 55, expectedUpdatedAt: VERSION });
+      request.flush(carView({ laborRate: 55 }));
+      await settle();
+
+      expect(root.textContent).toContain('Saved: the settings are updated.');
+    });
+
+    it.each(['', ' ', '9x', '1.5', '-15', '1e2'])('says "%s" is not a whole number of minutes without a call', async (text) => {
+      const { root, open, settle, submit } = await setup(car);
+      await open(carView(), 'car');
+
+      await typeTime(settle, root, 'lighting', text);
+      // A field of spaces is empty to the page, and the time was not empty, so it is a change to save.
+      await submit();
+
+      expect(root.querySelector('#time-error-lighting')).not.toBeNull();
+      expect(root.querySelector('#install-lighting')!.getAttribute('aria-invalid')).toBe('true');
+      expect(root.querySelector('#install-security')!.getAttribute('aria-invalid')).toBeNull();
+    });
+
+    it('puts the API sentence under the field of the time it is about and keeps what was typed', async () => {
+      const { root, http, open, settle, submit } = await setup(car);
+      await open(carView(), 'car');
+
+      await typeTime(settle, root, 'remote-start', '100');
+      await submit();
+      http.expectOne({ method: 'PUT', url: URL('car') }).flush(
+        problem(400, { errors: { 'installMinutes.remote-start': ['The time must be a whole number of minutes from 0 to 480, in steps of 15.'] } }),
+        { status: 400, statusText: 'Bad' },
+      );
+      await settle();
+
+      expect(root.querySelector('#time-error-remote-start')!.textContent).toContain('in steps of 15');
+      expect((root.querySelector('#install-remote-start') as HTMLInputElement).value).toBe('100');
+      expect(root.querySelector('#install-car-audio')!.getAttribute('aria-invalid')).toBeNull();
+
+      await typeTime(settle, root, 'remote-start', '105');
+      expect(root.querySelector('#time-error-remote-start')).toBeNull();
+    });
+
+    it('offers to reload on a 409 and keeps the other fields', async () => {
+      const { root, http, open, settle, submit } = await setup(car);
+      await open(carView(), 'car');
+
+      await typeTime(settle, root, 'security', '60');
+      await submit();
+      http.expectOne({ method: 'PUT', url: URL('car') }).flush(problem(409, { detail: 'These settings changed since you opened them; reload them.' }), { status: 409, statusText: 'Conflict' });
+      await settle();
+      expect(root.textContent).toContain('These settings changed since you opened them; reload them.');
+
+      root.querySelector<HTMLButtonElement>('.status button')!.click();
+      await settle();
+      http.expectOne(URL('car')).flush(carView({ installMinutes: { ...TIMES, security: 30 }, updatedAt: '2026-11-20T12:09:00+00:00' }));
+      await settle();
+
+      expect((root.querySelector('#install-security') as HTMLInputElement).value).toBe('30');
+    });
+
+    it('keeps a time typed while a save is out', async () => {
+      const { root, http, open, settle, submit } = await setup(car);
+      await open(carView(), 'car');
+
+      await typeTime(settle, root, 'security', '60');
+      await submit();
+      const request = http.expectOne({ method: 'PUT', url: URL('car') });
+      await typeTime(settle, root, 'lighting', '30');
+      request.flush(carView({ installMinutes: { ...TIMES, security: 60 }, updatedAt: '2026-11-20T12:05:00+00:00' }));
+      await settle();
+
+      expect((root.querySelector('#install-security') as HTMLInputElement).value).toBe('60');
+      expect((root.querySelector('#install-lighting') as HTMLInputElement).value).toBe('30');
+      expect(root.querySelector<HTMLButtonElement>('form button[type="submit"]')!.disabled).toBe(false);
+    });
   });
 });

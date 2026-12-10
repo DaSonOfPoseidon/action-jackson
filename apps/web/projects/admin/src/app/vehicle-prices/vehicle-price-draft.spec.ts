@@ -10,13 +10,14 @@ const filled = (overrides: Partial<PriceDraft> = {}): PriceDraft => ({
   yearTo: '2022',
   service: 'car-audio',
   laborHours: '2.5',
+  installMinutesAdjust: '0',
   ...overrides,
 });
 const part = (overrides: Partial<PartDraft> = {}): PartDraft => ({ catalogItemId: PART_ID, code: 'CAR-SPEAKER', name: 'Door speaker pair', quantity: '2', ...overrides });
 
 describe('the draft of an entry', () => {
   it('starts empty, with no service chosen', () => {
-    expect(emptyDraft()).toEqual({ make: '', model: '', yearFrom: '', yearTo: '', service: '', laborHours: '' });
+    expect(emptyDraft()).toEqual({ make: '', model: '', yearFrom: '', yearTo: '', service: '', laborHours: '', installMinutesAdjust: '' });
   });
 
   it('is made from a detail, every field as text', () => {
@@ -53,6 +54,7 @@ describe('priceBody', () => {
         yearTo: 2022,
         service: 'car-audio',
         laborHours: 2.5,
+        installMinutesAdjust: 0,
         parts: [
           { catalogItemId: PART_ID, quantity: 2 },
           { catalogItemId: OTHER_PART_ID, quantity: 1.5 },
@@ -69,6 +71,21 @@ describe('priceBody', () => {
 
   it('sends 0 for empty labor hours', () => {
     expect(priceBody(filled({ laborHours: '  ' }), [], { kind: 'new' })).toMatchObject({ kind: 'ok', body: { laborHours: 0 } });
+  });
+
+  it('reads the install time adjustment as text: signed, whole, and empty is 0', () => {
+    expect(draftFromDetail(read({ installMinutesAdjust: -45 }))).toMatchObject({ installMinutesAdjust: '-45' });
+    expect(priceBody(filled({ installMinutesAdjust: ' -45 ' }), [], { kind: 'new' })).toMatchObject({ kind: 'ok', body: { installMinutesAdjust: -45 } });
+    expect(priceBody(filled({ installMinutesAdjust: '30' }), [], { kind: 'new' })).toMatchObject({ kind: 'ok', body: { installMinutesAdjust: 30 } });
+    expect(priceBody(filled({ installMinutesAdjust: '' }), [], { kind: 'new' })).toMatchObject({ kind: 'ok', body: { installMinutesAdjust: 0 } });
+  });
+
+  it.each(['abc', '1.5', '+30', '1,5', '- 5'])('says "%s" is not a whole number of minutes, without a call', (text) => {
+    expect(priceBody(filled({ installMinutesAdjust: text }), [], { kind: 'new' })).toEqual({
+      kind: 'invalid',
+      errors: { installMinutesAdjust: 'Enter a whole number.' },
+      partErrors: {},
+    });
   });
 
   it('sends an empty year as none, for the API to refuse in its words', () => {

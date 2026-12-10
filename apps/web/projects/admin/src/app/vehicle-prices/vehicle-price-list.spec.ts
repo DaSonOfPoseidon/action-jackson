@@ -67,6 +67,7 @@ describe('VehiclePriceListPage', () => {
 
     const rows = [...root.querySelectorAll('tbody tr')];
     expect(rows).toHaveLength(2);
+    expect(rows[0]!.querySelector('td[data-label="Install time"]')!.textContent!.trim()).toBe('');
     expect(rows[0]!.querySelector('td a')!.textContent).toBe('Honda Civic');
     expect(rows[0]!.querySelector('td[data-label="Years"]')!.textContent!.trim()).toBe('2018–2022');
     expect(rows[0]!.querySelector('td[data-label="Service"]')!.textContent!.trim()).toBe('Car audio');
@@ -239,5 +240,19 @@ describe('VehiclePriceListPage', () => {
 
     expect(root.textContent).toContain('Newer Answer');
     expect(root.textContent).not.toContain('Stale Answer');
+  });
+});
+
+describe('the install time column', () => {
+  it('says "+30 min" or "−15 min" for an adjustment, and nothing for none', async () => {
+    const { root, http, settle } = await setup();
+    http.expectOne((r) => r.url === URL).flush(
+      priceList([listRow({ installMinutesAdjust: 30 }), listRow({ id: OTHER_PRICE_ID, installMinutesAdjust: -15 }), listRow({ id: '0198a1b2-1111-7000-8000-000000000003' })]),
+    );
+    await settle();
+
+    const cells = [...root.querySelectorAll('tbody td[data-label="Install time"]')].map((cell) => cell.textContent!.trim());
+    expect(cells).toEqual(['+30 min', '−15 min', '']);
+    expect([...root.querySelectorAll('thead th')].map((th) => th.textContent!.trim())).toContain('Install time');
   });
 });

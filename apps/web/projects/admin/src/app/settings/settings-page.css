@@ -22,3 +22,15 @@
 .status {
   margin-top: 1rem;
 }
+
+.times {
+  border: 0;
+  padding: 0;
+  margin: 1.5rem 0;
+  min-width: 0;
+}
+
+.times legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+}

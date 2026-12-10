@@ -15,6 +15,7 @@ import {
   SERVICE_OPTIONS,
   type VehiclePriceFilters,
   type VehiclePriceList as VehiclePriceListData,
+  adjustText,
   formatCount,
   isActiveFilter,
   isServiceValue,
@@ -97,6 +98,7 @@ const LISTED_MAX = 1000;
                 <th scope="col">Years</th>
                 <th scope="col">Service</th>
                 <th scope="col">Labor hours</th>
+                <th scope="col">Install time</th>
                 <th scope="col">Parts</th>
                 <th scope="col">State</th>
               </tr>
@@ -110,6 +112,7 @@ const LISTED_MAX = 1000;
                   <td data-label="Years" class="num">{{ years(row.yearFrom, row.yearTo) }}</td>
                   <td data-label="Service">{{ row.serviceLabel }}</td>
                   <td data-label="Labor hours" class="num">{{ count(row.laborHours) }}</td>
+                  <td data-label="Install time" class="num">{{ adjust(row.installMinutesAdjust) }}</td>
                   <td data-label="Parts" class="num">{{ count(row.partCount) }}</td>
                   <td data-label="State">
                     <span class="badge" [class]="row.isActive ? 'badge-done' : 'badge-closed'">
@@ -183,6 +186,10 @@ export class VehiclePriceListPage {
 
   protected count(value: number): string {
     return formatCount(value);
+  }
+
+  protected adjust(minutes: number): string {
+    return adjustText(minutes);
   }
 
   protected reload(): void {

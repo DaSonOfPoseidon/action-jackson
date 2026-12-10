@@ -1,10 +1,12 @@
 import carOptions from '@contracts/car-options.json';
 import { PRICE_ID, listRow, partView, priceDetail, priceList } from './vehicle-price-fixtures';
 import {
+  ADJUST_LIMITS,
   MAKE_MAX,
   MODEL_MAX,
   SERVICE_OPTIONS,
   YEAR_MIN,
+  adjustText,
   isServiceValue,
   isVehiclePriceId,
   parseVehiclePriceDetail,
@@ -39,6 +41,8 @@ describe('the contract', () => {
     expect(MAKE_MAX).toBe(carOptions.limits.make.max);
     expect(MODEL_MAX).toBe(carOptions.limits.model.max);
     expect(YEAR_MIN).toBe(carOptions.limits.vehicleYearMin);
+    expect(ADJUST_LIMITS).toEqual(carOptions.limits.booking.installAdjustMinutes);
+    expect(ADJUST_LIMITS).toEqual({ min: -240, max: 240, step: 15 });
   });
 
   it('knows a service by its value, and says one it does not know as it came', () => {
@@ -75,6 +79,8 @@ describe('parseVehiclePriceList', () => {
     ['a row with a text year', priceList([listRow({ yearFrom: '2018' })])],
     ['a row that lost its hours', priceList([listRow({ laborHours: undefined })])],
     ['a row that lost its flag', priceList([listRow({ isActive: undefined })])],
+    ['a row that lost its adjustment', priceList([listRow({ installMinutesAdjust: undefined })])],
+    ['a row with a fractional adjustment', priceList([listRow({ installMinutesAdjust: 7.5 })])],
     ['a row that is not an object', priceList(['x' as unknown as object])],
   ])('refuses %s', (_name, body) => {
     expect(parseVehiclePriceList(body)).toBeNull();
@@ -110,5 +116,17 @@ describe('parseVehiclePriceDetail', () => {
     ['no service label', priceDetail({ serviceLabel: undefined })],
   ])('refuses %s', (_name, body) => {
     expect(parseVehiclePriceDetail(body)).toBeNull();
+  });
+});
+
+describe('adjustText', () => {
+  it.each([
+    [30, '+30 min'],
+    [-15, '−15 min'],
+    [240, '+240 min'],
+    [-240, '−240 min'],
+    [0, ''],
+  ])('says %i as "%s"', (minutes, text) => {
+    expect(adjustText(minutes)).toBe(text);
   });
 });
