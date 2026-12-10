@@ -595,7 +595,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `{ durationMinutes }` for a `car-install` quote of that email's customer in a bookable status, and **every other case is the booking's
   one 404 sentence** ("No quote matches that number and email."): an unknown number, another customer's email, a quote of another kind, a
   Rejected or Completed quote or a lan number, so no answer tells an existing quote from a missing one. A bad number or email is a 400. The
-  availability list for `car-install` still takes `durationMinutes` (the page passes the derived length); the booking asks again, so a client
+  availability list for `car-install` still takes `durationMinutes` (the car booking page, a later unit, is to pass the length it was told); the booking asks again, so a client
   that lies about it only sees wrong open times. The admin's `PATCH` of an appointment keeps its length.
 - `contracts/` holds files shared by the API and the Angular app. `contracts/lan-options.json` has the lan forms' option
   lists and limits: `ActionJackson.Core` embeds it (`SiteOptions`) and the Angular app imports the same file. Edit it

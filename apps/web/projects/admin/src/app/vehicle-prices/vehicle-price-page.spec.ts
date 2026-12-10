@@ -850,6 +850,13 @@ describe('VehiclePricePage', () => {
       expect($<HTMLInputElement>('#price-adjust').value).toBe('25');
     });
 
+    it('is a text field, not a numeric keypad, because a signed number needs a minus key (iOS has none on the numeric pad)', async () => {
+      const { open, $ } = await setup();
+      await open();
+
+      expect($('#price-adjust').getAttribute('inputmode')).toBe('text');
+    });
+
     it('is empty on a new entry', async () => {
       const { openNew, $ } = await setup({});
       await openNew();

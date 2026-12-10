@@ -136,6 +136,27 @@ public class CarInstallLengthEndpointTests(TestDatabase database) : IClassFixtur
     }
 
     [DbFact]
+    public async Task A_quote_made_through_the_public_form_is_read_for_its_services_and_its_vehicle()
+    {
+        var make = VehiclePriceRows.Name("Pub");
+        await VehiclePriceRows.SetSettingsAsync(database, """{"installMinutes": {"car-audio": 60, "lighting": 30}}""");
+        var entry = await VehiclePriceRows.PriceAsync(database, make, "F-150", "car-audio", 2018, 2022);
+        await VehiclePriceRows.AdjustAsync(database, entry, 45);
+        var email = Forms.NewEmail();
+        var body = CarForms.Quote(email);
+        body["vehicle"] = new JsonObject { ["year"] = 2019, ["make"] = make, ["model"] = "f 150", ["trim"] = "XLT" };
+
+        using var created = await host.Post("/api/car/quotes", body, FormsHost.NewClient());
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var number = (await FormsHost.Json(created)).GetProperty("quoteNumber").GetString()!;
+
+        // car-audio 60 + 45 and lighting 30 are 135 minutes: 3 hours.
+        using var length = await host.Post(Length, new JsonObject { ["quoteNumber"] = number, ["email"] = email }, FormsHost.NewClient());
+        Assert.Equal(HttpStatusCode.OK, length.StatusCode);
+        Assert.Equal(180, (await FormsHost.Json(length)).GetProperty("durationMinutes").GetInt32());
+    }
+
+    [DbFact]
     public async Task Every_quote_that_cannot_be_booked_is_the_same_404_as_a_booking_gives()
     {
         await VehiclePriceRows.SetSettingsAsync(database, """{"laborRate": 50}""");
