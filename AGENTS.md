@@ -626,7 +626,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   name, with axe `wcag2aaa`, and removes its containers and network on exit. `EDGE_ORIGIN` is the API-down edge, which every
   spec uses; `EDGE_API_ORIGIN` is the edge with the API, used by `e2e/lan-forms.spec.ts`, `lan-quote.spec.ts`,
   `lan-book.spec.ts` and `lan-beacon.spec.ts` (Playwright projects `forms-api-down` and `forms-api-up`, chosen by the `@down` and `@up` tags in the test
-  titles). The API rate-limits per client IP and all e2e traffic shares one, so each `@up` block is one serial block with a
+  titles). `e2e/car-forms.spec.ts` is the exception: it goes through the tunnel listener with an address of its own (see "The car forms"), so it takes none of this budget. The API rate-limits per client IP and all e2e traffic shares one, so each `@up` block is one serial block with a
   budget written in a comment: consultations 3 of 3 (`lan-forms.spec.ts`), quote creates 2 of 3 and booking POSTs 3 of 5
   (`lan-quote.spec.ts`, which also holds the booking steps, because they need its quote), calculate and availability calls a
   handful of 30 a minute, beacons 3 of 60 a minute (`lan-beacon.spec.ts`; every page left sends one more, which the others' budgets leave room for). A new `@up` test that posts must be added to that budget. CI's `web` job runs the same specs against plain `dotnet` processes: the API on a Postgres
@@ -871,7 +871,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `projects/lan/src/app/data/` (prices are copy, never computed). Structured data (JSON-LD) is written into `<head>` by
   `useJsonLd` (`<` for every `<`). `e2e/contrast-audit.ts` reads the real pixels behind every piece of text (axe cannot
   judge text on gradients), so any new background behind text is checked by `e2e/lan.spec.ts`.
-- The car app is the car site (`/`, `/about`, `/services/{car-audio,remote-start,security,lighting}`, and the holding pages `/get-started`, `/quote` and `/book`). Its
+- The car app is the car site (`/`, `/about`, `/services/{car-audio,remote-start,security,lighting}`, the two forms `/get-started` and `/quote`, and the holding page `/book`). Its
   look is "Dash": a near-black page (`tokens-car.ts`, every pair AAA) with **orange as its only accent** (no green, purple, cyan or blue; the one colour
   that is not orange is the error red, `#fca5a5`, for form errors), and **Archivo** (self-hosted, `fonts-car.css`, one variable file with weight and width axes) as
   its only typeface: headlines at 125% width, text at normal width, no monospace type. The signature is **the dial** on the home page
@@ -887,9 +887,29 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   ballparks are written "from $PLACEHOLDER", never computed. The frame (`frame/car-frame.ts`: shared skip link and offline banner, a header with a Services menu
   (`<details>`), About, Book and the Get a quote button, a Menu button below 46rem, `<main id="main">` and a slim one-row footer) has no strip of links to other
   sites. Menus and the questions are `<details>`, so they work without script. Structured data is written by `useJsonLd`: the business on every page, the questions on
-  the home page, and a Service, breadcrumbs and the questions on a service page. **`/get-started`, `/quote` and `/book` are holding pages** (`pages/holding.ts`:
-  each says its form is not ready yet, with a `PLACEHOLDER`) until unit 20d builds the forms. The look is `projects/car/src/styles.css`, with the colours from the tokens;
+  the home page, and a Service, breadcrumbs and the questions on a service page. **`/book` is a holding page** (`pages/holding.ts`: it says its form is
+  not ready yet, with a `PLACEHOLDER`) until unit 20d2 builds the booking page; the two forms are described in the next bullet. The look is `projects/car/src/styles.css`, with the colours from the tokens;
   `e2e/car.spec.ts` checks every page with axe (`wcag2aaa`), the pixel contrast audit, the dial and that no API call is made but the beacon.
+- **The car forms** (`projects/car/src/app/forms/`; the pages are lazy routes, `pages/get-started.ts` and `pages/quote.ts`, prerendered with the form in them).
+  They follow the lan forms' pattern and are built from the API's own rules (see "Car public forms"): the option lists and limits are imported from
+  `contracts/car-options.json` (`data/options.ts`), every word is in `data/form-copy.ts` (so `copy.spec.ts` reads it: the business speaks as we, us and our, and the
+  brand is only the full "Action Jackson Installs"), the submit button is disabled in the prerendered HTML until the app runs, there is no API call to render, a
+  checkbox or radio is on one line with its label, and an error is a 2px edge in the error colour plus a bold message with a bar and "Error:" for a screen reader.
+  **`/get-started`** posts `POST /api/car/consultations` (`customer`, `vehicle` with the year as a number, `interestedServices` in the contract's order, an optional
+  `message`, the hidden `honeypot`) and shows the 201's eight-digit request number; its success copy says only that we will be in touch, never a time or an email.
+  **`/quote`** posts `POST /api/car/quotes` (the same, with `kind` `car-install`, `services`, `equipment` and an optional `description`). **Its price panel shows only
+  what `POST /api/car/quotes/calculate` answered**, asked for 500 ms after the last change once the vehicle (a year in the contract's range, a make, a model), at least
+  one service and an equipment answer are valid, one call per settled change, an answer for older inputs dropped, and none asked once the quote is sent. A
+  priced answer shows its lines, subtotal and total (and a deposit only when above 0), formatted with `Intl.NumberFormat` and never added or rounded; **a quote that
+  is not priced (`priced: false`) is said in words to be a request we price, never $0**, and for an equipment answer other than `we-supply` the panel adds that a quote
+  with your own parts, or with parts you are not sure about, is always a request (the API's rule: `WE_SUPPLY` in `data/options.ts`, a spec checks the contract still
+  lists it); waiting, offline and any unreadable answer say so with "Try again", never an older answer as current. The confirmation shows the 201's quote number, says it
+  is needed to book (the booking page is unit 20d2, so there is no link to `/book` yet), and, for a priced quote, the total **of the 201**; a request shows no amount. The
+  `@up` specs are `e2e/car-forms.spec.ts` (Playwright project `car-forms-up`): the API's limits are per client IP and the lan blocks use up the budget of the LAN
+  listener's one address, so they go through the **tunnel listener** (`EDGE_API_TUNNEL_ORIGIN`) with a `CF-Connecting-IP` of their own, TEST-NET-2 (`198.51.100.11` for the
+  consultation: a 400 and a 201, 2 of 3 per 15 minutes; `198.51.100.12` for the quote: 3 calculates of 30 a minute and a 400 and a 201, 2 of 3 per 15 minutes). The fresh database
+  has no vehicle price, so those quotes are requests; the priced path is covered by the unit specs. The `@down` checks (prerender, client checks, offline, axe, the pixel
+  contrast audit with errors showing) are in `e2e/car.spec.ts`.
 - The consultation form (`projects/lan/src/app/forms/consultation-form.ts`) posts to `POST /api/lan/consultations`. Its option
   lists are imported from `contracts/lan-options.json` (`data/options.ts`), never copied. The page is prerendered with
   the submit button disabled until the app runs (a click before that must not submit natively), and it makes no API call to
