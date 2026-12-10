@@ -411,8 +411,15 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   laborRate, updatedAt }` (`laborRate` null when the stored value is not usable: `LaborRate.FromSettings`, the one copy the quote
   builder reads too); `PUT { laborRate, expectedUpdatedAt }` takes a rate over 0 and at most 9999.99 with at most 2 decimals, writes
   only that key with `jsonb_set` (the row's other keys stay) `WHERE site AND updated_at = expected` (a 409 "reload them"), and
-  audits `settings-update` `{ fromLaborRate, toLaborRate }`; the same rate again is a 200 with no write and no audit row. Any admin
-  may save. `GET .../catalog` (`q` over name and code, `active` = `all|on|off`, `category`) is `{ site, items, categories,
+  audits `settings-update` `{ fromLaborRate, toLaborRate }`; the same rate again is a 200 with no write and no audit row. **For car
+  only**, the GET also has `installMinutes` (every service of `contracts/car-options.json`, in the contract's order, as they are in
+  effect: a service with no usable stored time shows the default 120; lan's answer has no such member) and the PUT takes an optional
+  `installMinutes` object of service to minutes (a service left out keeps its time): each key must be a service of the contract (else a
+  400 on `installMinutes`, never echoing the key) and each value a whole number from 0 to 480 in steps of 15 (a 400 keyed
+  `installMinutes.<service>`; a value sent as text is a 400 for the body); lan's PUT with `installMinutes` is a 400 on `installMinutes`.
+  Only the keys that change are written (the object is merged from the row read, which the same version condition keeps current, and every
+  other key in it stays), a PUT that changes neither the rate nor any time is a 200 with no write and no audit row, and the audit row says
+  `installMinutesChanged: [services]` (car's only; never the minutes' text beyond the service names). Any admin may save. `GET .../catalog` (`q` over name and code, `active` = `all|on|off`, `category`) is `{ site, items, categories,
   unitTypes }`, each item with `protected`, `seeded`, `canDelete` (for the signed-in user) and its parts count; `GET .../catalog/{id}`
   is the item, its `components` and the items that use it (`usedBy`), the reason it cannot be deleted (`deleteBlockedReason`) and
   its version `updatedAt`, read in one snapshot. `POST .../catalog` makes an item (a 201 with the detail); `PUT .../catalog/{id}`
@@ -447,13 +454,16 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   names a site that is exactly `car` (lan and anything else is a 404, as is an id that is not a non-zero hyphenated GUID); any admin may
   write; every answer is `Cache-Control: no-store`. An entry is a make, a model, **a range of model years** (`yearFrom` to `yearTo`,
   inclusive, `vehicleYearMin` to next year by the clock, from not after to), **one service** from `contracts/car-options.json`, the labor
-  hours (0 to 9999.99, 2 decimals) and 0 to 20 catalog parts of the car site (each lineable and active, none twice, a quantity over 0 and at
-  most 9999.99, 2 decimals), with at least one part or labor hours over 0. The make and model are kept as typed (trimmed, 1 to 40 and 1 to
+  hours (0 to 9999.99, 2 decimals), an optional **install time adjustment** (`installMinutesAdjust`, whole minutes from -240 to 240 in steps
+  of 15, 0 when not sent, so a PUT that leaves it out puts it back to 0; the minutes a car install of a vehicle this entry applies to takes
+  more or less, see "Car public forms"; a 400 on `installMinutesAdjust`; it is not a price) and 0 to 20 catalog parts of the car site (each
+  lineable and active, none twice, a quantity over 0 and at most 9999.99, 2 decimals), with at least one part or labor hours over 0 (an
+  adjustment alone is not an entry). The make and model are kept as typed (trimmed, 1 to 40 and 1 to
   60) and matched by their **keys**: `VehicleKey.Normalize` (only letters and digits, lower case, accents folded by hand to the base letter and full-width forms to ASCII, since `string.Normalize` does nothing under `InvariantGlobalization`), so "F-150", "f 150" and "F150"
   are one model and a make or model with no letter or digit is a 400. `GET /api/admin/car/vehicle-prices?q=&service=&active=all|on|off`
   is `{ items, truncated }` cut at 1000, ordered by make key, model key, service (bytewise) and first year; `q` is the make or the model
   (case-insensitive, `%`, `_` and `\` escaped), a bad `service` or `active` is a 400 keyed by its name. An item has `serviceLabel`,
-  `laborHours`, `partCount`, `isActive` and `updatedAt`. `GET .../vehicle-prices/{id}` is read in one repeatable-read snapshot, with the labor rate read through the same site context (`core.settings` is in the same database): the parts (code, name,
+  `laborHours`, `installMinutesAdjust`, `partCount`, `isActive` and `updatedAt` (the detail has `installMinutesAdjust` too). `GET .../vehicle-prices/{id}` is read in one repeatable-read snapshot, with the labor rate read through the same site context (`core.settings` is in the same database): the parts (code, name,
   price now, quantity, `isActive`, `isLineable`), the car labor rate (null when it has none), the version `updatedAt` and **`priceable`
   with its `reason`** (Core's `VehiclePricing.Problem`, the one copy the public matcher uses: turned off, a part turned off or not
   lineable, labor hours with no rate, or an entry that comes to $0.00 or too much for a quote, each line rounded to cents). `POST` (a 201 with the detail, active), `PUT .../{id}` (every field and the whole parts list,
@@ -461,7 +471,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   the parts go with the entry, and quotes keep their lines: a quote line has no link to the list). A write lands only while the entry is
   still the one the admin saw (`WHERE id AND updated_at`, a 409 "This price changed since you opened it; reload it."), writes one
   `core.audit_log` row in the same transaction (`vehicle-price-create|update|active|delete`, entity `vehicle-price`, id the GUID, data
-  the make, model, years, service, part count and labor hours, never more), and a write that changes nothing is a 200 with no write and
+  the make, model, years, service, part count, labor hours and install time adjustment, never more), and a write that changes nothing is a 200 with no write and
   no row. **The entries of one make key, model key and service never overlap** (inclusive, **a turned-off entry counts**, so it can
   be turned on again): there is no `btree_gist`, so every write that creates or moves an entry takes the transaction-scoped advisory
   lock `car:vehicle-prices` first and asks under it (two saves cannot each pass against the other's old rows); an overlap is a 400 on
@@ -565,13 +575,35 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `QuoteCalculator.CalculateCustom` prices a `car-install` quote's deposit as 0. The customer, numbers and emails (`[car]` in the
   admin subject, car's labels) are lan's. Booking kinds (`BookingKinds`, `contracts/car-options.json`):
   `car-consult` is 60 minutes and needs a quote number (any car quote of that email's customer in a bookable status), and `car-install`
-  takes `durationMinutes` (60 to 480, rounded up to the hour) and needs a `car-install` quote of that customer in a bookable status,
-  priced or not; neither blocks the day nor must start at opening; the Idempotency-Key, the one blocking appointment per quote, the 24-hour
-  cooldown and the 409s are lan's. A lan quote number given to a car booking is an unknown quote (each site reads only its own schema).
+  needs a `car-install` quote of that customer in a bookable status, priced or not; neither blocks the day nor must start at opening; the
+  Idempotency-Key, the one blocking appointment per quote, the 24-hour cooldown and the 409s are lan's. A lan quote number given to a car
+  booking is an unknown quote (each site reads only its own schema).
+  **A car install's length is never the customer's** (`Booking/CarInstallLength.cs` in Core, the one copy; `Business/CarInstallDuration.cs`
+  reads the data): it is the sum, over the services of the quote (each once), of that service's base time plus the adjustment of the
+  vehicle's price entry for that service, each service at least 0, **rounded up to the whole hour and then held to the contract's
+  `durationMinutes` of 60 to 480**, so an install never fails to book because of its length. The base time is
+  `core.settings` (car row) `"installMinutes": { "<service>": minutes }`: a service missing from it, or a value that is not a whole number
+  of minutes from 0 to 480 in steps of 15 (`limits.booking.installMinutes` of the contract), counts as the contract's default of 120, so no
+  seed is needed. The adjustment is `vehicle_prices.install_minutes_adjust` (-240 to 240 in steps of 15, a check constraint, default 0) of
+  the entry **`VehiclePricing.Pick` returns** (the one the price uses: the active entry of that service whose years hold the quote's
+  vehicle year, exactly one), whether or not that entry can be priced now; no entry means no adjustment. The quote's services and vehicle
+  are read from its stored `details`; a quote whose `details` have no readable services takes one default service (2 hours). A booking reads
+  the details, the settings and the entries in its own transaction, so **a change applies to the next booking and never to a booked
+  appointment**. A `durationMinutes` in a `car-install` booking's body is a 400 on `durationMinutes` ("The install's length comes from its
+  quote."; lan's drops-only install is as it was). `POST /api/car/appointments/length { quoteNumber, email }` (car only, lan has no route; the
+  `CatalogRead` limit; a POST so the email is never in an address; writes nothing; `Cache-Control: no-store`) answers 200
+  `{ durationMinutes }` for a `car-install` quote of that email's customer in a bookable status, and **every other case is the booking's
+  one 404 sentence** ("No quote matches that number and email."): an unknown number, another customer's email, a quote of another kind, a
+  Rejected or Completed quote or a lan number, so no answer tells an existing quote from a missing one. A bad number or email is a 400. The
+  availability list for `car-install` still takes `durationMinutes` (the page passes the derived length); the booking asks again, so a client
+  that lies about it only sees wrong open times. The admin's `PATCH` of an appointment keeps its length.
 - `contracts/` holds files shared by the API and the Angular app. `contracts/lan-options.json` has the lan forms' option
   lists and limits: `ActionJackson.Core` embeds it (`SiteOptions`) and the Angular app imports the same file. Edit it
   there, never in a second copy. `contracts/car-options.json` is the same for the car forms (the services, the equipment, the booking
-  kinds and the limits): `ActionJackson.Core` embeds it (`CarOptions`) and the car app imports it (`projects/car/src/app/data/options.ts`). `contracts/sites.json` is the registry of sites: each site's key, its hosts (production and
+  kinds and the limits): `ActionJackson.Core` embeds it (`CarOptions`) and the car app imports it (`projects/car/src/app/data/options.ts`).
+  Its `limits.booking` also has `installMinutes` (`min` 0, `max` 480, `step` 15, `default` 120: the base time of a service) and
+  `installAdjustMinutes` (`min` -240, `max` 240, `step` 15: a vehicle's adjustment), which Core refuses to start without and the admin
+  imports. `contracts/sites.json` is the registry of sites: each site's key, its hosts (production and
   `.localhost`), whether it is a single-page app, the `www` host redirects and the legacy path redirects. A path redirect
   matches whole segments (`/admin` is not `/administrator`) and may have `"strip": true`, which drops the prefix from the
   Location (`/admin/x?y` becomes `/x?y`): `main` and `admin` both have one for `/admin`, so `actionjacksoninstalls.com/admin/x`
@@ -722,7 +754,14 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   that is not `lan` or `car`, or a number that is not `INV-YYYY-NNNN`, is "not found" without a call.
 - Admin (web), the settings and the catalog (`settings/`, `catalog/`). `/settings?site=` has the site's labor rate in one field, formatted
   from the API's answer, saved with the version (`expectedUpdatedAt`; a 409 offers Reload, a 400 puts the API's sentence under the
-  field); the page checks only that the text is a number. `/catalog?site=&active=&q=&category=` lists a site's items (name and code, category,
+  field); the page checks only that the text is a number. **For car** the same form has the **install times**: a field "Install time:
+  <service label> (minutes)" for each service of the contract (imported, never copied, with the contract's limits in the hint: whole
+  minutes from 0 to 480 in steps of 15), filled from the API's `installMinutes`, saved in the same PUT as the rate (only the times that
+  changed are sent; a time that is not whole digits is said under its field without a call, the API's sentence for the range and the
+  steps, `installMinutes.<service>` on that field), with a line that says what they do: the length of a car install booking is the sum of
+  its services' times plus the vehicle's adjustment, rounded up to the whole hour and held to 1 to 8 hours, the customer never chooses it,
+  a change applies to the next booking and a booked appointment keeps its length, no email. Lan's page is as it was (no times, the
+  button says "Save labor rate"). `/catalog?site=&active=&q=&category=` lists a site's items (name and code, category,
   unit, price, and On or Off in words; an item the public quote needs carries "Needed by the public quote"); the filters live in the address,
   the categories and unit types come from the API. `/catalog/:site/new` and `/catalog/:site/:id` are one page: the item's fields, an
   **Active** checkbox on the same line as its label (it applies at once, and is disabled with the API's reason while an item the public quote
@@ -737,12 +776,14 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
 - Admin (web), the vehicle prices (`vehicle-prices/`). The nav has **Vehicle prices** (`/vehicle-prices`), the car site's list of vehicles that
   get an instant price (the API is "Admin vehicle prices" above; the site is always `car`, so no route or call names one).
   `/vehicle-prices?q=&service=&active=` lists the entries (make and model, years as "2018–2022" or one year, service, labor hours, parts and On
-  or Off in words); the filters live in the address (a select applies when changed (with the search text typed so far), the search when submitted), a `service` that is not in
+  or Off in words, and the **install time** as "+30 min" or "−15 min", empty for 0); the filters live in the address (a select applies when changed (with the search text typed so far), the search when submitted), a `service` that is not in
   `contracts/car-options.json` or a state that is not all, on or off falls back to "all" with no error, an answer for filters the admin has since
   changed is dropped, the list says in words when the API cut it ("Showing the first 1,000 prices"), and an empty list says a car quote for a
   vehicle not on it stays a request. `/vehicle-prices/new` and `/vehicle-prices/:id` are one page: make, model, year from and to (number inputs;
   the contract's `vehicleYearMin` is a hint only), the service (a select of the contract's labels, which are imported, never copied, and so are the
-  make and model limits), the labor hours, and the **parts** editor, all saved whole with the version (`expectedUpdatedAt`) in one PUT (a new entry is
+  make and model limits), the labor hours, the **install time adjustment** ("Install time adjustment (minutes)", a signed whole number as text:
+  empty is 0, text that is not a whole number is said under the field without a call, the range and the steps are the API's to say, with the
+  contract's limits in the hint and a link to the car settings where the base times are), and the **parts** editor, all saved whole with the version (`expectedUpdatedAt`) in one PUT (a new entry is
   one POST, then the page goes to `/vehicle-prices/<id>` in place of itself, carrying whatever was typed while the POST was out, which shows
   there as unsaved changes: `VehiclePriceCarry`). The parts are picked from `GET car/quotes/builder` (the items the API
   accepts as a part), with a quantity and Remove, **no up or down buttons, because the table keeps no order**, at most 20; a stored part the API no
