@@ -37,7 +37,7 @@ describe('the services', () => {
   });
 
   it('read as one sentence', () => {
-    expect(includesSentence(serviceByValue('car-audio')!)).toBe('Head units, speakers, amps and subwoofers.');
+    expect(includesSentence(serviceByValue('car-audio')!)).toBe('Head units, speakers, amps, subwoofers and sound treatment.');
     expect(includesSentence(serviceByValue('remote-start')!)).toBe('Remote start and keyless entry.');
   });
 
@@ -47,5 +47,12 @@ describe('the services', () => {
         expect(`${faq.question} ${faq.answer}`).not.toMatch(/email|e-mail|inbox|within \d+|hours|same day|free/i);
       }
     }
+  });
+
+  it('list sound treatment under car audio, after the subwoofers, and say so on the dial and in the description', () => {
+    const audio = serviceByValue('car-audio')!;
+    expect(audio.includes).toEqual(['Head units', 'Speakers', 'Amps', 'Subwoofers', 'Sound treatment']);
+    expect(audio.dial.lines.join(' ')).toMatch(/sound treatment/);
+    expect(audio.seoDescription).toMatch(/subwoofers and sound treatment/);
   });
 });

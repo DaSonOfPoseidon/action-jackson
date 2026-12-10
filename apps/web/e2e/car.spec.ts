@@ -356,7 +356,7 @@ test.describe('car pages', () => {
 
   test('the service pages say what they cover and keep the placeholder ballpark', async ({ page }) => {
     const covers: Record<string, string[]> = {
-      '/services/car-audio': ['Head units', 'Speakers', 'Amps', 'Subwoofers'],
+      '/services/car-audio': ['Head units', 'Speakers', 'Amps', 'Subwoofers', 'Sound treatment'],
       '/services/remote-start': ['Remote start', 'Keyless entry'],
       '/services/security': ['Alarms', 'Trackers', 'Dash cams'],
       '/services/lighting': ['Interior lighting', 'Exterior lighting', 'Backup cameras'],

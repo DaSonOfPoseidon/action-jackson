@@ -42,16 +42,18 @@ interface Tick {
 interface Label {
   readonly path: string;
   readonly name: string;
-  readonly lines: readonly [string, string];
+  readonly lines: readonly string[];
   readonly x: string;
   readonly y: string;
   readonly anchor: 'start' | 'middle' | 'end';
   // The box a pointer or a finger can hit: the text alone has gaps between its lines and letters, and a link should be one target.
-  readonly hit: { readonly x: string; readonly y: string };
+  readonly hit: { readonly x: string; readonly y: string; readonly height: number };
 }
 
 const HIT_WIDTH = 280;
+// The box holds the name and two lines; each further line adds its own height.
 const HIT_HEIGHT = 84;
+const LINE_HEIGHT = 20;
 
 function arcPath(radius: number, from: number, to: number): string {
   const a = point(radius, from);
@@ -85,7 +87,7 @@ const LABELS: readonly Label[] = SERVICES.map((service, index) => {
   const at = point(262, middle);
   const side = index === 0 ? { x: at.x - 24, y: at.y + 4, anchor: 'start' as const } : index === SERVICES.length - 1 ? { x: at.x + 24, y: at.y + 4, anchor: 'end' as const } : index === 1 ? { x: 420, y: 262, anchor: 'end' as const } : { x: 480, y: 262, anchor: 'start' as const };
   const hitX = side.anchor === 'end' ? side.x - HIT_WIDTH + 8 : side.x - 8;
-  return { path: service.path, name: service.dial.name, lines: service.dial.lines, x: n(side.x), y: n(side.y), anchor: side.anchor, hit: { x: n(hitX), y: n(side.y - 30) } };
+  return { path: service.path, name: service.dial.name, lines: service.dial.lines, x: n(side.x), y: n(side.y), anchor: side.anchor, hit: { x: n(hitX), y: n(side.y - 30), height: HIT_HEIGHT + (service.dial.lines.length - 2) * LINE_HEIGHT } };
 });
 
 @Component({
@@ -106,10 +108,11 @@ const LABELS: readonly Label[] = SERVICES.map((service, index) => {
       </g>
       @for (label of labels; track label.path) {
         <a class="dial-label" [routerLink]="label.path">
-          <rect class="dial-hit" [attr.x]="label.hit.x" [attr.y]="label.hit.y" [attr.width]="hitWidth" [attr.height]="hitHeight" />
+          <rect class="dial-hit" [attr.x]="label.hit.x" [attr.y]="label.hit.y" [attr.width]="hitWidth" [attr.height]="label.hit.height" />
           <text class="dial-name" [attr.x]="label.x" [attr.y]="label.y" [attr.text-anchor]="label.anchor">{{ label.name }}</text>
-          <text class="dial-sub" [attr.x]="label.x" [attr.y]="y(label, 26)" [attr.text-anchor]="label.anchor">{{ label.lines[0] }}</text>
-          <text class="dial-sub" [attr.x]="label.x" [attr.y]="y(label, 46)" [attr.text-anchor]="label.anchor">{{ label.lines[1] }}</text>
+          @for (line of label.lines; track $index) {
+            <text class="dial-sub" [attr.x]="label.x" [attr.y]="y(label, 26 + $index * 20)" [attr.text-anchor]="label.anchor">{{ line }}</text>
+          }
         </a>
       }
       <g class="dial-needle" aria-hidden="true">
@@ -129,7 +132,6 @@ export class Dial {
   protected readonly ticks = TICKS;
   protected readonly labels = LABELS;
   protected readonly hitWidth = HIT_WIDTH;
-  protected readonly hitHeight = HIT_HEIGHT;
 
   protected y(label: Label, offset: number): string {
     return n(Number(label.y) + offset);

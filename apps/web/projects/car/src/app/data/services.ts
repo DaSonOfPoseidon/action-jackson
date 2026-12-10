@@ -10,10 +10,10 @@ export interface Faq {
 }
 
 interface ServiceCopy {
-  // What the job covers: the dial's second and third lines, the page's list and the structured data's description.
+  // What the job covers: the dial's lines under the name, the page's list and the structured data's description.
   readonly includes: readonly string[];
-  // The short name and two lines the dial prints on the service's arc (the label itself is too long for it).
-  readonly dial: { readonly name: string; readonly lines: readonly [string, string] };
+  // The short name and two or three lines the dial prints on the service's arc (the label itself is too long for it).
+  readonly dial: { readonly name: string; readonly lines: readonly [string, string] | readonly [string, string, string] };
   // The one sentence of the page's description (<meta name="description">).
   readonly seoDescription: string;
   readonly faqs: readonly Faq[];
@@ -39,9 +39,9 @@ export const OWN_PARTS_FAQ: Faq = {
 
 const COPY: Readonly<Record<string, ServiceCopy>> = {
   'car-audio': {
-    includes: ['Head units', 'Speakers', 'Amps', 'Subwoofers'],
-    dial: { name: 'Car audio', lines: ['Head units, speakers,', 'amps and subwoofers'] },
-    seoDescription: 'Car audio installs by Action Jackson Installs: head units, speakers, amps and subwoofers.',
+    includes: ['Head units', 'Speakers', 'Amps', 'Subwoofers', 'Sound treatment'],
+    dial: { name: 'Car audio', lines: ['Head units, speakers,', 'amps, subwoofers and', 'sound treatment'] },
+    seoDescription: 'Car audio installs by Action Jackson Installs: head units, speakers, amps, subwoofers and sound treatment.',
     faqs: [QUOTE_FAQ, OWN_PARTS_FAQ],
   },
   'remote-start': {
@@ -72,7 +72,7 @@ export const SERVICES: readonly Service[] = CAR_SERVICES.map((option) => {
   return { ...option, ...copy, path: `/services/${option.value}` };
 });
 
-// What a service covers as a sentence: "Head units, speakers, amps and subwoofers."
+// What a service covers as a sentence: "Head units, speakers, amps, subwoofers and sound treatment."
 export function includesSentence(service: Service): string {
   const items = service.includes.map((item, index) => (index === 0 ? item : item.charAt(0).toLowerCase() + item.slice(1)));
   const text = items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : items[0];

@@ -39,7 +39,7 @@ describe('Dial', () => {
     expect(root.querySelectorAll('g.dial-needle').length).toBe(1);
   });
 
-  it('links each label to its service page, with the service\'s dial name and two lines', async () => {
+  it('links each label to its service page, with the service\'s dial name and its lines', async () => {
     const root = await render();
     const labels = [...root.querySelectorAll('a.dial-label')];
     expect(labels.map((a) => a.getAttribute('href'))).toEqual(SERVICES.map((s) => s.path));
@@ -63,7 +63,8 @@ describe('Dial', () => {
       expect(x).toBeGreaterThan(left);
       expect(x).toBeLessThan(right);
       expect(y - 24).toBeGreaterThanOrEqual(top);
-      expect(y + 52).toBeLessThanOrEqual(bottom);
+      const last = [...label.querySelectorAll('text')].at(-1)!;
+      expect(Number(last.getAttribute('y')) + 6).toBeLessThanOrEqual(bottom);
     }
   });
 
