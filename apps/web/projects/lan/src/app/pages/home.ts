@@ -77,7 +77,7 @@ import { NetworkDiagram } from '../ui/network-diagram';
 
     <section class="band">
       <div class="wrap">
-        <h2 class="band-title">Why Action Jackson?</h2>
+        <h2 class="band-title">Why Action Jackson Installs?</h2>
         <ul class="reasons" role="list">
           @for (item of whyUs; track item.title) {
             <li>

@@ -18,8 +18,8 @@ export const SITE_META: Readonly<Record<SiteKey, SiteMeta>> = {
   },
   lan: {
     name: 'Action Jackson Installs · Home Networking',
-    titleSuffix: 'Action Jackson Home Networking',
-    description: 'Home networking installs by Action Jackson: wired and wireless networks, cameras and media panels.',
+    titleSuffix: 'Action Jackson Installs',
+    description: 'Home networking installs by Action Jackson Installs: wired and wireless networks, cameras and media panels.',
   },
   car: {
     name: 'Action Jackson Installs · Car Audio & Remote Start',

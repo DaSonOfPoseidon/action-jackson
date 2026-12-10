@@ -8,7 +8,7 @@ import { axeViolations, hydrated } from './lan-helpers';
 
 const HOST = 'lan.localhost';
 const PRODUCTION = 'lan.actionjacksoninstalls.com';
-const SUFFIX = 'Action Jackson Home Networking';
+const SUFFIX = 'Action Jackson Installs';
 
 interface Route {
   readonly path: string;
@@ -252,7 +252,7 @@ test.describe('lan pages', () => {
     await page.goto(pageUrl(HOST));
     // The network path ("The engineered alternative.") sits in the hero, under the buttons, so its heading comes first.
     const headings = await page.getByRole('heading', { level: 2 }).allTextContents();
-    expect(headings).toEqual(['The engineered alternative.', 'Sound familiar?', 'Service Packages', 'Why Action Jackson?', 'Ready to upgrade your network?']);
+    expect(headings).toEqual(['The engineered alternative.', 'Sound familiar?', 'Service Packages', 'Why Action Jackson Installs?', 'Ready to upgrade your network?']);
     await expect(page.getByRole('list', { name: 'From the internet to your devices' }).getByRole('listitem')).toHaveText([
       /^Internet\s*ISP uplink$/,
       /^Firewall\s*Traffic filtering$/,

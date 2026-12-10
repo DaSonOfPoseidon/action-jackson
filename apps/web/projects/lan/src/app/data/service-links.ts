@@ -9,7 +9,7 @@ export interface ServiceLink {
   readonly path: string;
   // The text of its link in the header, the footer and the breadcrumbs.
   readonly navLabel: string;
-  // The page name in <title> ("<seoTitle> · Action Jackson Home Networking") and the meta description.
+  // The page name in <title> ("<seoTitle> · Action Jackson Installs") and the meta description.
   readonly seoTitle: string;
   readonly seoDescription: string;
   readonly breadcrumbName: string;
