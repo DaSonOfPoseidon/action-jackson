@@ -4,6 +4,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { OFFLINE_COPY, SITE_KEY } from '@aj/shared';
 import { CAR_EQUIPMENT, CAR_LIMITS, CAR_QUOTE_KIND, CAR_SERVICES, WE_SUPPLY } from '../data/options';
+import { newestVehicleYear } from './form-support';
 import { QuoteForm } from './quote-form';
 
 // The form in a browser-like page (jsdom), with the API answered by the test. The page never calls the API by itself.
@@ -193,7 +194,7 @@ describe('the car QuoteForm', () => {
       const { page, http } = await setup();
       await page.submit();
       expect(page.summaryLinks()).toEqual([
-        `Year: Enter a year from ${CAR_LIMITS.vehicleYearMin} to ${new Date().getFullYear() + 1}.`,
+        `Year: Enter a year from ${CAR_LIMITS.vehicleYearMin} to ${newestVehicleYear()}.`,
         'Make: Enter the make.',
         'Model: Enter the model.',
         'Services: Choose at least one service.',

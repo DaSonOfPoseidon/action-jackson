@@ -23,6 +23,14 @@ export function parseYear(text: string): number | null {
   return /^\d{4}$/.test(trimmed) ? Number(trimmed) : null;
 }
 
+// The API takes a vehicle year up to next year by Chicago's clock (the business's zone), so the page asks the same clock, never the
+// browser's own zone: at 23:30 on 31 December in Chicago a browser in UTC is already in the next year.
+const CHICAGO_YEAR = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric' });
+
+export function newestVehicleYear(now: Date = new Date()): number {
+  return Number(CHICAGO_YEAR.format(now)) + 1;
+}
+
 // One place on the page an API error path can land: the JSON path the API uses, the id of the control to focus, the label,
 // and the form's own state for it (client checks, touched).
 export interface FieldInfo {

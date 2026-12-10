@@ -5,6 +5,7 @@ import { provideRouter } from '@angular/router';
 import { OFFLINE_COPY, SITE_KEY } from '@aj/shared';
 import { CAR_LIMITS, CONSULTATION_SERVICES } from '../data/options';
 import { ConsultationForm } from './consultation-form';
+import { newestVehicleYear } from './form-support';
 
 // The form in a browser-like page (jsdom), with the API answered by the test. The page never calls the API by itself.
 async function setup() {
@@ -144,7 +145,7 @@ describe('the car ConsultationForm', () => {
       expect(page.summaryLinks()).toEqual([
         'Name: Enter your name.',
         'Email: Enter your email address.',
-        `Year: Enter a year from ${CAR_LIMITS.vehicleYearMin} to ${new Date().getFullYear() + 1}.`,
+        `Year: Enter a year from ${CAR_LIMITS.vehicleYearMin} to ${newestVehicleYear()}.`,
         'Make: Enter the make.',
         'Model: Enter the model.',
         'Services: Choose at least one service.',
@@ -170,8 +171,8 @@ describe('the car ConsultationForm', () => {
     for (const [text, ok] of [
       ['1949', false],
       ['1950', true],
-      [String(new Date().getFullYear() + 1), true],
-      [String(new Date().getFullYear() + 2), false],
+      [String(newestVehicleYear()), true],
+      [String(newestVehicleYear() + 1), false],
       ['19x9', false],
       ['20199', false],
       ['2019.5', false],

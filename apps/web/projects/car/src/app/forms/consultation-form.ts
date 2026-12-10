@@ -6,7 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { type ApiProblem, ApiClient, FormStatus, type FormStatusState } from '@aj/shared';
 import { CONSULTATION, FIELDS, MESSAGES } from '../data/form-copy';
 import { CAR_LIMITS, CONSULTATION_SERVICES } from '../data/options';
-import { CONTACT_EMAIL, DOCUMENT_NUMBER, type FieldInfo, FormErrors, parseYear } from './form-support';
+import { CONTACT_EMAIL, DOCUMENT_NUMBER, type FieldInfo, FormErrors, newestVehicleYear, parseYear } from './form-support';
 
 // What the page keeps while a visitor fills the form. Optional text is kept as typed and trimmed when it is sent.
 interface ConsultationModel {
@@ -276,7 +276,7 @@ export class ConsultationForm {
       return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? undefined : { kind: 'email', message: MESSAGES.emailShape };
     });
     validate(path.year, ({ value }) => {
-      const newest = new Date().getFullYear() + 1;
+      const newest = newestVehicleYear();
       const year = parseYear(value());
       return year !== null && year >= CAR_LIMITS.vehicleYearMin && year <= newest
         ? undefined

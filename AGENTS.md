@@ -903,13 +903,13 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   priced answer shows its lines, subtotal and total (and a deposit only when above 0), formatted with `Intl.NumberFormat` and never added or rounded; **a quote that
   is not priced (`priced: false`) is said in words to be a request we price, never $0**, and for an equipment answer other than `we-supply` the panel adds that a quote
   with your own parts, or with parts you are not sure about, is always a request (the API's rule: `WE_SUPPLY` in `data/options.ts`, a spec checks the contract still
-  lists it); waiting, offline and any unreadable answer say so with "Try again", never an older answer as current. The confirmation shows the 201's quote number, says it
+  lists it); waiting says "Updating the price…" and offline and any unreadable answer say so with "Try again", never an older answer as current. The confirmation shows the 201's quote number, says it
   is needed to book (the booking page is unit 20d2, so there is no link to `/book` yet), and, for a priced quote, the total **of the 201**; a request shows no amount. The
   `@up` specs are `e2e/car-forms.spec.ts` (Playwright project `car-forms-up`): the API's limits are per client IP and the lan blocks use up the budget of the LAN
   listener's one address, so they go through the **tunnel listener** (`EDGE_API_TUNNEL_ORIGIN`) with a `CF-Connecting-IP` of their own, TEST-NET-2 (`198.51.100.11` for the
   consultation: a 400 and a 201, 2 of 3 per 15 minutes; `198.51.100.12` for the quote: 3 calculates of 30 a minute and a 400 and a 201, 2 of 3 per 15 minutes). The fresh database
-  has no vehicle price, so those quotes are requests; the priced path is covered by the unit specs. The `@down` checks (prerender, client checks, offline, axe, the pixel
-  contrast audit with errors showing) are in `e2e/car.spec.ts`.
+  has no vehicle price, so those quotes are requests; the priced path is covered by the unit specs. The checks that need no API (prerender, client checks, offline, axe, the pixel
+  contrast audit with errors showing) are in `e2e/car.spec.ts`, untagged, in the `chromium` project.
 - The consultation form (`projects/lan/src/app/forms/consultation-form.ts`) posts to `POST /api/lan/consultations`. Its option
   lists are imported from `contracts/lan-options.json` (`data/options.ts`), never copied. The page is prerendered with
   the submit button disabled until the app runs (a click before that must not submit natively), and it makes no API call to

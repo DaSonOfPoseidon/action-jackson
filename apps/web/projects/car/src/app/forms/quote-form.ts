@@ -6,7 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { type ApiProblem, ApiClient, FormStatus, type FormStatusState } from '@aj/shared';
 import { FIELDS, MESSAGES, QUOTE } from '../data/form-copy';
 import { CAR_EQUIPMENT, CAR_LIMITS, CAR_QUOTE_KIND, CAR_SERVICES, WE_SUPPLY } from '../data/options';
-import { CONTACT_EMAIL, CURRENCY, DOCUMENT_NUMBER, type FieldInfo, FormErrors, PRICE_DEBOUNCE_MS, isNumber, parseYear } from './form-support';
+import { CONTACT_EMAIL, CURRENCY, DOCUMENT_NUMBER, type FieldInfo, FormErrors, PRICE_DEBOUNCE_MS, isNumber, newestVehicleYear, parseYear } from './form-support';
 
 // What the page keeps while a visitor fills the form. Optional text is kept as typed and trimmed when it is sent.
 interface QuoteModel {
@@ -411,7 +411,7 @@ export class QuoteForm {
       return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? undefined : { kind: 'email', message: MESSAGES.emailShape };
     });
     validate(path.year, ({ value }) => {
-      const newest = new Date().getFullYear() + 1;
+      const newest = newestVehicleYear();
       const year = parseYear(value());
       return year !== null && year >= CAR_LIMITS.vehicleYearMin && year <= newest
         ? undefined
@@ -454,7 +454,7 @@ export class QuoteForm {
     if (
       year === null ||
       year < CAR_LIMITS.vehicleYearMin ||
-      year > new Date().getFullYear() + 1 ||
+      year > newestVehicleYear() ||
       make === '' ||
       make.length > CAR_LIMITS.make.max ||
       vehicleModel === '' ||
