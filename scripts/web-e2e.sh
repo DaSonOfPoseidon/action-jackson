@@ -21,7 +21,8 @@
 #      in: EDGE_ORIGIN (the API-down edge, which every spec uses), EDGE_API_ORIGIN (the edge with the API behind it,
 #      which e2e/lan-forms.spec.ts, lan-quote.spec.ts and lan-book.spec.ts use for real submissions) and
 #      EDGE_API_TUNNEL_ORIGIN (the same edge's tunnel listener, port 8081, which e2e/admin.spec.ts uses: only that
-#      listener tells the API the request came over https, so only there can the admin's Secure cookies be issued);
+#      listener tells the API the request came over https, so only there can the admin's Secure cookies be issued; and
+#      e2e/car-forms.spec.ts, which sets a CF-Connecting-IP of its own there so its rate limits are not the lan blocks');
 #   7. removes the containers, the network and the database on any exit (trap), so a failed run leaves nothing behind
 #      (the shared Postgres container stays up, as scripts/check.sh leaves it). The names carry the process id, so no
 #      fixed name is ever in use and two runs back to back (or at once) don't clash. Nothing here touches the deployed
