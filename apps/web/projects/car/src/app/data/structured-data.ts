@@ -37,8 +37,7 @@ export function breadcrumbList(service: Service): Record<string, unknown> {
     '@type': 'BreadcrumbList',
     itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Home', item: url('/') },
-      { '@type': 'ListItem', position: 2, name: 'Services' },
-      { '@type': 'ListItem', position: 3, name: service.label, item: url(service.path) },
+      { '@type': 'ListItem', position: 2, name: service.label, item: url(service.path) },
     ],
   };
 }

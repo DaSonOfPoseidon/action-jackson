@@ -429,7 +429,7 @@ test.describe('car pages', () => {
   test('says a quote is a request unless the vehicle is on the price list and we supply the parts', async ({ page }) => {
     await page.goto(pageUrl(HOST));
     const panel = page.locator('.quote-panel');
-    await expect(panel).toContainText('Your vehicle is on our price list and we supply the parts.');
+    await expect(panel).toContainText('Your vehicle and every service you choose are on our price list, and we supply the parts.');
     await expect(panel).toContainText('Your quote comes to us as a request, and we price it.');
   });
 

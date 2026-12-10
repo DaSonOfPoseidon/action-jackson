@@ -20,7 +20,7 @@ export const HOME = {
   quoteHeading: 'Start with the car.',
   pricedAtOnce: {
     title: 'Priced at once',
-    text: 'Your vehicle is on our price list and we supply the parts. The quote shows a price right away.',
+    text: 'Your vehicle and every service you choose are on our price list, and we supply the parts. The quote shows a price right away.',
   },
   request: {
     title: 'A request',
@@ -42,7 +42,7 @@ export const WHO_FAQ: Faq = {
 export const PRICE_LIST_FAQ: Faq = {
   question: 'Is my vehicle on the price list?',
   answer:
-    'The quote form tells you. If it is, and we supply the parts, you see the price right away. If it is not, the quote comes to us as a request.',
+    'The quote form tells you. If your vehicle and every service you choose are on it, and we supply the parts, you see the price right away. Otherwise the quote comes to us as a request.',
 };
 
 export const HOME_FAQS: readonly Faq[] = [OWN_PARTS_FAQ, PRICE_LIST_FAQ, BOOKING_FAQ, WHO_FAQ];
@@ -58,7 +58,7 @@ export const ABOUT = {
     `${PLACEHOLDER} A few lines about who does the work: who we are, and how we came to install car audio and remote start.`,
     `${PLACEHOLDER} Where the work is done and which areas we serve.`,
   ],
-  quoteLine: 'A quote is a request we price, unless your vehicle is on our price list and we supply the parts: then it is priced at once.',
+  quoteLine: 'A quote is a request we price, unless your vehicle and every service you choose are on our price list and we supply the parts: then it is priced at once.',
 } as const;
 
 // The three form pages are holding pages until the forms are built (unit 20d): each says so and links to the others.

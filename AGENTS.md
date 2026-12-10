@@ -879,8 +879,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   prerendered HTML has all of it** with no script. Each arc has a label that links to its service page. The needle sweeps once when the page loads, by a
   CSS animation (`dial-sweep`, 1 iteration), and **never under `prefers-reduced-motion`**, where it rests pointing straight up. On a narrow screen (under 46rem) the
   SVG labels are hidden and the same four links are a list under the dial (`ul.dial-list`). The one solid orange field is the quote panel ("Priced at once" and
-  "A request"), which says only what the API does: **a car quote is a request Jackson prices, unless the vehicle is on his price list and the customer says we supply
-  the parts, and then it is priced at once**; it promises no email and no time. The services are **the contract's** (`contracts/car-options.json`, through
+  "A request"), which says only what the API does: **a car quote is a request we price, unless the vehicle and every service the customer chose are on our price list and the
+  customer says we supply the parts, and then it is priced at once**; it promises no email and no time. The services are **the contract's** (`contracts/car-options.json`, through
   `data/options.ts`): their order, labels and values come from it, the page of a service is `/services/<value>`, and `data/services.ts` adds only the copy, throwing
   (and its spec failing) for a contract service it has no copy for. The dial's short names ("Security", "Lighting") are that copy, not labels. The words are
   typed constants in `projects/car/src/app/data/` (`copy.ts`), with a visible `PLACEHOLDER` (a chip, `<aj-text>`) where Jackson has not written the text, and the

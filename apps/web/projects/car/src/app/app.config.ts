@@ -1,8 +1,8 @@
 import { type ApplicationConfig } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { provideRouter, withInMemoryScrolling } from '@angular/router';
 import { provideSite } from '@aj/shared';
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
-  providers: [provideSite('car'), provideRouter(routes)],
+  providers: [provideSite('car'), provideRouter(routes, withInMemoryScrolling({ scrollPositionRestoration: 'enabled' }))],
 };

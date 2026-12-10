@@ -25,11 +25,11 @@ export interface Service extends ServiceCopy, Option {
 }
 
 // The two answers every service page and the home page give about how a quote is made. They say only what the API does: a car
-// quote is a request we price, unless the vehicle is on our price list and the customer says we supply the parts.
+// quote is a request we price, unless the vehicle and every chosen service are on our price list and the customer says we supply the parts.
 export const QUOTE_FAQ: Faq = {
   question: 'How is a quote priced?',
   answer:
-    'If your vehicle is on our price list and we supply the parts, the quote shows a price at once. Otherwise your quote is a request, and we price it.',
+    'If your vehicle and every service you choose are on our price list, and we supply the parts, the quote shows a price at once. Otherwise your quote is a request, and we price it.',
 };
 
 export const OWN_PARTS_FAQ: Faq = {

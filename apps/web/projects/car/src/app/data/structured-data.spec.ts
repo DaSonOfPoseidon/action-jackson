@@ -16,6 +16,8 @@ describe('the car structured data', () => {
       expect(serviceSchema(service)['url']).toBe(`https://car.actionjacksoninstalls.com${service.path}`);
       const crumbs = breadcrumbList(service)['itemListElement'] as { item?: string }[];
       expect(crumbs.at(-1)?.item).toBe(`https://car.actionjacksoninstalls.com${service.path}`);
+      // Google needs an item address on every crumb but the last, so a crumb with no page of its own is left out.
+      expect(crumbs.every((crumb) => typeof crumb.item === 'string')).toBe(true);
     }
   });
 

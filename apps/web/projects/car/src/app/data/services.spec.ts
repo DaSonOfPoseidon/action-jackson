@@ -1,6 +1,6 @@
 import carOptions from '@contracts/car-options.json';
 import { CAR_SERVICES } from './options';
-import { SERVICES, includesSentence, serviceByValue } from './services';
+import { QUOTE_FAQ, SERVICES, includesSentence, serviceByValue } from './services';
 
 // The services are the contract file's, not copies: an edit there reaches the pages, and nothing is written twice.
 describe('the services', () => {
@@ -13,6 +13,10 @@ describe('the services', () => {
     expect(SERVICES.map((s) => s.value)).toEqual(['car-audio', 'remote-start', 'security', 'lighting']);
     expect(SERVICES.map((s) => s.label)).toEqual(carOptions.quote.services.map((s) => s.label));
     expect(SERVICES.map((s) => s.path)).toEqual(carOptions.quote.services.map((s) => `/services/${s.value}`));
+  });
+
+  it('say a quote is priced at once only when every chosen service is on the price list', () => {
+    expect(QUOTE_FAQ.answer).toMatch(/every service/);
   });
 
   it('have copy that is never empty', () => {

@@ -45,6 +45,10 @@ describe('the car copy', () => {
     expect(HOME.request.text).toMatch(/request/);
     expect(HOME.pricedAtOnce.text).toMatch(/price list/);
     expect(HOME.pricedAtOnce.text).toMatch(/we supply the parts/);
+    // The API prices only when every chosen service has an entry for the vehicle, so no copy may say the vehicle alone is enough.
+    expect(HOME.pricedAtOnce.text).toMatch(/every service/);
+    expect(PRICE_LIST_FAQ.answer).toMatch(/every service/);
+    expect(ABOUT.quoteLine).toMatch(/every service/);
   });
 
   // The site speaks as the business ("we", "our"), and the brand is always the full "Action Jackson Installs".
