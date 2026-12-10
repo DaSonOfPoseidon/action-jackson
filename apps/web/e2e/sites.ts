@@ -29,7 +29,7 @@ export const SITES: readonly SiteExpectation[] = [
     host: 'lan.localhost',
     production: 'lan.actionjacksoninstalls.com',
     h1: 'Upgrade Your Home Network.',
-    title: 'Home · Action Jackson Home Networking',
+    title: 'Home · Action Jackson Installs',
     text: 'Smart networking and automation for builder-grade homes.',
     framed: true,
   },

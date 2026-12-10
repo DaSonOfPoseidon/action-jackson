@@ -86,9 +86,9 @@ describe('SEO helpers', () => {
     const { router, content, doc } = await setup();
     await router.navigateByUrl('/about');
     expect(content('meta[property="og:url"]')).toBe('https://lan.actionjacksoninstalls.com/about');
-    expect(content('meta[property="og:title"]')).toBe('About · Action Jackson Home Networking');
+    expect(content('meta[property="og:title"]')).toBe('About · Action Jackson Installs');
     expect(content('meta[property="og:type"]')).toBe('website');
-    expect(content('meta[property="og:site_name"]')).toBe('Action Jackson Home Networking');
+    expect(content('meta[property="og:site_name"]')).toBe('Action Jackson Installs');
     expect(content('meta[property="og:description"]')).toContain('Home networking');
     expect(doc.head.querySelector('meta[property="og:image"]')).toBeNull();
   });
@@ -96,9 +96,9 @@ describe('SEO helpers', () => {
   it('sets the title as "<page> · Action Jackson <site name>"', async () => {
     const { router, doc } = await setup();
     await router.navigateByUrl('/about');
-    expect(doc.title).toBe('About · Action Jackson Home Networking');
+    expect(doc.title).toBe('About · Action Jackson Installs');
     await router.navigateByUrl('/');
-    expect(doc.title).toBe('Home · Action Jackson Home Networking');
+    expect(doc.title).toBe('Home · Action Jackson Installs');
   });
 
   it('falls back to the site title for a route with no title', async () => {

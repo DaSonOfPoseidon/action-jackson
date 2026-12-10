@@ -33,7 +33,7 @@ import { Hero } from '../ui/hero';
 
     <section class="band alt">
       <div class="wrap">
-        <h2 class="band-title">The Action Jackson Difference</h2>
+        <h2 class="band-title">The Action Jackson Installs Difference</h2>
         <p class="band-lede">
           This isn't just cable drops and router reboots. Every install is an engineered solution — designed for the home it lives in,
           documented for the people who use it.
