@@ -5,19 +5,25 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import {
   type ApiProblem,
+  type OpenDay,
   ApiClient,
   FormStatus,
   type FormStatusError,
   type FormStatusState,
   OFFLINE_COPY,
   SOCIALS,
+  availabilityWindow,
+  chicagoDate,
+  formatDay,
+  formatTime,
+  instantWhen,
   isOffline,
   mapFieldErrors,
+  parseOpenDays,
   retryText,
+  uuidV4,
 } from '@aj/shared';
 import { BOOKING_OPTIONS, LIMITS } from '../data/options';
-import { availabilityWindow, chicagoDate, chicagoWhen, formatDay, formatTime, isDay } from './booking-dates';
-import { uuidV4 } from './uuid';
 
 interface BookingModel {
   quoteNumber: string;
@@ -36,9 +42,6 @@ const DROPS_ONLY_INSTALL = 'drops-only-install';
 
 // A quote number: eight digits (it is also what POST /api/lan/quotes answers with, and what ?quote= carries).
 const QUOTE_NUMBER = /^\d{8}$/;
-const TIME = /^\d{2}:\d{2}$/;
-// An instant with its offset, as the API writes it (2026-11-30T09:00:00-06:00).
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 const OTHER_ERROR = 'Part of your request could not be accepted. Check your answers and send it again.';
 const CONTACT_EMAIL = SOCIALS.find((social) => social.key === 'email')!;
@@ -56,12 +59,6 @@ const KIND_TEXT: Readonly<Record<string, string>> = {
   'whole-home-install': 'The whole day (12 hours), starting when we open.',
 };
 
-// One open day: its date and its start times ("HH:mm", Chicago time).
-interface OpenDay {
-  readonly date: string;
-  readonly starts: readonly string[];
-}
-
 // The open times of the window on the page.
 type Slots =
   | { readonly state: 'loading' }
@@ -78,40 +75,6 @@ interface Booked {
   readonly kindLabel: string;
   readonly starts: string;
   readonly ends: string;
-}
-
-// The answer is untrusted input: keep the days that are a date with a list of times, and the times that are "HH:mm".
-function parseDays(body: unknown): OpenDay[] {
-  const days = (body as { days?: unknown } | null)?.days;
-  if (!Array.isArray(days)) {
-    return [];
-  }
-  const open: OpenDay[] = [];
-  for (const day of days as unknown[]) {
-    const item = day as { date?: unknown; starts?: unknown } | null;
-    if (typeof item?.date !== 'string' || !isDay(item.date) || !Array.isArray(item.starts)) {
-      continue;
-    }
-    const starts = (item.starts as unknown[]).filter((start): start is string => typeof start === 'string' && isTime(start));
-    if (starts.length > 0) {
-      open.push({ date: item.date, starts });
-    }
-  }
-  return open;
-}
-
-function isTime(text: string): boolean {
-  const match = TIME.test(text) ? text.split(':').map(Number) : null;
-  return match !== null && match[0] < 24 && match[1] < 60;
-}
-
-// "2026-11-30T09:00:00-06:00" as a Chicago day and time, or null when it is not an instant.
-function when(value: unknown): { date: string; time: string } | null {
-  if (typeof value !== 'string' || !INSTANT.test(value)) {
-    return null;
-  }
-  const instant = new Date(value);
-  return Number.isNaN(instant.getTime()) ? null : chicagoWhen(instant);
 }
 
 interface FieldInfo {
@@ -553,7 +516,7 @@ export class BookingForm {
       params['durationMinutes'] = String(minutes);
     }
     try {
-      const days = parseDays(await firstValueFrom(this.api.get<unknown>('availability', params)));
+      const days = parseOpenDays(await firstValueFrom(this.api.get<unknown>('availability', params)));
       if (id !== this.slotRequest) {
         return;
       }
@@ -685,8 +648,8 @@ export class BookingForm {
     const reference = typeof answer?.['reference'] === 'string' && QUOTE_NUMBER.test(answer['reference']) ? answer['reference'] : '';
     const answered = BOOKING_OPTIONS.kinds.find((kind) => kind.value === answer?.['kind']);
     const kindLabel = (answered ?? BOOKING_OPTIONS.kinds.find((kind) => kind.value === this.model().kind))?.label ?? '';
-    const start = when(answer?.['startsAt']);
-    const end = when(answer?.['endsAt']);
+    const start = instantWhen(answer?.['startsAt']);
+    const end = instantWhen(answer?.['endsAt']);
     const text = (instant: { date: string; time: string } | null): string => (instant ? `${instant.date}, ${instant.time} Central Time` : '');
     return { reference, kindLabel, starts: text(start), ends: start ? text(end) : '' };
   }
