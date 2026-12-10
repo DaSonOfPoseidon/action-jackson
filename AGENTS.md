@@ -932,7 +932,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `e2e/car.spec.ts` checks every page with axe (`wcag2aaa`), the pixel contrast audit, the dial and that no API call is made but the beacon.
 - **The car forms** (`projects/car/src/app/forms/`; the pages are lazy routes, `pages/get-started.ts`, `pages/quote.ts` and `pages/book.ts`, prerendered with the form in them).
   They follow the lan forms' pattern and are built from the API's own rules (see "Car public forms"): the option lists and limits are imported from
-  `contracts/car-options.json` (`data/options.ts`), every word is in `data/form-copy.ts` (the booking form's own words in `data/booking-copy.ts`, a file of its own so the lazy page's text stays out of the initial bundle, which holds `form-copy.ts` whole; `copy.spec.ts` reads both: the business speaks as we, us and our, and the
+  `contracts/car-options.json` (`data/options.ts`), every word is in `data/form-copy.ts` (the booking form's own words in `data/booking-copy.ts`, a file of its own so the lazy page's text stays out of the initial bundle, which holds `form-copy.ts` whole, and `scripts/build-output.dist-test.mjs` checks it; `copy.spec.ts` reads both: the business speaks as we, us and our, and the
   brand is only the full "Action Jackson Installs"), the submit button is disabled in the prerendered HTML until the app runs, there is no API call to render, a
   checkbox or radio is on one line with its label, and an error is a 2px edge in the error colour plus a bold message with a bar and "Error:" for a screen reader.
   **`/get-started`** posts `POST /api/car/consultations` (`customer`, `vehicle` with the year as a number, `interestedServices` in the contract's order, an optional
@@ -949,8 +949,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `@up` specs are `e2e/car-forms.spec.ts` (Playwright project `car-forms-up`): the API's limits are per client IP and the lan blocks use up the budget of the LAN
   listener's one address, so they go through the **tunnel listener** (`EDGE_API_TUNNEL_ORIGIN`) with a `CF-Connecting-IP` of their own, TEST-NET-2 (`198.51.100.11` for the
   consultation: a 400 and a 201, 2 of 3 per 15 minutes; `198.51.100.12` for the quote: 3 calculates of 30 a minute and a 400 and a 201, 2 of 3 per 15 minutes; `198.51.100.13` for the booking:
-  a quote create through the form (1 of 3 per 15 minutes) and its 2 calculates, 2 length calls and 4 to 6 availability reads (the length and availability calls share
-  the 30 a minute), and 2 booking posts, a 201 and then the same quote again, a 409: 2 of 5 per 15 minutes). The fresh database
+  a quote create through the form (1 of 3 per 15 minutes) and its 2 calculates, 3 length calls and 3 availability reads (6 of the 30 a minute that the two share),
+  and 2 booking posts, a 201 and then the same quote again, a 409: 2 of 5 per 15 minutes). The fresh database
   has no vehicle price, so those quotes are requests; the priced path is covered by the unit specs. The checks that need no API (prerender, client checks, offline, axe, the pixel
   contrast audit with errors showing) are in `e2e/car.spec.ts`, untagged, in the `chromium` project.
 - **The car booking page** (`projects/car/src/app/forms/booking-form.ts`, `pages/book.ts`; the API is "Car public forms"). It books a **Consultation** (`car-consult`, one
@@ -966,7 +966,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   clears the chosen day and time**: the kind, the quote number or the email of an install (even when the new answer is the same length), the window (Earlier and Later, 31
   days at a time, 90 days ahead) and a reload that fails or is offline; the open times and the length are each kept with the request they answer, so a day that is not on
   the screen is never shown or sent, and a submit with none chosen says "Choose a day." and sends nothing. After a refusal of the time (a 409 or a 400 on `date` or `time`) the
-  open times are asked again and the day stays only while it is still listed. Days and times are Chicago time through `@aj/shared`'s `booking-dates`, labelled Central Time. Each
+  open times are asked again, and for an install its length too (the API reads the length again inside every booking, so a length cached for the pair could be out of
+  date): the day stays only while it is still listed, and a length that changed drops the choice. Choosing another kind also takes the length call's 404 sentence off the quote number. Days and times are Chicago time through `@aj/shared`'s `booking-dates`, labelled Central Time. Each
   submit sends an `Idempotency-Key` (`uuidV4`), the same while the request is the same. The 201 shows the reference, the kind and the start and end **from the answer's
   `startsAt` and `endsAt`**; a refusal with a sentence (404, 409, 422) is shown with it, the 24-hour 429 as rate-limited with its detail, and a 400 on its fields. It promises
   no email and no reminder (SMTP may be off, issue #15). The `@up` test is in `e2e/car-forms.spec.ts` (above); the API-down checks are in `e2e/car.spec.ts`.

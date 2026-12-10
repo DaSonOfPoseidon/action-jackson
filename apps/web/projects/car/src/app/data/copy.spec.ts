@@ -63,6 +63,10 @@ describe('the car copy', () => {
     expect(booking.length).toBe('This install takes about 3 hours.');
   });
 
+  it('has the labels of the error summary of the booking form in its copy', () => {
+    expect([BOOKING.kindLabel, BOOKING.dayLabel, BOOKING.timeLabel]).toEqual(['Appointment type', 'Day', 'Time']);
+  });
+
   it('has a line for every kind of booking in the contract, and none for another', () => {
     expect(Object.keys(BOOKING.kindText).sort()).toEqual(BOOKING_KINDS.map((kind) => kind.value).sort());
   });

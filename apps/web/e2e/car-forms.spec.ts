@@ -13,9 +13,9 @@
 //                  201): 2 of the 3 per 15 minutes. The fresh database has no vehicle price, so every quote is a request, not priced:
 //                  the priced path is covered by the unit specs (the API's own tests cover its matching).
 //   198.51.100.13  booking: a quote form create (1 of the 3 per 15 minutes) with its calculate calls (about 2 of the 30 a minute), then
-//                  the booking page twice: 2 length calls and 4 to 6 availability reads (the first window, and again after a refused
-//                  booking; the length and availability calls share the 30 a minute) and 2 booking posts (a 201, then the same quote
-//                  again, a 409): 2 of the 5 per 15 minutes. The fresh database has no vehicle price and no car install time of its own,
+//                  the booking page twice: 3 length calls (one on each visit, and one again after the refused booking) and 3 availability reads
+//                  (the first visit's, the second visit's, and one again after the refused booking), 6 of the 30 a minute that the two
+//                  share, and 2 booking posts (a 201, then the same quote again, a 409): 2 of the 5 per 15 minutes. The fresh database has no vehicle price and no car install time of its own,
 //                  so the length is the contract's default for the one service.
 // Each page also sends a few beacons (1 to 3 of the 60 a minute). No vehicle price is made here: the admin vehicle price test
 // makes entries of a make of its own, and the car catalog is empty, so this spec neither seeds nor depends on either.

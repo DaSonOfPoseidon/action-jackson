@@ -342,6 +342,23 @@ describe('the car QuoteForm', () => {
       expect(navigate.mock.calls[0][1]).toMatchObject({ state: { email: 'ada@example.com' } });
     });
 
+    it('passes on the email the quote was made with, not one typed while it was being sent', async () => {
+      const { page, http } = await setup();
+      await page.fillValid();
+      await page.tick(500);
+      ok(expectCalculate(http), CALCULATED);
+      await page.settle();
+      await page.submit();
+      const create = expectCreate(http);
+      expect(create.request.body.customer.email).toBe('ada@example.com');
+      await page.type('qf-email', 'someone.else@example.com');
+      ok(create, PRICED_CREATED);
+      await page.settle();
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+      page.$<HTMLAnchorElement>('.cf-sent a.btn:not(.ghost)').click();
+      expect(navigate.mock.calls[0][1]).toMatchObject({ state: { email: 'ada@example.com' } });
+    });
+
     it('offers no link to the booking page when the answer has no number to book with', async () => {
       const { page, http } = await setup();
       await page.fillValid();

@@ -157,7 +157,7 @@ function parseLength(body: unknown): number | null {
           <div class="cf-choices">
             @for (option of kinds; track option.value; let i = $index) {
               <label class="cf-choice">
-                <input type="radio" [id]="'bf-kind-' + i" [value]="option.value" [formField]="f.kind" (change)="changed('kind')" />
+                <input type="radio" [id]="'bf-kind-' + i" [value]="option.value" [formField]="f.kind" (change)="changed('kind', 'quoteNumber')" />
                 <span>
                   <span class="bf-kind-name">{{ option.label }}</span>
                   <span class="bf-kind-desc">{{ kindText[option.value] }}</span>
@@ -480,9 +480,9 @@ export class BookingForm {
   private readonly places: readonly FieldInfo[] = [
     { path: 'quoteNumber', id: 'bf-quote-number', label: BOOKING.quoteNumber, state: () => this.f.quoteNumber() },
     { path: 'email', id: 'bf-email', label: FIELDS.email, state: () => this.f.email() },
-    { path: 'kind', id: 'bf-kind-0', label: 'Appointment type', state: () => this.f.kind() },
-    { path: 'date', id: 'bf-slot', label: 'Day', state: () => this.rule(BOOKING.dayMessage, () => !this.chosenDate()) },
-    { path: 'time', id: 'bf-slot', label: 'Time', state: () => this.rule(BOOKING.timeMessage, () => !!this.chosenDate() && !this.chosenTime()) },
+    { path: 'kind', id: 'bf-kind-0', label: BOOKING.kindLabel, state: () => this.f.kind() },
+    { path: 'date', id: 'bf-slot', label: BOOKING.dayLabel, state: () => this.rule(BOOKING.dayMessage, () => !this.chosenDate()) },
+    { path: 'time', id: 'bf-slot', label: BOOKING.timeLabel, state: () => this.rule(BOOKING.timeMessage, () => !!this.chosenDate() && !this.chosenTime()) },
     { path: 'phone', id: 'bf-phone', label: FIELDS.phone, state: () => ({ errors: () => [], touched: () => false }) },
     { path: 'notes', id: 'bf-notes', label: BOOKING.notes, state: () => this.f.notes() },
   ];
@@ -696,7 +696,7 @@ export class BookingForm {
     // A day and time that are not on the screen (the open times are loading again, or failed) are never sent: it is as if none was chosen.
     const chosen = this.chosen();
     if (problems.length > 0 || chosen === null) {
-      const errors = problems.length > 0 ? problems : [{ fieldId: 'bf-slot', label: 'Day', message: BOOKING.dayMessage }];
+      const errors = problems.length > 0 ? problems : [{ fieldId: 'bf-slot', label: BOOKING.dayLabel, message: BOOKING.dayMessage }];
       this.status.set({ kind: 'invalid', errors, other: [] });
       return;
     }
@@ -771,13 +771,24 @@ export class BookingForm {
     if ([404, 409, 422].includes(problem.status) && problem.detail) {
       this.status.set({ kind: 'failed', detail: problem.detail });
       if (problem.status === 409) {
-        this.refreshSlots();
+        this.refreshOpenTimes();
       }
       return;
     }
     this.status.set(this.errors.statusFor(problem));
     if (this.errors.text('date') || this.errors.text('time')) {
-      this.refreshSlots();
+      this.refreshOpenTimes();
     }
+  }
+
+  // After the API refused the time: what the page knows of the open times may be out of date, so the list is asked again, and an
+  // install's length too, because the API reads it again inside every booking (the times or the vehicle's entries may have changed
+  // since the page asked). A length that has changed changes the open times' request, which drops the choice and loads them again.
+  private refreshOpenTimes(): void {
+    const key = untracked(this.lengthKey);
+    if (key !== null) {
+      void this.fetchLength(key, ++this.lengthRequest);
+    }
+    this.refreshSlots();
   }
 }

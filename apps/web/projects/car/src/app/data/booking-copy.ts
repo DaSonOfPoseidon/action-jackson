@@ -10,6 +10,10 @@ export const BOOKING = {
   quoteNumber: 'Quote number',
   quoteEmail: 'Email on the quote',
   kindLegend: 'What are you booking?',
+  // The names of the fields the error summary lists.
+  kindLabel: 'Appointment type',
+  dayLabel: 'Day',
+  timeLabel: 'Time',
   // One line on each kind, keyed by the contract's value (a spec checks every kind of the contract has one).
   kindText: {
     'car-consult': 'One hour to talk through the work with us.',

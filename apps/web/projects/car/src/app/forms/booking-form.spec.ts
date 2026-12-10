@@ -462,6 +462,28 @@ describe('BookingForm', () => {
       await page.settle();
     });
 
+    it('takes the 404 sentence off the quote number when the kind goes back to a consultation, so it cannot block the booking', async () => {
+      const { page, http } = await setup();
+      await page.kind(CAR_INSTALL);
+      await page.type('bf-quote-number', '12345678');
+      await page.type('bf-email', 'ada@example.com');
+      await page.tick(500);
+      problem(expectLength(http), 404, { title: 'Not Found', status: 404, detail: NO_QUOTE });
+      await page.settle();
+      expect(page.has('#bf-quote-number-error')).toBe(true);
+      await page.kind(CAR_CONSULT);
+      expect(page.has('#bf-quote-number-error')).toBe(false);
+      answer(expectAvailability(http));
+      await page.settle();
+      await page.day('2026-11-30');
+      await page.time('09:00');
+      await page.submit();
+      const req = expectBook(http);
+      expect(req.request.body.kind).toBe(CAR_CONSULT);
+      req.flush({ ...BOOKED, kind: CAR_CONSULT }, { status: 201, statusText: 'Created' });
+      await page.settle();
+    });
+
     it('puts a 400 of the length call on the field it names', async () => {
       const { page, http } = await setup();
       await page.kind(CAR_INSTALL);
@@ -630,6 +652,59 @@ describe('BookingForm', () => {
       await page.submit();
       http.expectNone('/api/car/appointments');
       expect(page.summaryLinks()).toEqual(['Time: Choose a start time.']);
+    });
+  });
+
+  describe('after a refused time', () => {
+    it('asks the install\'s length again, and keeps the day when the length is the same', async () => {
+      const { page, http } = await setup();
+      await fillInstall(page, http);
+      await page.submit();
+      problem(expectBook(http), 409, { title: 'Conflict', status: 409, detail: "That time isn't available." });
+      await page.settle();
+      // The API reads the length again inside every booking, so the length on the page may be out of date: it is asked for again.
+      lengthIs(expectLength(http), 180);
+      await page.settle();
+      const again = expectAvailability(http);
+      expect(again.request.params.get('durationMinutes')).toBe('180');
+      answer(again, [OPEN[0], { date: '2026-11-30', starts: ['08:00', '10:00'] }, OPEN[2]]);
+      await page.settle();
+      expect(page.text('.bf-length')).toBe('This install takes about 3 hours.');
+      expect(page.$('#bf-day-2026-11-30').getAttribute('aria-pressed')).toBe('true');
+      expect(page.timeLabels()).toEqual(['8:00 AM', '10:00 AM']);
+    });
+
+    it('asks for the open times of the new length, and drops the choice, when the length has changed', async () => {
+      const { page, http } = await setup();
+      await fillInstall(page, http);
+      await page.submit();
+      problem(expectBook(http), 409, { title: 'Conflict', status: 409, detail: "That time isn't available." });
+      await page.settle();
+      lengthIs(expectLength(http), 240);
+      await page.settle();
+      // Whatever was asked for the old length is dropped; the times of the new length are what the page shows.
+      const reads = http.match((r) => r.url === '/api/car/availability');
+      expect(reads.map((r) => r.request.params.get('durationMinutes')).at(-1)).toBe('240');
+      for (const read of reads) {
+        answer(read, [{ date: '2026-12-02', starts: ['13:00'] }]);
+      }
+      await page.settle();
+      expect(page.text('.bf-length')).toBe('This install takes about 4 hours.');
+      expect(page.dayLabels()).toEqual(['Wed, Dec 2']);
+      expect(page.has('.bf-times')).toBe(false);
+      await page.submit();
+      http.expectNone('/api/car/appointments');
+    });
+
+    it('asks for no length after a refused time for a consultation, which has none', async () => {
+      const { page, http } = await setup();
+      await fillConsult(page, http);
+      await page.submit();
+      problem(expectBook(http), 409, { title: 'Conflict', status: 409, detail: "That time isn't available." });
+      await page.settle();
+      answer(expectAvailability(http));
+      await page.settle();
+      http.expectNone('/api/car/appointments/length');
     });
   });
 

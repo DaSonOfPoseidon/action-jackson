@@ -623,8 +623,10 @@ export class QuoteForm {
     this.errors.sent();
     this.status.set({ kind: 'sending' });
     try {
-      const answer = await firstValueFrom(this.api.post<Record<string, unknown> | null>('quotes', this.payload()));
-      this.created.set(this.createdFrom(answer, this.model().email.trim()));
+      // What was sent is what the confirmation passes on: the email field stays editable while the request is out.
+      const body = this.payload();
+      const answer = await firstValueFrom(this.api.post<Record<string, unknown> | null>('quotes', body));
+      this.created.set(this.createdFrom(answer, body.customer.email));
       this.sent.set(true);
       this.status.set({ kind: 'sent' });
       afterNextRender(() => this.sentHeading()?.nativeElement.focus(), { injector: this.injector });
@@ -649,7 +651,7 @@ export class QuoteForm {
 
   // What the API accepts: text is trimmed (the API trims too), optional fields left empty are left out, the year is a number, the
   // services go in the contract's order, and the trap field is always sent.
-  private payload(): object {
+  private payload() {
     const model = this.model();
     const text = (value: string): string | undefined => value.trim() || undefined;
     return {
