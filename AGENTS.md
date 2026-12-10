@@ -571,7 +571,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
 - `contracts/` holds files shared by the API and the Angular app. `contracts/lan-options.json` has the lan forms' option
   lists and limits: `ActionJackson.Core` embeds it (`SiteOptions`) and the Angular app imports the same file. Edit it
   there, never in a second copy. `contracts/car-options.json` is the same for the car forms (the services, the equipment, the booking
-  kinds and the limits): `ActionJackson.Core` embeds it (`CarOptions`) and the car app will import it. `contracts/sites.json` is the registry of sites: each site's key, its hosts (production and
+  kinds and the limits): `ActionJackson.Core` embeds it (`CarOptions`) and the car app imports it (`projects/car/src/app/data/options.ts`). `contracts/sites.json` is the registry of sites: each site's key, its hosts (production and
   `.localhost`), whether it is a single-page app, the `www` host redirects and the legacy path redirects. A path redirect
   matches whole segments (`/admin` is not `/administrator`) and may have `"strip": true`, which drops the prefix from the
   Location (`/admin/x?y` becomes `/x?y`): `main` and `admin` both have one for `/admin`, so `actionjacksoninstalls.com/admin/x`
@@ -586,9 +586,9 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   a pinned Node 24 container, in `apps/web`, e.g. `scripts/node.sh npm ci --ignore-scripts`, `scripts/node.sh npm test`.
 - Every version is pinned exactly (`.npmrc` has `save-exact=true`); install with `npm ci --ignore-scripts`, then
   `npm audit signatures`. Runtime dependencies are Angular (`@angular/forms` included: the lan form uses Signal Forms, a stable API in 22.3, so its own `@standard-schema/spec` and `zod` come with it), rxjs and tslib only. No zone.js, no external fonts, icon kits or CDNs (a site may self-host its own fonts: Syne and Figtree are main's, Unbounded
-  and Outfit are lan's, Bricolage Grotesque and Instrument Sans are dev's; they live in `apps/web/projects/shared/src/fonts/` as woff2 with their OFL licences, wired in by
-  `shared/src/styles/fonts.css`, `fonts-lan.css` and `fonts-dev.css`, and served from the site's own origin; lan sets no monospace type at all).
-- npm scripts: `npm test` (Vitest for `shared`, `main`, `lan`, `dev` and `admin`, then `node --test` for the build scripts), `npm run build` (every app, then
+  and Outfit are lan's, Bricolage Grotesque and Instrument Sans are dev's, Archivo is car's; they live in `apps/web/projects/shared/src/fonts/` as woff2 with their OFL licences, wired in by
+  `shared/src/styles/fonts.css`, `fonts-lan.css`, `fonts-dev.css` and `fonts-car.css`, and served from the site's own origin; lan sets no monospace type at all).
+- npm scripts: `npm test` (Vitest for `shared`, `main`, `lan`, `car`, `dev` and `admin`, then `node --test` for the build scripts), `npm run build` (every app, then
   `scripts/csp.mjs`, `scripts/seo.mjs` and `scripts/feed.mjs`), `npm run blog` (the blog's Markdown, below), `npm run test:dist` (checks the build output). The output is
   `apps/web/dist/<key>/browser`, which `scripts/stage-sites.sh` stages for the edge (the Pi deploy and the e2e run use it). The admin's
   unit tests run six files at a time (`projects/admin/vitest.config.mts`): vitest starts a jsdom worker per core, and with the
@@ -871,6 +871,25 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `projects/lan/src/app/data/` (prices are copy, never computed). Structured data (JSON-LD) is written into `<head>` by
   `useJsonLd` (`<` for every `<`). `e2e/contrast-audit.ts` reads the real pixels behind every piece of text (axe cannot
   judge text on gradients), so any new background behind text is checked by `e2e/lan.spec.ts`.
+- The car app is the car site (`/`, `/about`, `/services/{car-audio,remote-start,security,lighting}`, and the holding pages `/get-started`, `/quote` and `/book`). Its
+  look is "Dash": a near-black page (`tokens-car.ts`, every pair AAA) with **orange as its only accent** (no green, purple, cyan or blue; the one colour
+  that is not orange is the error red, `#fca5a5`, for form errors), and **Archivo** (self-hosted, `fonts-car.css`, one variable file with weight and width axes) as
+  its only typeface: headlines at 125% width, text at normal width, no monospace type. The signature is **the dial** on the home page
+  (`ui/dial.ts`): a gauge of four arcs, one for each service, with tick marks, a hub and a needle, **plain SVG made from numbers in the component, so the
+  prerendered HTML has all of it** with no script. Each arc has a label that links to its service page. The needle sweeps once when the page loads, by a
+  CSS animation (`dial-sweep`, 1 iteration), and **never under `prefers-reduced-motion`**, where it rests pointing straight up. On a narrow screen (under 46rem) the
+  SVG labels are hidden and the same four links are a list under the dial (`ul.dial-list`). The one solid orange field is the quote panel ("Priced at once" and
+  "A request"), which says only what the API does: **a car quote is a request we price, unless the vehicle and every service the customer chose are on our price list and the
+  customer says we supply the parts, and then it is priced at once**; it promises no email and no time. The services are **the contract's** (`contracts/car-options.json`, through
+  `data/options.ts`): their order, labels and values come from it, the page of a service is `/services/<value>`, and `data/services.ts` adds only the copy, throwing
+  (and its spec failing) for a contract service it has no copy for. The dial's short names ("Security", "Lighting") are that copy, not labels. The words are
+  typed constants in `projects/car/src/app/data/` (`copy.ts`), with a visible `PLACEHOLDER` (a chip, `<aj-text>`) where Jackson has not written the text, and the
+  ballparks are written "from $PLACEHOLDER", never computed. The frame (`frame/car-frame.ts`: shared skip link and offline banner, a header with a Services menu
+  (`<details>`), About, Book and the Get a quote button, a Menu button below 46rem, `<main id="main">` and a slim one-row footer) has no strip of links to other
+  sites. Menus and the questions are `<details>`, so they work without script. Structured data is written by `useJsonLd`: the business on every page, the questions on
+  the home page, and a Service, breadcrumbs and the questions on a service page. **`/get-started`, `/quote` and `/book` are holding pages** (`pages/holding.ts`:
+  each says its form is not ready yet, with a `PLACEHOLDER`) until unit 20d builds the forms. The look is `projects/car/src/styles.css`, with the colours from the tokens;
+  `e2e/car.spec.ts` checks every page with axe (`wcag2aaa`), the pixel contrast audit, the dial and that no API call is made but the beacon.
 - The consultation form (`projects/lan/src/app/forms/consultation-form.ts`) posts to `POST /api/lan/consultations`. Its option
   lists are imported from `contracts/lan-options.json` (`data/options.ts`), never copied. The page is prerendered with
   the submit button disabled until the app runs (a click before that must not submit natively), and it makes no API call to

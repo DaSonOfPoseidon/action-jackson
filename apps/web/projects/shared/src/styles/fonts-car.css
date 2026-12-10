@@ -1,0 +1,12 @@
+/* The car site's one typeface, self-hosted: Archivo, for the headlines (set at 125% width), the text and everything else.
+   Latin subset, one variable file with weight and width axes (files/archivo-latin-wdth-normal.woff2 of the
+   @fontsource-variable/archivo package); the licence is beside the file in ../fonts/ (OFL-archivo.txt). Not an external font:
+   it comes from the site's own origin, which the edge's font-src 'self' allows. car lists this file in its angular.json styles
+   after base.css; car's styles.css sets font-family itself. */
+@font-face {
+  font-family: 'Archivo';
+  src: url('../fonts/archivo-latin-wdth-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}

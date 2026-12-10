@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "test": "ng test shared --no-watch && ng test main --no-watch && ng test lan --no-watch && ng test dev --no-watch && ng test admin --no-watch && node --test \"scripts/*.test.mjs\"",
+    "test": "ng test shared --no-watch && ng test main --no-watch && ng test lan --no-watch && ng test car --no-watch && ng test dev --no-watch && ng test admin --no-watch && node --test \"scripts/*.test.mjs\"",
     "build": "for app in main lan car dev admin; do ng build $app || exit 1; done && node scripts/csp.mjs dist && node scripts/seo.mjs dist && node scripts/feed.mjs dist",
     "test:dist": "node --test \"scripts/*.dist-test.mjs\"",
     "blog": "node scripts/blog.mjs",

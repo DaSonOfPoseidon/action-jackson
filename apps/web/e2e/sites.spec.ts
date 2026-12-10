@@ -64,7 +64,7 @@ for (const site of SITES) {
       // Only the main hub links out (its tiles; hub.spec.ts). Its not-found page is framed, and has no such link.
       await page.goto(pageUrl(site.host, site.framed ? '/' : '/no-such-page'));
       await expect(page.getByRole('navigation', { name: 'Action Jackson sites' })).toHaveCount(0);
-      const hrefs = await page.locator('a[href]').evaluateAll((anchors) => anchors.map((a) => (a as HTMLAnchorElement).href));
+      const hrefs = await page.locator('a[href]').evaluateAll((anchors) => anchors.map((a) => new URL(a.getAttribute('href') ?? '', document.baseURI).href));
       for (const other of SITES.filter((other) => other.key !== site.key)) {
         expect(hrefs.filter((href) => new URL(href).hostname === other.production), `a link to ${other.production}`).toEqual([]);
       }

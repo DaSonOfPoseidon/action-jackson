@@ -152,7 +152,9 @@
             "tsConfig": "projects/car/tsconfig.app.json",
             "index": "projects/car/src/index.html",
             "styles": [
-              "projects/shared/src/styles/base.css"
+              "projects/shared/src/styles/base.css",
+              "projects/shared/src/styles/fonts-car.css",
+              "projects/car/src/styles.css"
             ],
             "security": {
               "autoCsp": false
