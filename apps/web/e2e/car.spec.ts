@@ -295,7 +295,8 @@ test.describe('car pages', () => {
 
   test('on a short page the footer sits at the bottom of the window, and the page does not scroll for it', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    for (const path of ['/get-started', '/quote', '/book', '/no-such-page']) {
+    // The two form pages are taller than a window; the booking page (a holding page) and the not-found page are short.
+    for (const path of ['/book', '/no-such-page']) {
       await page.goto(pageUrl(HOST, path));
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       const footer = (await page.locator('footer').boundingBox())!;
@@ -313,8 +314,9 @@ test.describe('car pages', () => {
         const gaps = await page.locator('main > * > section').evaluateAll((sections) =>
           sections.slice(1).map((section, index) => Math.round(section.getBoundingClientRect().top - sections[index].getBoundingClientRect().bottom)),
         );
-        // The home page has four sections, a service page five, the about page two and a holding page one.
-        const expected = route.path === '/' ? 3 : route.path === '/about' ? 1 : route.path.startsWith('/services/') ? 4 : 0;
+        // The home page has four sections, a service page five, the about page and a form page two, and a holding page one.
+        const expected =
+          route.path === '/' ? 3 : route.path === '/about' || route.path === '/get-started' || route.path === '/quote' ? 1 : route.path.startsWith('/services/') ? 4 : 0;
         expect(gaps.length, route.path).toBe(expected);
         for (const gap of gaps) {
           expect(gap, `${route.path} at ${size.width}: ${gaps.join(', ')}`).toBe(gaps[0]);
@@ -392,13 +394,20 @@ test.describe('car pages', () => {
     await expect(first.locator('p')).toBeVisible();
   });
 
-  test('the three form pages are holding pages that say the form is not ready, with no form on them', async ({ page }) => {
-    for (const path of ['/get-started', '/quote', '/book']) {
+  test('the booking page is a holding page that says the form is not ready, with no form on it', async ({ page }) => {
+    await page.goto(pageUrl(HOST, '/book'));
+    await expect(page.locator('main')).toContainText('not ready yet');
+    await expect(page.locator('main .ph')).toHaveText('PLACEHOLDER');
+    await expect(page.locator('main form')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Go to the home page' })).toHaveAttribute('href', '/');
+  });
+
+  test('the form pages have a form and no PLACEHOLDER', async ({ page }) => {
+    for (const path of ['/get-started', '/quote']) {
       await page.goto(pageUrl(HOST, path));
-      await expect(page.locator('main')).toContainText('not ready yet');
-      await expect(page.locator('main .ph')).toHaveText('PLACEHOLDER');
-      await expect(page.locator('main form')).toHaveCount(0);
-      await expect(page.getByRole('link', { name: 'Go to the home page' })).toHaveAttribute('href', '/');
+      await expect(page.locator('main form.cform')).toHaveCount(1);
+      await expect(page.locator('main .ph')).toHaveCount(0);
+      expect(await page.locator('main').innerText(), path).not.toMatch(/PLACEHOLDER|not ready yet/);
     }
   });
 
@@ -520,5 +529,220 @@ test.describe('car pages', () => {
       );
     }
     expect(rings.filter((ring) => ring !== 'ring')).toEqual([]);
+  });
+});
+
+// The two forms on the API-down edge: what they are before the API is needed, their client checks, and what they say when the API
+// cannot be reached. Nothing here posts to a real API (e2e/car-forms.spec.ts does, with the tunnel listener and an address of its own).
+const FORMS = [
+  { path: '/get-started', h1: 'Get started.', submit: 'Send my request', prefix: 'cf', problems: '6 problems to fix' },
+  { path: '/quote', h1: 'Get a quote.', submit: 'Get my quote', prefix: 'qf', problems: '7 problems to fix' },
+] as const;
+const OFFLINE = "We can't reach our booking system right now. You can still browse; please try again later.";
+
+const summary = (page: Page) => page.locator('.summary');
+const alertRegion = (page: Page) => page.locator('aj-form-status [role="alert"]');
+
+// Opens a form and waits until the app has switched it on (the button is disabled in the prerendered page).
+async function openForm(page: Page, form: (typeof FORMS)[number]): Promise<void> {
+  await page.goto(pageUrl(HOST, form.path));
+  await expect(page.getByRole('button', { name: form.submit })).toBeEnabled({ timeout: 15_000 });
+}
+
+// A valid vehicle, one service and the contact: what both forms need (the quote also needs who supplies the parts).
+async function fillValid(page: Page, prefix: string): Promise<void> {
+  await page.locator(`#${prefix}-year`).fill('2019');
+  await page.locator(`#${prefix}-make`).fill('Honda');
+  await page.locator(`#${prefix}-model`).fill('Civic');
+  await page.locator(`#${prefix}-service-0`).check();
+  await page.locator(`#${prefix}-name`).fill('Ada Lovelace');
+  await page.locator(`#${prefix}-email`).fill('ada@example.com');
+}
+
+test.describe('the car forms, before the API is needed', () => {
+  for (const form of FORMS) {
+    test.describe(form.path, () => {
+      test('is in the prerendered page with its button off, and with JavaScript off nothing can be sent', async ({ browser }) => {
+        const context = await browser.newContext({ javaScriptEnabled: false });
+        try {
+          const page = await context.newPage();
+          const sent: string[] = [];
+          page.on('request', (request) => {
+            if (request.method() !== 'GET') {
+              sent.push(`${request.method()} ${request.url()}`);
+            }
+          });
+          await page.goto(pageUrl(HOST, form.path));
+          await expect(page.getByRole('heading', { level: 1 })).toHaveText(form.h1);
+          await expect(page.locator('form.cform')).toHaveAttribute('method', 'post');
+          await expect(page.getByRole('button', { name: form.submit })).toBeDisabled();
+          await expect(page.locator('.cf-wait')).toContainText('needs JavaScript');
+          await expect(page.locator('.cf-wait a[href^="mailto:"]')).toBeVisible();
+          // Enter in a field submits nothing: a disabled submit button blocks it, so no GET puts the email in the URL.
+          await page.locator(`#${form.prefix}-email`).fill('someone@example.com');
+          await page.keyboard.press('Enter');
+          await page.waitForTimeout(500);
+          expect(page.url()).toBe(pageUrl(HOST, form.path));
+          expect(sent).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      });
+
+      test('an empty submit lists what is missing, focuses the summary, marks the fields and sends nothing', async ({ page, watched }) => {
+        const api: string[] = [];
+        page.on('request', (request) => {
+          if (new URL(request.url()).pathname.startsWith('/api/') && !isBeacon(new URL(request.url()).pathname)) {
+            api.push(request.url());
+          }
+        });
+        await openForm(page, form);
+        await expect(page.locator('.cf-wait')).toHaveCount(0);
+        await page.getByRole('button', { name: form.submit }).click();
+        await expect(summary(page)).toBeFocused();
+        await expect(summary(page).getByRole('heading', { level: 2 })).toHaveText(form.problems);
+        await expect(page.locator(`#${form.prefix}-name-error`)).toHaveText('Error: Enter your name.');
+        await expect(page.locator(`#${form.prefix}-name`)).toHaveAttribute('aria-invalid', 'true');
+        await expect(page.locator(`#${form.prefix}-phone`)).not.toHaveAttribute('aria-invalid', 'true');
+        // A link takes the keyboard to its field, and a group's link to its first box.
+        await summary(page).getByRole('link', { name: /^Email/ }).click();
+        await expect(page.locator(`#${form.prefix}-email`)).toBeFocused();
+        await summary(page).getByRole('link', { name: /^Services/ }).click();
+        await expect(page.locator(`#${form.prefix}-service-0`)).toBeFocused();
+        expect(api).toEqual([]);
+        expect(await watched.problems()).toEqual([]);
+      });
+
+      test('keeps the trap field out of reach: not focusable, not announced, off screen and not display: none', async ({ page }) => {
+        await openForm(page, form);
+        await expect(page.getByRole('textbox', { name: 'Leave this field blank' })).toHaveCount(0);
+        await expect(page.locator('.cf-trap')).toHaveAttribute('aria-hidden', 'true');
+        await expect(page.locator(`#${form.prefix}-honeypot`)).toHaveAttribute('tabindex', '-1');
+        const box = await page.locator(`#${form.prefix}-honeypot`).boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.x + box!.width).toBeLessThan(0);
+        expect(await page.locator(`#${form.prefix}-honeypot`).evaluate((el) => getComputedStyle(el).display)).not.toBe('none');
+      });
+
+      for (const [width, height] of [
+        [320, 640],
+        [640, 800],
+      ] as const) {
+        test(`has no horizontal scroll at ${width}px wide with the errors showing, and its choices wrap beside their boxes`, async ({ page }) => {
+          await page.setViewportSize({ width, height });
+          await openForm(page, form);
+          await page.getByRole('button', { name: form.submit }).click();
+          await expect(summary(page)).toBeVisible();
+          const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+          expect(overflow).toBeLessThanOrEqual(0);
+          // A checkbox or radio and its label are on one line: the box is at the start of the first line of its text.
+          const misplaced = await page.locator('label.cf-choice').evaluateAll((labels) =>
+            labels.flatMap((label) => {
+              const box = label.querySelector('input')!.getBoundingClientRect();
+              const text = label.querySelector('span')!.getBoundingClientRect();
+              const sameLine = text.top < box.bottom && box.top < text.top + 28;
+              const beside = box.right <= text.left + 1;
+              return sameLine && beside ? [] : [`${label.textContent!.trim().slice(0, 30)}: ${JSON.stringify({ box: [box.left, box.top], text: [text.left, text.top] })}`];
+            }),
+          );
+          expect(misplaced).toEqual([]);
+        });
+      }
+
+      for (const width of [320, 1280]) {
+        test(`axe finds no violation at ${width}px, empty and with the errors showing`, async ({ page }) => {
+          await page.setViewportSize({ width, height: width === 320 ? 640 : 800 });
+          await openForm(page, form);
+          await hydrated(page);
+          expect(await axeViolations(page)).toEqual([]);
+          await page.getByRole('button', { name: form.submit }).click();
+          await expect(summary(page)).toBeFocused();
+          expect(await axeViolations(page)).toEqual([]);
+        });
+      }
+
+      for (const [name, size] of [
+        ['desktop', { width: 1440, height: 900 }],
+        ['mobile', { width: 390, height: 844 }],
+      ] as const) {
+        test(`every piece of text meets AAA against what is drawn behind it, with the errors and the offline notice showing, ${name}`, async ({ page, browser }) => {
+          test.setTimeout(120_000);
+          await page.setViewportSize(size);
+          await openForm(page, form);
+          await page.getByRole('button', { name: form.submit }).click();
+          await expect(summary(page)).toBeFocused();
+          await settled(page);
+          expect(await contrastFailures(page, browser)).toEqual([]);
+
+          // The offline state: the form is valid, and the API cannot be reached.
+          await fillValid(page, form.prefix);
+          if (form.path === '/quote') {
+            await page.locator('#qf-equipment-0').check();
+          }
+          await page.getByRole('button', { name: form.submit }).click();
+          await expect(alertRegion(page)).toContainText(OFFLINE);
+          if (form.path === '/quote') {
+            // The price panel answers on its own (after its 500 ms, and the API's 503): the page is read once it has stopped changing.
+            await expect(page.locator('.qf-price')).toContainText("The price can't be shown right now.");
+          }
+          await settled(page);
+          expect(await contrastFailures(page, browser)).toEqual([]);
+        });
+      }
+    });
+  }
+
+  test('the consultation form says the API is down, in the form and in the frame, keeps every value, and can be sent again', async ({ page, watched }) => {
+    const api: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith('/api/') && !isBeacon(url.pathname)) {
+        api.push(`${request.method()} ${url.pathname}`);
+      }
+    });
+    await openForm(page, FORMS[0]);
+    await fillValid(page, 'cf');
+    await page.locator('#cf-trim').fill('EX-L');
+    const send = page.getByRole('button', { name: 'Send my request' });
+    await send.click();
+    await expect(alertRegion(page)).toContainText(OFFLINE);
+    await expect(page.locator('aj-offline-banner [role="status"]')).toHaveText(OFFLINE);
+    await expect(page.locator('#cf-name')).toHaveValue('Ada Lovelace');
+    await expect(page.locator('#cf-year')).toHaveValue('2019');
+    await expect(page.locator('#cf-trim')).toHaveValue('EX-L');
+    await expect(page.locator('#cf-service-0')).toBeChecked();
+    await expect(send).toBeEnabled();
+    // Sent again, it asks again: the form was not locked by the failure, and a double click sends once.
+    await send.dblclick();
+    await expect.poll(() => api.length).toBe(2);
+    await expect(alertRegion(page)).toContainText(OFFLINE);
+    expect(api).toEqual(['POST /api/car/consultations', 'POST /api/car/consultations']);
+    expect(await watched.problems([pageUrl(HOST, '/api/car/consultations')])).toEqual([]);
+  });
+
+  test('the quote form asks for the price once the inputs settle, says it cannot show one while the API is down (never $0), and sends once for a double click', async ({ page }) => {
+    const api: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith('/api/') && !isBeacon(url.pathname)) {
+        api.push(`${request.method()} ${url.pathname}`);
+      }
+    });
+    await openForm(page, FORMS[1]);
+    const panel = page.locator('.qf-price');
+    await expect(panel).toContainText('Enter your vehicle, choose a service and tell us who supplies the parts to see the price.');
+    await fillValid(page, 'qf');
+    // No equipment answer yet: nothing is asked.
+    await page.waitForTimeout(900);
+    expect(api).toEqual([]);
+    await page.locator('#qf-equipment-0').check();
+    await expect(panel).toContainText("The price can't be shown right now.");
+    await expect(panel).not.toContainText('$');
+    expect(api).toEqual(['POST /api/car/quotes/calculate']);
+    await expect(panel.getByRole('button', { name: 'Try again' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Get my quote' }).dblclick();
+    await expect(alertRegion(page)).toContainText(OFFLINE);
+    expect(api.filter((call) => call === 'POST /api/car/quotes')).toEqual(['POST /api/car/quotes']);
   });
 });
