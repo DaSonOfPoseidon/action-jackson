@@ -25,41 +25,41 @@ export interface Service extends ServiceCopy, Option {
 }
 
 // The two answers every service page and the home page give about how a quote is made. They say only what the API does: a car
-// quote is a request Jackson prices, unless the vehicle is on his price list and the customer says we supply the parts.
+// quote is a request we price, unless the vehicle is on our price list and the customer says we supply the parts.
 export const QUOTE_FAQ: Faq = {
   question: 'How is a quote priced?',
   answer:
-    "If your vehicle is on Jackson's price list and we supply the parts, the quote shows a price at once. Otherwise your quote is a request, and Jackson prices it.",
+    'If your vehicle is on our price list and we supply the parts, the quote shows a price at once. Otherwise your quote is a request, and we price it.',
 };
 
 export const OWN_PARTS_FAQ: Faq = {
   question: 'Can I bring my own parts?',
-  answer: 'Yes. Choose "I have the parts" on the quote form. That quote is a request, and Jackson prices it.',
+  answer: 'Yes. Choose "I have the parts" on the quote form. That quote is a request, and we price it.',
 };
 
 const COPY: Readonly<Record<string, ServiceCopy>> = {
   'car-audio': {
     includes: ['Head units', 'Speakers', 'Amps', 'Subwoofers'],
     dial: { name: 'Car audio', lines: ['Head units, speakers,', 'amps and subwoofers'] },
-    seoDescription: 'Car audio installs by Action Jackson: head units, speakers, amps and subwoofers.',
+    seoDescription: 'Car audio installs by Action Jackson Installs: head units, speakers, amps and subwoofers.',
     faqs: [QUOTE_FAQ, OWN_PARTS_FAQ],
   },
   'remote-start': {
     includes: ['Remote start', 'Keyless entry'],
     dial: { name: 'Remote start', lines: ['Plus keyless', 'entry'] },
-    seoDescription: 'Remote start and keyless entry installs by Action Jackson.',
+    seoDescription: 'Remote start and keyless entry installs by Action Jackson Installs.',
     faqs: [QUOTE_FAQ, OWN_PARTS_FAQ],
   },
   security: {
     includes: ['Alarms', 'Trackers', 'Dash cams'],
     dial: { name: 'Security', lines: ['Alarms, trackers', 'and dash cams'] },
-    seoDescription: 'Car alarm, tracker and dash cam installs by Action Jackson.',
+    seoDescription: 'Car alarm, tracker and dash cam installs by Action Jackson Installs.',
     faqs: [QUOTE_FAQ, OWN_PARTS_FAQ],
   },
   lighting: {
     includes: ['Interior lighting', 'Exterior lighting', 'Backup cameras'],
     dial: { name: 'Lighting', lines: ['Interior, exterior', 'and backup cameras'] },
-    seoDescription: 'Interior and exterior lighting and backup camera installs by Action Jackson.',
+    seoDescription: 'Interior and exterior lighting and backup camera installs by Action Jackson Installs.',
     faqs: [QUOTE_FAQ, OWN_PARTS_FAQ],
   },
 };

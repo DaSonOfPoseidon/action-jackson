@@ -24,7 +24,7 @@ export const SITE_META: Readonly<Record<SiteKey, SiteMeta>> = {
   car: {
     name: 'Action Jackson Installs · Car Audio & Remote Start',
     titleSuffix: 'Action Jackson Installs',
-    description: 'Car audio and remote-start installs by Action Jackson.',
+    description: 'Car audio and remote-start installs by Action Jackson Installs.',
   },
   dev: {
     name: 'Jackson · Developer Portfolio',

@@ -429,8 +429,8 @@ test.describe('car pages', () => {
   test('says a quote is a request unless the vehicle is on the price list and we supply the parts', async ({ page }) => {
     await page.goto(pageUrl(HOST));
     const panel = page.locator('.quote-panel');
-    await expect(panel).toContainText("Your vehicle is on Jackson's price list and we supply the parts.");
-    await expect(panel).toContainText('Your quote goes to Jackson as a request, and he prices it.');
+    await expect(panel).toContainText('Your vehicle is on our price list and we supply the parts.');
+    await expect(panel).toContainText('Your quote comes to us as a request, and we price it.');
   });
 
   test('the structured data is in the HTML: the business on every page, the questions on the home page, and the service, breadcrumbs and questions on a service page', async ({ page }) => {

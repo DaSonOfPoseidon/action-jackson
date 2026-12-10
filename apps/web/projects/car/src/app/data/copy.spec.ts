@@ -1,4 +1,7 @@
-import { ABOUT, ABOUT_META, HOLDING_PAGES, HOME, HOME_FAQS, HOME_META, NOT_FOUND, PLACEHOLDER } from './copy';
+import { SITE_META } from '@aj/shared';
+import { ABOUT, ABOUT_META, BOOKING_FAQ, HOLDING_PAGES, HOME, HOME_FAQS, HOME_META, NOT_FOUND, PLACEHOLDER, PRICE_LIST_FAQ, WHO_FAQ } from './copy';
+import { SERVICES } from './services';
+import { breadcrumbList, faqPage, localBusiness, serviceSchema } from './structured-data';
 
 function strings(value: unknown): string[] {
   if (typeof value === 'string') {
@@ -42,5 +45,25 @@ describe('the car copy', () => {
     expect(HOME.request.text).toMatch(/request/);
     expect(HOME.pricedAtOnce.text).toMatch(/price list/);
     expect(HOME.pricedAtOnce.text).toMatch(/we supply the parts/);
+  });
+
+  // The site speaks as the business ("we", "our"), and the brand is always the full "Action Jackson Installs".
+  it('never names Jackson on its own: every "Jackson" is part of "Action Jackson Installs"', () => {
+    const everything = {
+      all,
+      PRICE_LIST_FAQ,
+      WHO_FAQ,
+      BOOKING_FAQ,
+      services: SERVICES,
+      siteMeta: SITE_META.car,
+      structured: [localBusiness(), ...SERVICES.flatMap((s) => [serviceSchema(s), breadcrumbList(s), faqPage(s.faqs)]), faqPage(HOME_FAQS)],
+    };
+    const texts = strings(everything);
+    expect(texts.length).toBeGreaterThan(50);
+    for (const text of texts) {
+      // The site's own web addresses (actionjacksoninstalls.com) are not text a visitor reads as a name.
+      expect(text.replace(/https?:\/\/\S+/g, '').replaceAll('Action Jackson Installs', ''), text).not.toMatch(/jackson/i);
+    }
+    expect(strings(everything).join(' ')).not.toMatch(/\b(he|his|him)\b/i);
   });
 });
