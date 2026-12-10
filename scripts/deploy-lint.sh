@@ -224,6 +224,11 @@ real_docker=$(command -v docker)
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/docker" <<SHIM
 #!/bin/sh
+# A build must pull the base images (the floating dotnet tags): log it, or flag a build without --pull.
+case " \$* " in
+*" build --pull "*) echo "build-pull" >>"$tmp/calls"; exit 0 ;;
+*" build "*) echo "UNEXPECTED: docker build without --pull" >>"$tmp/calls"; exit 99 ;;
+esac
 for a in "\$@"; do
 	[ "\$a" = up ] && { echo "UNEXPECTED: docker up reached" >>"$tmp/calls"; exit 99; }
 done
@@ -287,6 +292,9 @@ grep -q 'EDGE_KEY' "$tmp/err" || { echo "deploy-lint: deploy.sh did not name the
 : >"$tmp/calls"
 PATH="$tmp/bin:$PATH" AJ_PC_ENV_FILE="$tmp/quoted.env" AJ_PC_PROJECT=aj-lint-test scripts/deploy.sh pc >/dev/null 2>"$tmp/err" || true
 ! grep -q 'EDGE_KEY' "$tmp/err" || { echo "deploy-lint: deploy.sh rejected a 32-character EDGE_KEY" >&2; cat "$tmp/err" >&2; exit 1; }
+# It builds with --pull before it starts anything (never a build without it), so a .NET patch release is picked up.
+grep -qx 'build-pull' "$tmp/calls" || { echo "deploy-lint: deploy.sh pc did not run docker compose build --pull" >&2; cat "$tmp/calls" >&2; exit 1; }
+[ "$(grep -n 'build-pull\|UNEXPECTED' "$tmp/calls" | head -1 | cut -d: -f2-)" = build-pull ] || { echo "deploy-lint: deploy.sh pc did not build with --pull before docker up" >&2; cat "$tmp/calls" >&2; exit 1; }
 echo "deploy-lint: env parsing ok"
 
 # deploy.sh's empty-value check skips exactly the optional variables. Start from a full valid env (optional
@@ -406,7 +414,7 @@ for site in $(python3 -I -c 'import json; print(*[s["key"] for s in json.load(op
 done
 [ -f "build/lint-stage-$$/Dockerfile" ] && [ -f "build/lint-stage-$$/compose.yml" ] || { echo "deploy-lint: deploy.sh pi did not stage the Dockerfile and compose file" >&2; exit 1; }
 [ ! -e "build/lint-stage-$$/.env" ] || { echo "deploy-lint: deploy.sh pi staged an .env" >&2; exit 1; }
-grep -q 'compose up -d --build --wait' "$tmp/pi-calls" || { echo "deploy-lint: deploy.sh pi did not start the edge with --wait" >&2; exit 1; }
+grep -q 'compose build --pull && docker compose up -d --wait' "$tmp/pi-calls" || { echo "deploy-lint: deploy.sh pi did not build with --pull, then start the edge with --wait" >&2; exit 1; }
 # A site whose Angular output exists is staged from it, not from the placeholder.
 mkdir -p "$tmp/dist/lan/browser"
 echo built >"$tmp/dist/lan/browser/index.html"
