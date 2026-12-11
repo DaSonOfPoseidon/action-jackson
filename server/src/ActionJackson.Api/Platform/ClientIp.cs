@@ -20,25 +20,8 @@ internal sealed record ClientIpFeature(IPAddress Address, bool FromEdge, string?
 
 public static class ClientIp
 {
-    // The address as a rate-limit bucket key. An IPv4-mapped IPv6 address is its IPv4 form, and any other
-    // IPv6 address is cut to its /64, so one host cannot rotate through a whole /64 for fresh buckets.
-    public static string PartitionKey(IPAddress address)
-    {
-        if (address.IsIPv4MappedToIPv6)
-        {
-            address = address.MapToIPv4();
-        }
-
-        if (address.AddressFamily != AddressFamily.InterNetworkV6)
-        {
-            return address.ToString();
-        }
-
-        Span<byte> bytes = stackalloc byte[16];
-        address.TryWriteBytes(bytes, out _);
-        bytes[8..].Clear();
-        return new IPAddress(bytes).ToString();
-    }
+    // The address as a rate-limit bucket key (Core's, which the edge's offline limiter uses too).
+    public static string PartitionKey(IPAddress address) => ActionJackson.Core.Http.RatePolicies.PartitionKey(address);
 
     // A bare IPv4 or IPv6 address and nothing else: no list, port, brackets, scope id or whitespace.
     // IPAddress.TryParse alone accepts several of those (and short forms such as "1"), so the text is

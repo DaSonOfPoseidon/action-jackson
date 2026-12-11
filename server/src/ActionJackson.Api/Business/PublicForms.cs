@@ -49,22 +49,15 @@ internal sealed partial class PublicForms(
         }
 
         var book = await LoadPriceBookAsync(SiteDbContexts.For(services, site), cancellationToken);
-        var errors = CalculateValidator.Validate(input, SiteOptions.For(site), book);
-        if (!errors.IsValid)
+
+        // The validation and the calculation are Core's (PublicCalculations), the same code the edge answers from when the API is down.
+        var outcome = PublicCalculations.Lan(input, SiteOptions.For(site), book);
+        if (outcome.Errors is { } errors)
         {
             return Invalid(errors);
         }
 
-        try
-        {
-            // The public API never sends a discount: the calculator's default is 0.
-            var selection = DropsOnlySelection.From(input!.Runs, input.Services, input.Centralization, input.HasExistingPanel);
-            return TypedResults.Ok(CalculationResponse.From(QuoteCalculator.Calculate(book, selection)));
-        }
-        catch (PricingUnavailableException e)
-        {
-            return Unavailable(e);
-        }
+        return outcome.Unavailable is { } unavailable ? Unavailable(unavailable) : TypedResults.Ok(outcome.Answer!);
     }
 
     public async Task<IResult> CreateConsultationAsync(Site site, HttpContext http, CancellationToken cancellationToken)

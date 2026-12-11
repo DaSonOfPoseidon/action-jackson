@@ -111,18 +111,14 @@ internal sealed partial class PublicForms
             return failure;
         }
 
-        var errors = CarCalculateValidator.Validate(input, CarOptions.Instance, NewestModelYear());
-        if (!errors.IsValid)
-        {
-            return Invalid(errors);
-        }
-
-        // Valid: every member the validator requires is present.
-        var vehicle = VehicleOf(input!.Vehicle!);
-        var chosen = input.Services!.Select(service => service!).ToList();
+        // The validation and the price are Core's (PublicCalculations), the same code the edge answers from when the API is down.
         var db = SiteDbContexts.For(services, Car);
-        var result = await CarPricing.PriceAsync(db, vehicle.Year, vehicle.Make, vehicle.Model, chosen, input.Equipment!, cancellationToken);
-        return TypedResults.Ok(CarCalculationResponse.From(result));
+        var outcome = await PublicCalculations.CarAsync(
+            input,
+            NewestModelYear(),
+            (makeKey, modelKey, token) => CarPricing.LoadAsync(db, makeKey, modelKey, token),
+            cancellationToken);
+        return outcome.Errors is { } errors ? Invalid(errors) : TypedResults.Ok(outcome.Answer!);
     }
 
     public async Task<IResult> CreateCarQuoteAsync(HttpContext http, CancellationToken cancellationToken)
