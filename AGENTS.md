@@ -164,7 +164,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   (`CI=true`) a missing Garage fails them. The endpoint tests use an in-memory store and need no Garage.
 - `Api.Tests` builds a whole application per test class, and docker-mem-guard's default 1 GiB cap was no longer enough for it (it
   peaked near 1 GiB with 830 tests, and the host crashed once the invoice classes were added), so `scripts/dotnet.sh` gives its
-  container 2g, no swap (`AJ_DOTNET_MEMORY` overrides it). Keep a new admin test class on `SharedAdminHost`; the invoice classes are
+  container 3g, no swap (`AJ_DOTNET_MEMORY` overrides it; it peaked at 1.95 GiB with 1560 tests and 2g was killed by the OOM killer). Keep a new admin test class on `SharedAdminHost`; the invoice classes are
   one xunit collection (`InvoiceCollection`) sharing one host.
 - `Edge__Key` (`EDGE_KEY` in `deploy/pc/.env`) is a secret of at least 32 characters, shared with the edge. The API trusts
   `X-Client-IP` only on a request carrying it in `X-Edge-Key`. Unset, nothing forwarded is trusted; set but shorter than 32,
