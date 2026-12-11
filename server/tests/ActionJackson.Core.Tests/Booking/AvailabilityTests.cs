@@ -154,11 +154,4 @@ public class AvailabilityTests
         Assert.Equal(["08:00", "09:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"], answer.Days[1].Starts);
         Assert.Empty(answer.Days[2].Starts);
     }
-
-    [Fact]
-    public void The_longest_booking_is_the_whole_home_install_on_lan_and_an_eight_hour_install_on_car()
-    {
-        Assert.Equal(TimeSpan.FromHours(12), Availability.LongestBooking(Lan));
-        Assert.Equal(TimeSpan.FromHours(8), Availability.LongestBooking(Car));
-    }
 }

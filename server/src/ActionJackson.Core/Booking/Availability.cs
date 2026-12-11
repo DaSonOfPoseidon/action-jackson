@@ -100,26 +100,6 @@ public static class Availability
         return new AvailabilityResponse(BusinessTime.ZoneId, days);
     }
 
-    // The longest a booking of this site can be: the most any kind takes, a request's duration at its maximum. The offline
-    // snapshot holds every appointment that could still run into a start of the last bookable day.
-    public static TimeSpan LongestBooking(BookingForm options)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        var longest = TimeSpan.Zero;
-        foreach (var kind in options.Kinds)
-        {
-            var length = BookingKinds.DurationOf(
-                kind.Value,
-                BookingKinds.TakesDuration(kind.Value) ? options.Limits.DurationMinutes.Max : null);
-            if (length > longest)
-            {
-                longest = length;
-            }
-        }
-
-        return longest;
-    }
-
     // The single value of a query parameter, or null with an error when it is missing, empty or repeated.
     private static string? Single(ValidationErrors errors, Func<string, IReadOnlyList<string?>> values, string name)
     {

@@ -195,6 +195,23 @@ public class EdgeSnapshotTests
         }
     }
 
+    [Fact]
+    public void A_member_given_twice_is_refused_because_the_last_would_silently_win()
+    {
+        var json = Sample().ToJson();
+        var versionTwice = json.Replace("\"version\":1", "\"version\":2,\"version\":1", StringComparison.Ordinal);
+        var bookedTwice = json.Replace("\"booked\":[", "\"booked\":[],\"booked\":[", StringComparison.Ordinal);
+        var timesTwice = json.Replace("\"car-audio\":90", "\"car-audio\":90,\"car-audio\":60", StringComparison.Ordinal);
+
+        Assert.NotEqual(json, versionTwice);
+        Assert.NotEqual(json, bookedTwice);
+        Assert.NotEqual(json, timesTwice);
+        foreach (var text in new[] { versionTwice, bookedTwice, timesTwice })
+        {
+            AssertRefused(text);
+        }
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("null")]

@@ -84,15 +84,16 @@ internal static class BookingData
         return new BookingRules(rows.Openings, rows.Blackouts.ToHashSet(), rows.Held, now, daysAhead);
     }
 
-    // The rows behind BookingRules: every weekday rule, the blackout dates from blackoutsFrom to blackoutsTo, and the blocking
-    // appointments that end after heldFrom and start before heldUntil (their start, end and kind and nothing else). The one
-    // reading of them, for the availability list and for the offline snapshot, which each choose their own window.
+    // The rows behind BookingRules: every weekday rule, the blackout dates from blackoutsFrom (to blackoutsTo when given, else with no
+    // end), and the blocking appointments that end after heldFrom (and start before heldUntil when given): their start, end and kind
+    // and nothing else. The one reading of them, for the availability list and for the offline snapshot, which each choose their own
+    // window.
     internal static async Task<RuleRows> LoadRuleRowsAsync(
         BusinessDbContext db,
         DateOnly blackoutsFrom,
-        DateOnly blackoutsTo,
+        DateOnly? blackoutsTo,
         DateTimeOffset heldFrom,
-        DateTimeOffset heldUntil,
+        DateTimeOffset? heldUntil,
         CancellationToken cancellationToken,
         Guid? excluding = null)
     {
@@ -102,16 +103,22 @@ internal static class BookingData
             .AsNoTracking()
             .Select(rule => new OpeningRule(rule.DayOfWeek, rule.Opens, rule.Closes, rule.SlotMinutes))
             .ToListAsync(cancellationToken);
-        var blackouts = await db.BlackoutDates
+        var blackoutRows = db.BlackoutDates.AsNoTracking().Where(blackout => blackout.Date >= blackoutsFrom);
+        if (blackoutsTo is { } blackoutsEnd)
+        {
+            blackoutRows = blackoutRows.Where(blackout => blackout.Date <= blackoutsEnd);
+        }
+
+        var blackouts = await blackoutRows.Select(blackout => blackout.Date).ToListAsync(cancellationToken);
+        var heldRows = db.Appointments
             .AsNoTracking()
-            .Where(blackout => blackout.Date >= blackoutsFrom && blackout.Date <= blackoutsTo)
-            .Select(blackout => blackout.Date)
-            .ToListAsync(cancellationToken);
-        var held = await db.Appointments
-            .AsNoTracking()
-            .Where(a => blocking.Contains(a.Status) && a.StartsAt < heldUntil && a.EndsAt > heldFrom && a.Id != excluding)
-            .Select(a => new BookedSlot(a.StartsAt, a.EndsAt, a.Kind))
-            .ToListAsync(cancellationToken);
+            .Where(a => blocking.Contains(a.Status) && a.EndsAt > heldFrom && a.Id != excluding);
+        if (heldUntil is { } heldEnd)
+        {
+            heldRows = heldRows.Where(a => a.StartsAt < heldEnd);
+        }
+
+        var held = await heldRows.Select(a => new BookedSlot(a.StartsAt, a.EndsAt, a.Kind)).ToListAsync(cancellationToken);
         return new RuleRows(openings, blackouts, held);
     }
 

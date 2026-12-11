@@ -219,10 +219,11 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   **What is in it** (200, `application/json`, `Cache-Control: no-store`, no rate limit policy, no audit row; like every request it is counted in `core.request_metrics`
   by its route template, status and time, which holds no address):
   `{ version (1), asOf, lan, car }`, each site `{ rules, blackouts, booked, priceBook, laborRate, vehiclePrices, installMinutes }`. `rules` are
-  the weekday opening rules; `blackouts` the blackout dates from Chicago's today to today plus `DaysAhead`; `booked` the blocking appointments
-  (`AppointmentStatuses.Blocking`) that **end after Chicago's midnight of today and start before the midnight after the last day plus the
-  longest booking of the site** (`Availability.LongestBooking`: a start late on the last day may run into the next morning, so the API's own
-  list and the offline one agree at the edge of the window) as exactly `{ startsAt, endsAt, kind }`. Lan has the `priceBook` (the active items of
+  the weekday opening rules; `blackouts` every blackout date from Chicago's today on and `booked` every blocking appointment
+  (`AppointmentStatuses.Blocking`) that **ends after Chicago's midnight of today**, as exactly `{ startsAt, endsAt, kind }`, **both with no
+  upper bound**: the snapshot is used after it was made, while the PC is down, when the booking window has moved on and reaches days that were past
+  its edge at `asOf`, so the edge asks `BookingRules` with the clock of the day it answers on and finds those days' blackouts and held times there
+  (the data is bounded by what can be booked and by the admin's blackout dates; one that ended before today's midnight overlaps no bookable start). Lan has the `priceBook` (the active items of
   `PriceCodes` by code, name, price and deposit threshold, from `PublicForms.LoadPriceBookAsync`, rebuilt by `SiteSnapshot.ToPriceBook()`);
   car has `vehiclePrices` (**every** entry, a turned-off one too, with the keys of its make and model, its parts by code, and its install time
   adjustment: `CarPricing.LoadKeyedEntriesAsync`, the one projection the price also uses, rebuilt by `SiteSnapshot.EntriesFor(makeKey, modelKey)`),
@@ -233,7 +234,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   but its start, end and kind. **How it is read:** each site through its own `BusinessDbContext` in **one repeatable-read snapshot**
   (`ReadSnapshot`), by the same loaders the public endpoints use (`BookingData.LoadRuleRowsAsync`), never copies; `asOf` is the app's
   `TimeProvider` at the start. A database failure is the usual 500 problem. **The contract:** `EdgeSnapshotJson.Options` writes it and
-  `EdgeSnapshot.Read(text)` reads it, strictly: another version, a missing site or member, a member the contract does not have, a different case, a
+  `EdgeSnapshot.Read(text)` reads it, strictly: another version, a missing site or member, a member the contract does not have, a member given twice, a different case, a
   null where a type says none, an enum as a number or an unusable labor rate throws `EdgeSnapshotException`. **The rules the edge applies to it are
   Core's, never copies:** `Availability.Parse`/`Answer` (the availability query's rules and answer, moved out of the API so both use them; a missing
   `kind` is a 400 on `kind`, as it was), `SiteSnapshot.ToBookingRules` (`BookingRules`), `QuoteCalculator`, `VehiclePricing.Price` and

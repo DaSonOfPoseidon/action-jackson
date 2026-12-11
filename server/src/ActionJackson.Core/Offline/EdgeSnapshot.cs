@@ -67,7 +67,7 @@ public sealed class EdgeSnapshotException : Exception
 }
 
 // The JSON rules of the snapshot, for the writer and the reader alike: camelCase members, strict on reading (a member the contract
-// does not have, a member name or an enum name in a different case, a number in a string, a null for a member that is not nullable,
+// does not have, a member given twice (the last would silently win), a member name or an enum name in a different case, a number in a string, a null for a member that is not nullable,
 // a missing member, and an enum as a number or a number in a string are all errors).
 public static class EdgeSnapshotJson
 {
@@ -80,6 +80,7 @@ public static class EdgeSnapshotJson
             PropertyNameCaseInsensitive = false,
             NumberHandling = JsonNumberHandling.Strict,
             UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            AllowDuplicateProperties = false,
             RespectNullableAnnotations = true,
             RespectRequiredConstructorParameters = true,
         };

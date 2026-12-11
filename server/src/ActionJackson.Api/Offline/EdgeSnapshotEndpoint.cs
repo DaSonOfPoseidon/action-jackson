@@ -70,20 +70,19 @@ internal static class EdgeSnapshotReader
 
     private static Task<SiteSnapshot> ReadSiteAsync(BusinessDbContext db, Site site, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        // The booking window is today (Chicago) up to DaysAhead days ahead. The held times are those that can still run into a
-        // start of a bookable day: they end after Chicago's midnight of today, and start before the midnight after the last
-        // day plus the longest booking (a start on the last day may run into the next morning).
+        // Everything from Chicago's midnight of today on, with no upper bound: the snapshot is used after it was made, while the PC is
+        // down, when the booking window has moved on and reaches days that were past its edge at asOf. The blackout dates and the held
+        // times of those days must be there. The data is bounded by what can be booked (the window) and by the admin's blackout dates.
+        // A held time that ended before today's midnight overlaps no start of a bookable day, so it is left out.
         var options = SiteOptions.BookingFor(site);
         var today = BusinessTime.LocalDate(now);
-        var lastDay = today.AddDays(options.Limits.DaysAhead);
         var heldFrom = BusinessTime.StartOfDay(today);
-        var heldUntil = BusinessTime.StartOfDay(lastDay.AddDays(1)) + Availability.LongestBooking(options);
 
         return ReadSnapshot.ExecuteAsync(
             db,
             async token =>
             {
-                var rows = await BookingData.LoadRuleRowsAsync(db, today, lastDay, heldFrom, heldUntil, token);
+                var rows = await BookingData.LoadRuleRowsAsync(db, today, null, heldFrom, null, token);
 
                 // Lan's price book and car's vehicle prices, labor rate and install times: each site is given only what its public
                 // answers read, and the other's parts are empty.

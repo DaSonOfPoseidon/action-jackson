@@ -323,7 +323,7 @@ public class EdgeSnapshotEndpointTests
     }
 
     [DbFact]
-    public async Task Only_the_blocking_appointments_and_blackouts_of_the_window_are_in_it()
+    public async Task Only_the_blocking_appointments_and_blackouts_from_today_on_are_in_it_with_no_upper_bound()
     {
         // Monday 2026-11-23 06:00 in Chicago, the host's clock: today is 2026-11-23, and with 90 days ahead the last day is 2027-02-21.
         await using var owned = await OwnDatabase.Create();
@@ -340,23 +340,22 @@ public class EdgeSnapshotEndpointTests
             await Hold(lan, At(today, 16), 1, status: AppointmentStatus.NoShow);
             await Hold(lan, At(today, 18), 1, status: AppointmentStatus.NeedsReview);
 
-            // In: still running at today's midnight, today, the last day, and the morning after the last day (a start that late on the
-            // last day can run into it).
+            // In: still running at today's midnight, today, the last day, and the days after the last day. The snapshot is used while
+            // the PC is down, after it was made, when the window has moved on: those days are bookable by then.
             await Hold(lan, At(yesterday, 23), 2);
             await Hold(lan, At(today, 10), 1, status: AppointmentStatus.Confirmed);
             await Hold(lan, At(today, 11), 1, status: AppointmentStatus.InProgress);
             await Hold(lan, At(last, 10), 2);
             await Hold(lan, At(last.AddDays(1), 9), 1);
-
-            // Out: past the longest booking after the last day.
             await Hold(lan, At(last.AddDays(1), 13), 1);
-            await Hold(lan, At(last.AddDays(2), 10), 1);
+            await Hold(lan, At(last.AddDays(30), 10), 1);
 
             lan.BlackoutDates.AddRange(
                 new BlackoutDate { Date = yesterday, Reason = "x" },
                 new BlackoutDate { Date = today, Reason = "x" },
                 new BlackoutDate { Date = last, Reason = "x" },
-                new BlackoutDate { Date = last.AddDays(1), Reason = "x" });
+                new BlackoutDate { Date = last.AddDays(1), Reason = "x" },
+                new BlackoutDate { Date = last.AddDays(200), Reason = "x" });
             await lan.SaveChangesAsync();
         }
 
@@ -365,9 +364,48 @@ public class EdgeSnapshotEndpointTests
 
         var starts = snapshot.Lan.Booked.Select(slot => slot.StartsAt).ToList();
         Assert.Equal(
-            [At(yesterday, 23), At(today, 10), At(today, 11), At(last, 10), At(last.AddDays(1), 9)],
+            [At(yesterday, 23), At(today, 10), At(today, 11), At(last, 10), At(last.AddDays(1), 9), At(last.AddDays(1), 13), At(last.AddDays(30), 10)],
             starts);
-        Assert.Equal([today, last], snapshot.Lan.Blackouts);
+        Assert.Equal([today, last, last.AddDays(1), last.AddDays(200)], snapshot.Lan.Blackouts);
+    }
+
+    [DbFact]
+    public async Task Used_later_while_the_pc_is_down_the_snapshot_answers_for_the_days_that_were_past_the_window_when_it_was_made()
+    {
+        await using var owned = await OwnDatabase.Create();
+        var database = owned.Database;
+        var firstOutside = new DateOnly(2027, 2, 22);
+        await using (var lan = database.Lan())
+        {
+            lan.BlackoutDates.Add(new BlackoutDate { Date = firstOutside, Reason = "x" });
+            await Hold(lan, At(firstOutside.AddDays(1), 9), 3);
+            await lan.SaveChangesAsync();
+        }
+
+        using var host = new FormsHost(database);
+        var (snapshot, _, _) = await Fetch(host);
+        var options = SiteOptions.BookingFor(Site.Lan);
+
+        // Two days later, 2027-02-22 and 2027-02-23 are inside the window. What the live endpoint answers then is what the snapshot gives.
+        var later = snapshot.AsOf.AddDays(2);
+        host.Time.Set(later);
+        var query = "from=2027-02-21&to=2027-02-23&kind=survey";
+        using var live = await host.Get($"{Bookings.AvailabilityPath}?{query}");
+        Assert.Equal(HttpStatusCode.OK, live.StatusCode);
+        var parsed = System.Web.HttpUtility.ParseQueryString(query);
+        var offline = Availability.Parse(
+            name => parsed.GetValues(name)?.Select(value => (string?)value).ToArray() ?? [],
+            BusinessTime.LocalDate(later),
+            options).Query!;
+        var answer = Availability.Answer(snapshot.Lan.ToBookingRules(later, options.Limits.DaysAhead), offline);
+
+        Assert.Equal(
+            JsonNode.Parse(await live.Content.ReadAsStringAsync())!.ToJsonString(),
+            JsonNode.Parse(JsonSerializer.Serialize(answer, Web))!.ToJsonString());
+        var days = answer.Days.ToDictionary(day => day.Date, day => day.Starts);
+        Assert.Empty(days["2027-02-22"]);
+        Assert.DoesNotContain("09:00", days["2027-02-23"]);
+        Assert.Contains("13:00", days["2027-02-23"]);
     }
 
     [DbFact]
