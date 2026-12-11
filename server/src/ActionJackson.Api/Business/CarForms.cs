@@ -251,7 +251,7 @@ internal sealed partial class PublicForms
     }
 
     // The newest model year taken: next year by the Chicago date of now.
-    private int NewestModelYear() => BusinessTime.LocalDate(clock.GetUtcNow()).Year + 1;
+    private int NewestModelYear() => BusinessTime.NewestModelYear(clock.GetUtcNow());
 
     private static CarVehicleDetails VehicleOf(VehicleInput vehicle) =>
         new(vehicle.Year!.Value, vehicle.Make!.Trim(), vehicle.Model!.Trim(), Clean(vehicle.Trim));

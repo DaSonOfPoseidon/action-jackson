@@ -1,7 +1,9 @@
+using System.Linq.Expressions;
 using ActionJackson.Core;
 using ActionJackson.Core.Pricing;
 using ActionJackson.Core.Validation;
 using ActionJackson.Data;
+using ActionJackson.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace ActionJackson.Api.Business;
@@ -115,14 +117,27 @@ internal static class CarPricing
         string modelKey,
         CancellationToken cancellationToken)
     {
+        var rows = await LoadKeyedEntriesAsync(db, price => price.MakeKey == makeKey && price.ModelKey == modelKey, cancellationToken);
+        return [.. rows.Select(row => row.Entry)];
+    }
+
+    // The entries a predicate on the row picks (the make and model's, or every one for the offline snapshot), each with the keys
+    // of its make and model, in the order of those keys, the service, the first year and the id. The one projection of an entry
+    // with its parts: the price and the snapshot both read it here. One statement, as above.
+    internal static async Task<List<KeyedVehiclePrice>> LoadKeyedEntriesAsync(
+        BusinessDbContext db,
+        Expression<Func<VehiclePrice, bool>> filter,
+        CancellationToken cancellationToken)
+    {
         var rows = await (
-            from price in db.VehiclePrices.AsNoTracking()
-            where price.MakeKey == makeKey && price.ModelKey == modelKey
+            from price in db.VehiclePrices.AsNoTracking().Where(filter)
             from part in db.VehiclePriceParts.AsNoTracking().Where(p => p.VehiclePriceId == price.Id).DefaultIfEmpty()
             from item in db.CatalogItems.AsNoTracking().Where(i => i.Id == part.CatalogItemId).DefaultIfEmpty()
             select new
             {
                 price.Id,
+                price.MakeKey,
+                price.ModelKey,
                 price.Service,
                 price.YearFrom,
                 price.YearTo,
@@ -143,17 +158,30 @@ internal static class CarPricing
 
         return
         [
-            .. rows.GroupBy(row => row.Id).Select(group =>
-            {
-                var first = group.First();
-                var parts = group
-                    .Where(row => row.ItemId is not null)
-                    .Select(row => new VehiclePriceItem(
-                        new BuilderItem(row.ItemId!.Value, row.Code, row.Name, row.Category, row.UnitLabel, row.Price!.Value, row.UnitType!.Value, row.ItemActive!.Value),
-                        row.Quantity!.Value))
-                    .ToList();
-                return new VehiclePriceEntry(first.Id, first.Service, first.YearFrom, first.YearTo, first.LaborHours, first.IsActive, parts, first.InstallMinutesAdjust);
-            }),
+            .. rows
+                .GroupBy(row => row.Id)
+                .Select(group =>
+                {
+                    var first = group.First();
+                    var parts = group
+                        .Where(row => row.ItemId is not null)
+                        .Select(row => new VehiclePriceItem(
+                            new BuilderItem(row.ItemId!.Value, row.Code, row.Name, row.Category, row.UnitLabel, row.Price!.Value, row.UnitType!.Value, row.ItemActive!.Value),
+                            row.Quantity!.Value))
+                        .ToList();
+                    return new KeyedVehiclePrice(
+                        first.MakeKey,
+                        first.ModelKey,
+                        new VehiclePriceEntry(first.Id, first.Service, first.YearFrom, first.YearTo, first.LaborHours, first.IsActive, parts, first.InstallMinutesAdjust));
+                })
+                .OrderBy(entry => entry.MakeKey, StringComparer.Ordinal)
+                .ThenBy(entry => entry.ModelKey, StringComparer.Ordinal)
+                .ThenBy(entry => entry.Entry.Service, StringComparer.Ordinal)
+                .ThenBy(entry => entry.Entry.YearFrom)
+                .ThenBy(entry => entry.Entry.Id),
         ];
     }
 }
+
+// A vehicle price entry with the keys of its make and model (VehicleKey).
+internal sealed record KeyedVehiclePrice(string MakeKey, string ModelKey, VehiclePriceEntry Entry);

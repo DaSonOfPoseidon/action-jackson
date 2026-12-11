@@ -67,4 +67,15 @@ public class BusinessTimeTests
         Assert.Equal(9, local.Hour);
         Assert.Equal(TimeSpan.FromHours(-5), BusinessTime.ToLocal(new DateTimeOffset(2026, 7, 1, 14, 0, 0, TimeSpan.Zero)).Offset);
     }
+
+    [Theory]
+    [InlineData("2026-12-31T23:00:00-06:00", 2027)]
+    [InlineData("2027-01-01T04:00:00Z", 2027)]
+    [InlineData("2027-01-01T06:30:00Z", 2028)]
+    [InlineData("2026-06-15T12:00:00Z", 2027)]
+    public void The_newest_model_year_is_next_year_by_the_chicago_date(string now, int expected)
+    {
+        // 04:00 UTC on 1 January is still 22:00 on 31 December in Chicago.
+        Assert.Equal(expected, BusinessTime.NewestModelYear(DateTimeOffset.Parse(now, System.Globalization.CultureInfo.InvariantCulture)));
+    }
 }

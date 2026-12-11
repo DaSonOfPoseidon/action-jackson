@@ -35,6 +35,10 @@ public static class BusinessTime
     // The Chicago calendar date of an instant.
     public static DateOnly LocalDate(DateTimeOffset instant) => DateOnly.FromDateTime(ToLocal(instant).DateTime);
 
+    // The newest model year a vehicle may have: next year by the Chicago date of now. The one copy: the car forms, the admin's vehicle
+    // prices and the edge's offline car calculator all ask it.
+    public static int NewestModelYear(DateTimeOffset now) => LocalDate(now).Year + 1;
+
     // The same instant with the Chicago offset, for showing to people and for ISO 8601 text.
     public static DateTimeOffset ToLocal(DateTimeOffset instant) => TimeZoneInfo.ConvertTime(instant, Zone);
 

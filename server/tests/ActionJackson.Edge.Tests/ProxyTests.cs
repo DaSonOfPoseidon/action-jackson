@@ -1,9 +1,17 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace ActionJackson.Edge.Tests;
 
@@ -460,6 +468,105 @@ public class ProxyTests
 
         // The edge is still serving.
         Assert.Equal(HttpStatusCode.OK, (await host.GetAsync("/healthz")).StatusCode);
+    }
+
+    // The API's snapshot for the edge (GET /internal/edge/snapshot) holds the vehicle price list, and the API gives it to anyone with the
+    // edge's key, which this edge adds to every request it forwards. So nothing the edge forwards may reach it: it forwards only /api
+    // and /api/*, and the snapshot is outside /api.
+    [Theory]
+    [InlineData("/internal/edge/snapshot")]
+    [InlineData("/INTERNAL/EDGE/SNAPSHOT")]
+    [InlineData("//internal/edge/snapshot")]
+    [InlineData("/internal/edge/snapshot/")]
+    public async Task A_request_for_the_snapshot_path_is_the_sites_404_and_the_api_never_hears_of_it(string path)
+    {
+        var (host, api) = await StartAsync();
+        await using var _ = host;
+        await using var __ = api;
+
+        var response = await host.GetAsync(path, Lan);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(api.Requests);
+    }
+
+    // A real Kestrel in front of the edge, since TestServer does not resolve dot segments the way a deployed edge's listener does:
+    // a path that climbs out of /api (spelled any way) is resolved before the edge routes it, so the API sees the real path, which
+    // is not /api. Whatever the edge forwards, the API receives only paths under /api.
+    [Theory]
+    [InlineData("/internal/edge/snapshot")]
+    [InlineData("/api/../internal/edge/snapshot")]
+    [InlineData("/api/./../internal/edge/snapshot")]
+    [InlineData("/api/%2e%2e/internal/edge/snapshot")]
+    [InlineData("/api/%2E%2E/internal/edge/snapshot")]
+    [InlineData("/api%2f..%2finternal/edge/snapshot")]
+    [InlineData("/api/..%2finternal/edge/snapshot")]
+    [InlineData("/api/..;/internal/edge/snapshot")]
+    [InlineData("/api//../internal/edge/snapshot")]
+    [InlineData("/api/%252e%252e/internal/edge/snapshot")]
+    [InlineData("//internal/edge/snapshot")]
+    public async Task No_spelling_of_the_snapshot_path_reaches_the_api_through_a_real_listener(string target)
+    {
+        await using var api = await FakeApi.StartAsync();
+        using var root = new WebRoot().WithSites("lan");
+        var key = EdgeHost.NewKey();
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Edge:Key"] = key,
+            ["Edge:ApiUrl"] = api.Url,
+            ["Edge:WebRoot"] = root.Path,
+            ["Edge:TunnelPort"] = "9",
+        });
+        builder.AddEdge();
+        await using var app = builder.Build();
+        app.UseEdge();
+        await app.StartAsync();
+        var port = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()).Port;
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port);
+        await using var stream = client.GetStream();
+        var request = $"GET {target} HTTP/1.1\r\nHost: {Lan}\r\nConnection: close\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(request));
+        using var reader = new StreamReader(stream, Encoding.ASCII);
+        var response = await reader.ReadToEndAsync();
+        await app.StopAsync();
+
+        // Whatever the edge answered (a Kestrel refusal, the site's 404, or a forward under /api), the API was never asked for the
+        // snapshot or for any path outside /api. (A path like /api/..%2finternal is one segment under /api: the API 404s it.)
+        Assert.StartsWith("HTTP/1.1 ", response, StringComparison.Ordinal);
+        Assert.All(api.Requests, received =>
+        {
+            Assert.True(received.Path == "/api" || received.Path.StartsWith("/api/", StringComparison.Ordinal), received.Path);
+        });
+        Assert.DoesNotContain(
+            api.Requests,
+            received => string.Equals(Resolve(received.Path), "/internal/edge/snapshot", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // The path as a server would resolve it: "." and ".." segments removed, an empty segment dropped.
+    private static string Resolve(string path)
+    {
+        var parts = new List<string>();
+        foreach (var segment in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (segment == "..")
+            {
+                if (parts.Count > 0)
+                {
+                    parts.RemoveAt(parts.Count - 1);
+                }
+            }
+            else if (segment != ".")
+            {
+                parts.Add(segment);
+            }
+        }
+
+        return "/" + string.Join('/', parts);
     }
 
     private static async Task AssertOfflineAsync(HttpResponseMessage response)

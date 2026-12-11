@@ -1,0 +1,355 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ActionJackson.Core.Booking;
+using ActionJackson.Core.Offline;
+using ActionJackson.Core.Pricing;
+using ActionJackson.Core.Tests.Pricing;
+using ActionJackson.Core.Validation;
+
+namespace ActionJackson.Core.Tests.Offline;
+
+public class EdgeSnapshotTests
+{
+    private static readonly DateTimeOffset AsOf = new(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);
+
+    private static SiteSnapshot Site(
+        IReadOnlyList<SnapshotCatalogItem>? prices = null,
+        decimal? laborRate = null,
+        IReadOnlyList<SnapshotVehiclePrice>? vehiclePrices = null,
+        IReadOnlyDictionary<string, int>? installMinutes = null)
+    {
+        var start = BusinessTime.ToInstant(new DateOnly(2026, 11, 24), new TimeOnly(11, 0));
+        return new SiteSnapshot(
+            [new OpeningRule(2, new TimeOnly(8, 0), new TimeOnly(18, 0), 60)],
+            [new DateOnly(2026, 12, 25)],
+            [new BookedSlot(start, start.AddHours(2), BookingKinds.Survey)],
+            prices ?? [],
+            laborRate,
+            vehiclePrices ?? [],
+            installMinutes);
+    }
+
+    private static EdgeSnapshot Sample() =>
+        new(
+            EdgeSnapshot.CurrentVersion,
+            AsOf,
+            Site(SnapshotCatalogItem.Of(PriceBooks.Seeded())),
+            Site(
+                laborRate: 62.5m,
+                vehiclePrices: [CivicPrice()],
+                installMinutes: new Dictionary<string, int> { ["car-audio"] = 90, ["remote-start"] = 120 }));
+
+    private static SnapshotVehiclePrice CivicPrice(bool active = true, bool partActive = true) =>
+        new(
+            "honda",
+            "civic",
+            "car-audio",
+            2018,
+            2022,
+            2.5m,
+            active,
+            30,
+            [new SnapshotVehiclePart("HEAD-UNIT", "Head unit", "Parts", "each", 199.99m, CatalogUnitType.PerUnit, partActive, 1m)]);
+
+    private static JsonObject Json(EdgeSnapshot snapshot) => JsonNode.Parse(snapshot.ToJson())!.AsObject();
+
+    private static void AssertRefused(string json) => Assert.ThrowsAny<EdgeSnapshotException>(() => EdgeSnapshot.Read(json));
+
+    [Fact]
+    public void A_snapshot_survives_a_round_trip_unchanged()
+    {
+        var json = Sample().ToJson();
+
+        var read = EdgeSnapshot.Read(json);
+
+        Assert.Equal(json, read.ToJson());
+        Assert.Equal(1, read.Version);
+        Assert.Equal(AsOf, read.AsOf);
+        Assert.Equal(62.5m, read.Car.LaborRate);
+        Assert.Null(read.Lan.LaborRate);
+        Assert.Null(read.Lan.InstallMinutes);
+        Assert.Equal(90, read.Car.InstallMinutes!["car-audio"]);
+    }
+
+    [Fact]
+    public void The_text_has_exactly_the_members_of_the_contract_and_no_ids_or_customer_data()
+    {
+        var root = Json(Sample());
+
+        Assert.Equal(["version", "asOf", "lan", "car"], root.Select(member => member.Key));
+        var lan = root["lan"]!.AsObject();
+        Assert.Equal(
+            ["rules", "blackouts", "booked", "priceBook", "laborRate", "vehiclePrices", "installMinutes"],
+            lan.Select(member => member.Key));
+        Assert.Equal(["startsAt", "endsAt", "kind"], lan["booked"]![0]!.AsObject().Select(member => member.Key));
+        Assert.Equal(["code", "name", "price", "thresholdAmount"], lan["priceBook"]![0]!.AsObject().Select(member => member.Key));
+        Assert.Equal(["dayOfWeek", "opens", "closes", "slotMinutes"], lan["rules"]![0]!.AsObject().Select(member => member.Key));
+        var price = root["car"]!["vehiclePrices"]![0]!.AsObject();
+        Assert.Equal(
+            ["makeKey", "modelKey", "service", "yearFrom", "yearTo", "laborHours", "isActive", "installMinutesAdjust", "parts"],
+            price.Select(member => member.Key));
+        Assert.Equal(
+            ["code", "name", "category", "unitLabel", "price", "unitType", "isActive", "quantity"],
+            price["parts"]![0]!.AsObject().Select(member => member.Key));
+        Assert.DoesNotContain("\"id\"", Sample().ToJson(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Dates_times_money_and_enums_have_a_plain_text_form()
+    {
+        var json = Sample().ToJson();
+
+        Assert.Contains("\"opens\":\"08:00:00\"", json);
+        Assert.Contains("\"blackouts\":[\"2026-12-25\"]", json);
+        Assert.Contains("\"laborRate\":62.5", json);
+        Assert.Contains("\"unitType\":\"PerUnit\"", json);
+        Assert.Contains("\"priceBook\":[", json);
+    }
+
+    [Fact]
+    public void Another_version_is_refused()
+    {
+        var root = Json(Sample());
+        root["version"] = 2;
+
+        AssertRefused(root.ToJsonString());
+        root["version"] = 0;
+        AssertRefused(root.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("lan")]
+    [InlineData("car")]
+    [InlineData("version")]
+    [InlineData("asOf")]
+    public void A_missing_member_at_the_top_is_refused(string member)
+    {
+        var root = Json(Sample());
+        root.Remove(member);
+
+        AssertRefused(root.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("rules")]
+    [InlineData("blackouts")]
+    [InlineData("booked")]
+    [InlineData("priceBook")]
+    [InlineData("laborRate")]
+    [InlineData("vehiclePrices")]
+    [InlineData("installMinutes")]
+    public void A_missing_member_of_a_site_is_refused(string member)
+    {
+        var root = Json(Sample());
+        root["car"]!.AsObject().Remove(member);
+
+        AssertRefused(root.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("lan")]
+    [InlineData("rules")]
+    [InlineData("blackouts")]
+    [InlineData("booked")]
+    [InlineData("priceBook")]
+    [InlineData("vehiclePrices")]
+    public void A_null_where_the_type_says_none_is_refused(string member)
+    {
+        var root = Json(Sample());
+        if (member == "lan")
+        {
+            root["lan"] = null;
+        }
+        else
+        {
+            root["lan"]![member] = null;
+        }
+
+        AssertRefused(root.ToJsonString());
+    }
+
+    [Fact]
+    public void A_null_item_in_a_list_is_refused()
+    {
+        var root = Json(Sample());
+        root["lan"]!["booked"]!.AsArray().Add(null);
+
+        AssertRefused(root.ToJsonString());
+    }
+
+    [Fact]
+    public void An_unknown_member_is_refused_wherever_it_is()
+    {
+        var atRoot = Json(Sample());
+        atRoot["extra"] = 1;
+        var inSite = Json(Sample());
+        inSite["lan"]!["customers"] = new JsonArray();
+        var inSlot = Json(Sample());
+        inSlot["lan"]!["booked"]![0]!["email"] = "a@example.test";
+        var inPart = Json(Sample());
+        inPart["car"]!["vehiclePrices"]![0]!["parts"]![0]!["id"] = Guid.NewGuid();
+
+        foreach (var json in new[] { atRoot, inSite, inSlot, inPart })
+        {
+            AssertRefused(json.ToJsonString());
+        }
+    }
+
+    [Fact]
+    public void A_member_given_twice_is_refused_because_the_last_would_silently_win()
+    {
+        var json = Sample().ToJson();
+        var versionTwice = json.Replace("\"version\":1", "\"version\":2,\"version\":1", StringComparison.Ordinal);
+        var bookedTwice = json.Replace("\"booked\":[", "\"booked\":[],\"booked\":[", StringComparison.Ordinal);
+        var timesTwice = json.Replace("\"car-audio\":90", "\"car-audio\":90,\"car-audio\":60", StringComparison.Ordinal);
+
+        Assert.NotEqual(json, versionTwice);
+        Assert.NotEqual(json, bookedTwice);
+        Assert.NotEqual(json, timesTwice);
+        foreach (var text in new[] { versionTwice, bookedTwice, timesTwice })
+        {
+            AssertRefused(text);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("{")]
+    [InlineData("{\"version\":1")]
+    [InlineData("not json")]
+    [InlineData("{}")]
+    public void Malformed_or_empty_text_is_refused(string text) => AssertRefused(text);
+
+    [Fact]
+    public void A_member_in_the_wrong_case_a_number_in_a_string_or_an_enum_number_is_refused()
+    {
+        var upper = Sample().ToJson().Replace("\"version\"", "\"Version\"", StringComparison.Ordinal);
+        var textVersion = Sample().ToJson().Replace("\"version\":1", "\"version\":\"1\"", StringComparison.Ordinal);
+        var enumNumber = Sample().ToJson().Replace("\"unitType\":\"PerUnit\"", "\"unitType\":2", StringComparison.Ordinal);
+        var enumName = Sample().ToJson().Replace("\"unitType\":\"PerUnit\"", "\"unitType\":\"Nonsense\"", StringComparison.Ordinal);
+        var enumLower = Sample().ToJson().Replace("\"unitType\":\"PerUnit\"", "\"unitType\":\"perUnit\"", StringComparison.Ordinal);
+        var enumUpper = Sample().ToJson().Replace("\"unitType\":\"PerUnit\"", "\"unitType\":\"PERUNIT\"", StringComparison.Ordinal);
+        var enumNumberText = Sample().ToJson().Replace("\"unitType\":\"PerUnit\"", "\"unitType\":\"2\"", StringComparison.Ordinal);
+        var enumNull = Sample().ToJson().Replace("\"unitType\":\"PerUnit\"", "\"unitType\":null", StringComparison.Ordinal);
+
+        foreach (var json in new[] { upper, textVersion, enumNumber, enumName, enumLower, enumUpper, enumNumberText, enumNull })
+        {
+            AssertRefused(json);
+        }
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-5")]
+    [InlineData("50.123")]
+    [InlineData("99999999999")]
+    public void An_unusable_labor_rate_is_refused(string rate)
+    {
+        var json = Sample().ToJson().Replace("\"laborRate\":62.5", $"\"laborRate\":{rate}", StringComparison.Ordinal);
+
+        AssertRefused(json);
+    }
+
+    [Fact]
+    public void The_price_book_is_built_back_by_the_one_price_book_and_prices_like_the_original()
+    {
+        var original = PriceBooks.Seeded(prices => prices[PriceCodes.Cat6] = 133.35m, PriceCodes.LooseTermination);
+        var site = Site(SnapshotCatalogItem.Of(original));
+
+        var rebuilt = EdgeSnapshot.Read(new EdgeSnapshot(1, AsOf, site, Site()).ToJson()).Lan.ToPriceBook();
+
+        Assert.Equal(original.Entries.Count, rebuilt.Entries.Count);
+        foreach (var entry in original.Entries)
+        {
+            var again = rebuilt.Find(entry.Code)!;
+            Assert.Equal(entry.Price, again.Price);
+            Assert.Equal(entry.Name, again.Name);
+            Assert.Equal(entry.ThresholdAmount, again.ThresholdAmount);
+        }
+
+        Assert.False(rebuilt.Has(PriceCodes.LooseTermination));
+        Assert.NotNull(rebuilt.DropsDeposit);
+        Assert.Equal(original.DropsDeposit!.Threshold, rebuilt.DropsDeposit!.Threshold);
+    }
+
+    [Fact]
+    public void The_items_of_a_book_are_listed_by_code_so_the_same_book_is_the_same_text()
+    {
+        var codes = SnapshotCatalogItem.Of(PriceBooks.Seeded()).Select(item => item.Code).ToList();
+
+        Assert.Equal(codes.Order(StringComparer.Ordinal), codes);
+        Assert.Equal(PriceCodes.All.Count, codes.Count);
+    }
+
+    [Fact]
+    public void A_deposit_threshold_survives_the_round_trip()
+    {
+        var site = Site(SnapshotCatalogItem.Of(PriceBooks.Seeded()));
+        var read = EdgeSnapshot.Read(new EdgeSnapshot(1, AsOf, site, Site()).ToJson());
+
+        var deposit = read.Lan.ToPriceBook().DropsDeposit!;
+
+        Assert.Equal(100m, deposit.Threshold);
+        Assert.Equal(20m, deposit.Amount);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void Vehicle_entries_price_the_same_before_and_after_the_round_trip(bool active, bool partActive)
+    {
+        var services = CarOptions.Instance.Quote.Services;
+        var snapshot = new EdgeSnapshot(1, AsOf, Site(), Site(laborRate: 62.5m, vehiclePrices: [CivicPrice(active, partActive)]));
+        var read = EdgeSnapshot.Read(snapshot.ToJson());
+
+        var direct = VehiclePricing.Price(2020, ["car-audio"], "we-supply", snapshot.Car.EntriesFor("honda", "civic"), services, 62.5m);
+        var viaText = VehiclePricing.Price(2020, ["car-audio"], "we-supply", read.Car.EntriesFor("honda", "civic"), services, read.Car.LaborRate);
+
+        Assert.Equal(active && partActive, viaText.Priced);
+        Assert.Equal(CarCalculationResponse.From(direct), CarCalculationResponse.From(viaText), new ResponseComparer());
+        if (viaText.Priced)
+        {
+            // 199.99 for the head unit and 2.5 hours at 62.50.
+            Assert.Equal(356.24m, viaText.Calculation!.Total);
+        }
+    }
+
+    [Fact]
+    public void Entries_are_found_by_the_keys_of_the_make_and_model_and_carry_the_install_adjustment()
+    {
+        var site = Site(vehiclePrices: [CivicPrice()]);
+
+        Assert.Single(site.EntriesFor("honda", "civic"));
+        Assert.Equal(30, site.EntriesFor("honda", "civic")[0].InstallMinutesAdjust);
+        Assert.Empty(site.EntriesFor("honda", "accord"));
+        Assert.Empty(site.EntriesFor("Honda", "civic"));
+        Assert.Empty(site.EntriesFor(string.Empty, string.Empty));
+    }
+
+    [Fact]
+    public void The_booking_rules_built_from_a_site_answer_like_rules_built_by_hand()
+    {
+        var site = Site();
+        var query = Availability.Parse(
+            name => name switch { "from" => ["2026-11-24"], "to" => ["2026-11-24"], "kind" => [BookingKinds.Survey], _ => [] },
+            new DateOnly(2026, 11, 23),
+            SiteOptions.BookingFor(Core.Site.Lan)).Query!;
+
+        var answer = Availability.Answer(site.ToBookingRules(AsOf, 90), query);
+
+        // Tuesday 2026-11-24 is open 08:00 to 18:00 and the two-hour survey at 11:00 holds 11:00 to 13:00.
+        Assert.Equal(["08:00", "09:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"], answer.Days.Single().Starts);
+    }
+
+    // The answers are records with lists, which have no value equality: compare their JSON.
+    private sealed class ResponseComparer : IEqualityComparer<CarCalculationResponse>
+    {
+        public bool Equals(CarCalculationResponse? x, CarCalculationResponse? y) =>
+            JsonSerializer.Serialize(x) == JsonSerializer.Serialize(y);
+
+        public int GetHashCode(CarCalculationResponse obj) => JsonSerializer.Serialize(obj).GetHashCode(StringComparison.Ordinal);
+    }
+}

@@ -8,6 +8,9 @@ using Npgsql;
 
 namespace ActionJackson.Api.Business;
 
+// What BookingData.LoadRuleRowsAsync read: the weekday rules, the blackout dates and the held (blocking) times.
+internal sealed record RuleRows(IReadOnlyList<OpeningRule> Openings, IReadOnlyList<DateOnly> Blackouts, IReadOnlyList<BookedSlot> Held);
+
 // What the public booking and the admin's appointment changes share, so there is one copy: the day lock, the
 // rules loaded for BookingRules, the database's refusals and their 409 answers, and the deadlock retry's test.
 internal static class BookingData
@@ -77,23 +80,46 @@ internal static class BookingData
     {
         var from = BusinessTime.StartOfDay(first).AddDays(-1);
         var until = BusinessTime.StartOfDay(last.AddDays(1)).AddDays(1);
+        var rows = await LoadRuleRowsAsync(db, first, last, from, until, cancellationToken, excluding);
+        return new BookingRules(rows.Openings, rows.Blackouts.ToHashSet(), rows.Held, now, daysAhead);
+    }
+
+    // The rows behind BookingRules: every weekday rule, the blackout dates from blackoutsFrom (to blackoutsTo when given, else with no
+    // end), and the blocking appointments that end after heldFrom (and start before heldUntil when given): their start, end and kind
+    // and nothing else. The one reading of them, for the availability list and for the offline snapshot, which each choose their own
+    // window.
+    internal static async Task<RuleRows> LoadRuleRowsAsync(
+        BusinessDbContext db,
+        DateOnly blackoutsFrom,
+        DateOnly? blackoutsTo,
+        DateTimeOffset heldFrom,
+        DateTimeOffset? heldUntil,
+        CancellationToken cancellationToken,
+        Guid? excluding = null)
+    {
         AppointmentStatus[] blocking = [.. AppointmentStatuses.Blocking];
 
         var openings = await db.AvailabilityRules
             .AsNoTracking()
             .Select(rule => new OpeningRule(rule.DayOfWeek, rule.Opens, rule.Closes, rule.SlotMinutes))
             .ToListAsync(cancellationToken);
-        var blackouts = await db.BlackoutDates
+        var blackoutRows = db.BlackoutDates.AsNoTracking().Where(blackout => blackout.Date >= blackoutsFrom);
+        if (blackoutsTo is { } blackoutsEnd)
+        {
+            blackoutRows = blackoutRows.Where(blackout => blackout.Date <= blackoutsEnd);
+        }
+
+        var blackouts = await blackoutRows.Select(blackout => blackout.Date).ToListAsync(cancellationToken);
+        var heldRows = db.Appointments
             .AsNoTracking()
-            .Where(blackout => blackout.Date >= first && blackout.Date <= last)
-            .Select(blackout => blackout.Date)
-            .ToListAsync(cancellationToken);
-        var held = await db.Appointments
-            .AsNoTracking()
-            .Where(a => blocking.Contains(a.Status) && a.StartsAt < until && a.EndsAt > from && a.Id != excluding)
-            .Select(a => new BookedSlot(a.StartsAt, a.EndsAt, a.Kind))
-            .ToListAsync(cancellationToken);
-        return new BookingRules(openings, blackouts.ToHashSet(), held, now, daysAhead);
+            .Where(a => blocking.Contains(a.Status) && a.EndsAt > heldFrom && a.Id != excluding);
+        if (heldUntil is { } heldEnd)
+        {
+            heldRows = heldRows.Where(a => a.StartsAt < heldEnd);
+        }
+
+        var held = await heldRows.Select(a => new BookedSlot(a.StartsAt, a.EndsAt, a.Kind)).ToListAsync(cancellationToken);
+        return new RuleRows(openings, blackouts, held);
     }
 
     // Held until the transaction ends: two writes for one Chicago date take turns.

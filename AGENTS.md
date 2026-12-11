@@ -164,7 +164,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   (`CI=true`) a missing Garage fails them. The endpoint tests use an in-memory store and need no Garage.
 - `Api.Tests` builds a whole application per test class, and docker-mem-guard's default 1 GiB cap was no longer enough for it (it
   peaked near 1 GiB with 830 tests, and the host crashed once the invoice classes were added), so `scripts/dotnet.sh` gives its
-  container 2g, no swap (`AJ_DOTNET_MEMORY` overrides it). Keep a new admin test class on `SharedAdminHost`; the invoice classes are
+  container 3g, no swap (`AJ_DOTNET_MEMORY` overrides it; it peaked at 1.95 GiB with 1560 tests and 2g was killed by the OOM killer). Keep a new admin test class on `SharedAdminHost`; the invoice classes are
   one xunit collection (`InvoiceCollection`) sharing one host.
 - `Edge__Key` (`EDGE_KEY` in `deploy/pc/.env`) is a secret of at least 32 characters, shared with the edge. The API trusts
   `X-Client-IP` only on a request carrying it in `X-Edge-Key`. Unset, nothing forwarded is trusted; set but shorter than 32,
@@ -207,6 +207,39 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   failure in one is logged and the rest still run, and it is tried again at the next run; it never stops the API. The time is the app's
   `TimeProvider`. The indexes it uses are `ix_page_views_site_at`, `ix_web_vitals_site_at`, `ix_request_metrics_at`,
   `ix_client_errors_last_seen`, `ix_server_errors_last_seen`, `ix_email_outbox_status_sent_at` and `ix_edge_receipts_created_at`.
+- Edge snapshot (`Offline/EdgeSnapshotEndpoint.cs`; the contract is Core's `Offline/EdgeSnapshot.cs`): `GET /internal/edge/snapshot` is what the
+  edge will answer the public reads from while the PC is down (unit 21b builds that; this is the API's half). **Who may ask:** only a request
+  with exactly one valid `X-Edge-Key` (`context.IsFromEdge()`, the middleware's `FromEdge`). Anything else (no key, a wrong or empty one, two
+  keys, a request when `Edge:Key` is unset, any method) is a **404 that reads nothing**, the same answer as a path that is not mapped, never a
+  401, so the path is not advertised; a valid key on any method but GET is a 405. The admin's cookie authentication never runs for it (`NoCookieAuthentication`), so an unkeyed request
+  that carries the admin cookie reads no account and renews or clears no cookie. **The path is outside `/api` on purpose:** the edge proxies
+  only `/api` and `/api/*` and adds its own key to every request it forwards, so a route under `/api` that trusted the key would be open to
+  anyone through the edge; `ProxyTests` sends every spelling of the path (dot segments, encoded dots and slashes) through a real Kestrel edge
+  and checks the API never receives a path outside `/api`. The only routes outside `/api` are `/healthz` and this one (a test lists them).
+  **What is in it** (200, `application/json`, `Cache-Control: no-store`, no rate limit policy, no audit row; like every request it is counted in `core.request_metrics`
+  by its route template, status and time, which holds no address):
+  `{ version (1), asOf, lan, car }`, each site `{ rules, blackouts, booked, priceBook, laborRate, vehiclePrices, installMinutes }`. `rules` are
+  the weekday opening rules; `blackouts` every blackout date from Chicago's today on and `booked` every blocking appointment
+  (`AppointmentStatuses.Blocking`) that **ends after Chicago's midnight of today**, as exactly `{ startsAt, endsAt, kind }`, **both with no
+  upper bound**: the snapshot is used after it was made, while the PC is down, when the booking window has moved on and reaches days that were past
+  its edge at `asOf`, so the edge asks `BookingRules` with the clock of the day it answers on and finds those days' blackouts and held times there
+  (the data is bounded by what can be booked and by the admin's blackout dates; one that ended before today's midnight overlaps no bookable start). Lan has the `priceBook` (the active items of
+  `PriceCodes` by code, name, price and deposit threshold, from `PublicForms.LoadPriceBookAsync`, rebuilt by `SiteSnapshot.ToPriceBook()`);
+  car has `vehiclePrices` (**every** entry, a turned-off one too, with the keys of its make and model, its parts by code, and its install time
+  adjustment: `CarPricing.LoadKeyedEntriesAsync`, the one projection the price also uses, rebuilt by `SiteSnapshot.EntriesFor(makeKey, modelKey)`),
+  `laborRate` (`LaborRate.FromSettings`, null when missing or unusable) and `installMinutes` (**every contract service's time as
+  `CarInstallLength.BaseMinutes` reads it**: a missing or unusable stored value is already the contract's default). The other site's parts are
+  empty or null (lan's `laborRate` is null: no public lan answer reads it). **Never in it:** an id (catalog, vehicle price, appointment,
+  customer), a customer, email, phone, name, note, quote, request or invoice number, an address, a blackout reason, or anything of an appointment
+  but its start, end and kind. **How it is read:** each site through its own `BusinessDbContext` in **one repeatable-read snapshot**
+  (`ReadSnapshot`), by the same loaders the public endpoints use (`BookingData.LoadRuleRowsAsync`), never copies; `asOf` is the app's
+  `TimeProvider` at the start. A database failure is the usual 500 problem. **The contract:** `EdgeSnapshotJson.Options` writes it and
+  `EdgeSnapshot.Read(text)` reads it, strictly: another version, a missing site or member, a member the contract does not have, a member given twice, a different case, a
+  null where a type says none, an enum as a number or an unusable labor rate throws `EdgeSnapshotException`. **The rules the edge applies to it are
+  Core's, never copies:** `Availability.Parse`/`Answer` (the availability query's rules and answer, moved out of the API so both use them; a missing
+  `kind` is a 400 on `kind`, as it was), `SiteSnapshot.ToBookingRules` (`BookingRules`), `QuoteCalculator`, `VehiclePricing.Price` and
+  `PricingResponse`, `CalculationResponse` and `CarCalculationResponse` (also moved to Core, unchanged in JSON). Tests compare the offline
+  answers with the endpoints' for the same data.
 - Admin auth (`/api/admin/*`): ASP.NET Core Identity on the `core` tables, roles `admin` and `superadmin` (`AdminRoles`). The
   session is the cookie `__Host-aj-admin` (HttpOnly, Secure, SameSite=Strict, no Expires, 8 hours sliding). It is Secure only,
   so the admin works only over https, i.e. through the tunnel; the LAN edge on plain http cannot sign in, by design. Every
