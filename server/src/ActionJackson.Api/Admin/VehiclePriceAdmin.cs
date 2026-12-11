@@ -738,7 +738,7 @@ public sealed class VehiclePriceAdmin(
     private static string ServiceLabel(string service) => CarOptions.Instance.Quote.Services.LabelOf(service) ?? service;
 
     // The newest model year taken: next year by the Chicago date of now.
-    private int NewestModelYear() => BusinessTime.LocalDate(clock.GetUtcNow()).Year + 1;
+    private int NewestModelYear() => BusinessTime.NewestModelYear(clock.GetUtcNow());
 
     // Only the car site has a price list: lan has the table, empty and unused, and no route.
     internal static bool TryRoute(string site, out Site parsed) =>

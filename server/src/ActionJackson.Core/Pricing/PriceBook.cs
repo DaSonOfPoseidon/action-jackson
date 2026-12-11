@@ -84,6 +84,9 @@ public sealed class PriceBook
         }
     }
 
+    // The items the book holds (active, and in PriceCodes), by code.
+    public IReadOnlyCollection<CatalogEntry> Entries => items.Values;
+
     public CatalogEntry? Find(string code) => items.GetValueOrDefault(code);
 
     public bool Has(string code) => items.ContainsKey(code);

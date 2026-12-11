@@ -87,6 +87,11 @@ public static class ClientIp
         ?? context.Connection.RemoteIpAddress
         ?? IPAddress.None;
 
+    // Whether this request carried exactly one valid X-Edge-Key: the one test of "this is the edge, or something that holds its key".
+    // False without the middleware, and for every request when Edge:Key is not set. Never read from a header.
+    public static bool IsFromEdge(this HttpContext context) =>
+        context.Features.Get<IClientIpFeature>()?.FromEdge == true;
+
     // The visitor's country, or null (a request with no valid edge key, no header, or one that is not a known
     // two-letter code). It is an approximation from the CDN, never a stored address.
     public static string? GetClientCountry(this HttpContext context) =>

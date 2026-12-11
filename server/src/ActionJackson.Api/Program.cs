@@ -1,5 +1,6 @@
 using ActionJackson.Api.Admin;
 using ActionJackson.Api.Business;
+using ActionJackson.Api.Offline;
 using ActionJackson.Api.Platform;
 using ActionJackson.Api.Telemetry;
 using ActionJackson.Core;
@@ -82,9 +83,14 @@ app.MapGet("/healthz", async (IConfiguration configuration, ILoggerFactory logge
 });
 
 // The public forms of the lan site (/api/lan/consultations, /api/lan/quotes/*, availability and appointments) and of
-// the car site (the same, but its quote is a request and it has no /quotes/pricing or /quotes/calculate yet).
+// the car site (the same, but its quote is a request unless the vehicle is on the price list, and it has no /quotes/pricing:
+// the vehicle price list is never published).
 app.MapPublicForms(Site.Lan);
 app.MapPublicForms(Site.Car);
+
+// What the edge answers the public reads from while the PC is down. Outside /api on purpose (the edge forwards only /api, with its
+// own key on every request) and answered only to a request with a valid edge key.
+app.MapEdgeSnapshot();
 
 // The telemetry beacon of every public site, /api/{site}/beacon: page views, web vitals and browser errors.
 app.MapBeacon();
