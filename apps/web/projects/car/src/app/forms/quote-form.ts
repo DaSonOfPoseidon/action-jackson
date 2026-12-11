@@ -79,6 +79,8 @@ function parseAnswer(body: unknown): Answer | null {
 // What the confirmation shows of the 201: the number, and what the API said of the price (only what it did send).
 interface Created {
   readonly number: string;
+  // The email the quote was made with, for the booking page to prefill (kept in the router's state, never in a URL).
+  readonly email: string;
   // True for a quote that was priced, false for one that is a request, null when the answer said neither.
   readonly priced: boolean | null;
   readonly total: number | null;
@@ -381,6 +383,9 @@ interface Created {
           @if (quote.deposit !== null && quote.deposit > 0) {
             <p class="qf-amount">{{ t.deposit }} <strong>{{ money(quote.deposit) }}</strong></p>
           }
+          @if (quote.number) {
+            <a class="btn" routerLink="/book" [queryParams]="{ quote: quote.number }" [state]="{ email: quote.email }">{{ t.book }}</a>
+          }
           <a class="btn ghost" routerLink="/">{{ t.home }}</a>
         </div>
       }
@@ -618,8 +623,10 @@ export class QuoteForm {
     this.errors.sent();
     this.status.set({ kind: 'sending' });
     try {
-      const answer = await firstValueFrom(this.api.post<Record<string, unknown> | null>('quotes', this.payload()));
-      this.created.set(this.createdFrom(answer));
+      // What was sent is what the confirmation passes on: the email field stays editable while the request is out.
+      const body = this.payload();
+      const answer = await firstValueFrom(this.api.post<Record<string, unknown> | null>('quotes', body));
+      this.created.set(this.createdFrom(answer, body.customer.email));
       this.sent.set(true);
       this.status.set({ kind: 'sent' });
       afterNextRender(() => this.sentHeading()?.nativeElement.focus(), { injector: this.injector });
@@ -635,16 +642,16 @@ export class QuoteForm {
 
   // Only what the answer really holds: a number that is not eight digits, or an amount that is not a number, is left out (never
   // replaced by 0). The total is the quote's only when the API says it was priced: a request has no price.
-  private createdFrom(answer: Record<string, unknown> | null): Created {
+  private createdFrom(answer: Record<string, unknown> | null, email: string): Created {
     const number = typeof answer?.['quoteNumber'] === 'string' && DOCUMENT_NUMBER.test(answer['quoteNumber']) ? answer['quoteNumber'] : '';
     const amount = (value: unknown): number | null => (isNumber(value) ? value : null);
     const priced = typeof answer?.['priced'] === 'boolean' ? answer['priced'] : null;
-    return { number, priced, total: priced === true ? amount(answer?.['total']) : null, deposit: amount(answer?.['deposit']) };
+    return { number, email, priced, total: priced === true ? amount(answer?.['total']) : null, deposit: amount(answer?.['deposit']) };
   }
 
   // What the API accepts: text is trimmed (the API trims too), optional fields left empty are left out, the year is a number, the
   // services go in the contract's order, and the trap field is always sent.
-  private payload(): object {
+  private payload() {
     const model = this.model();
     const text = (value: string): string | undefined => value.trim() || undefined;
     return {

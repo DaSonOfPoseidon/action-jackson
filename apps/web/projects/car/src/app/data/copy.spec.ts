@@ -1,6 +1,8 @@
 import { SITE_META } from '@aj/shared';
-import { ABOUT, ABOUT_META, BOOKING_FAQ, HOLDING_PAGES, HOME, HOME_FAQS, HOME_META, NOT_FOUND, PLACEHOLDER, PRICE_LIST_FAQ, WHO_FAQ } from './copy';
-import { CONSULTATION, FIELDS, GET_STARTED_PAGE, MESSAGES, QUOTE, QUOTE_PAGE } from './form-copy';
+import { ABOUT, ABOUT_META, BOOKING_FAQ, HOME, HOME_FAQS, HOME_META, NOT_FOUND, PLACEHOLDER, PRICE_LIST_FAQ, WHO_FAQ } from './copy';
+import { BOOKING } from './booking-copy';
+import { BOOK_PAGE, CONSULTATION, FIELDS, GET_STARTED_PAGE, MESSAGES, QUOTE, QUOTE_PAGE } from './form-copy';
+import { BOOKING_KINDS } from './options';
 import { SERVICES } from './services';
 import { breadcrumbList, faqPage, localBusiness, serviceSchema } from './structured-data';
 
@@ -20,8 +22,10 @@ function strings(value: unknown): string[] {
 describe('the car copy', () => {
   // The functions of MESSAGES are called with sample numbers, so their words are read too.
   const messages = { ...MESSAGES, year: MESSAGES.year(1950, 2027), length: MESSAGES.length(40), contact: MESSAGES.contact('us@example.test') };
-  const forms = { GET_STARTED_PAGE, QUOTE_PAGE, FIELDS, messages, CONSULTATION, QUOTE };
-  const all = { HOME, HOME_META, HOME_FAQS, ABOUT, ABOUT_META, HOLDING_PAGES, NOT_FOUND, forms };
+  // The booking form's functions are called with sample values too.
+  const booking = { ...BOOKING, length: BOOKING.length('3 hours'), timesLegend: BOOKING.timesLegend('Mon, Nov 30') };
+  const forms = { GET_STARTED_PAGE, QUOTE_PAGE, BOOK_PAGE, FIELDS, messages, CONSULTATION, QUOTE, booking };
+  const all = { HOME, HOME_META, HOME_FAQS, ABOUT, ABOUT_META, NOT_FOUND, forms };
 
   it('has no empty string', () => {
     for (const text of strings(all)) {
@@ -36,11 +40,8 @@ describe('the car copy', () => {
     expect(HOME_FAQS.some((faq) => faq.answer.includes(PLACEHOLDER))).toBe(true);
   });
 
-  it('has a holding page only for the booking form, saying it is not ready', () => {
-    expect(HOLDING_PAGES.map((p) => p.path)).toEqual(['book']);
-    for (const page of HOLDING_PAGES) {
-      expect(page.text).toMatch(/not ready yet/);
-    }
+  it('has no holding page left: every form page has its form, so no copy says a page is not ready', () => {
+    expect(strings(all).join(' ')).not.toMatch(/not ready yet|later update/i);
   });
 
   it('has no PLACEHOLDER in the words of the forms: they are written', () => {
@@ -50,8 +51,24 @@ describe('the car copy', () => {
   it('says in the forms only what the API does: a number is made and we follow up, with no email, time or discount promised', () => {
     const text = strings({ CONSULTATION, QUOTE }).join(' ');
     expect(text).not.toMatch(/within|hours|days|inbox|e-?mail(ed)? (you|was|has been)|we('ll| will) email|confirmation|discount|free/i);
+    expect(QUOTE.book).toBe('Book an appointment');
     expect(QUOTE.sentKeep).toMatch(/need it to book/);
     expect(QUOTE.priceOwnParts).toMatch(/always a request/);
+  });
+
+  // The booking copy says "hours" (a consultation is one hour, an install's length is the API's), but promises no email, reminder or time.
+  it('says in the booking form only what the API does: no email, reminder, confirmation or time promised', () => {
+    const text = strings(booking).join(' ');
+    expect(text).not.toMatch(/within|\d+ days|inbox|remind|e-?mail(ed)? (you|was|has been)|we('ll| will) (email|contact|call|text)|confirmation|discount|free/i);
+    expect(booking.length).toBe('This install takes about 3 hours.');
+  });
+
+  it('has the labels of the error summary of the booking form in its copy', () => {
+    expect([BOOKING.kindLabel, BOOKING.dayLabel, BOOKING.timeLabel]).toEqual(['Appointment type', 'Day', 'Time']);
+  });
+
+  it('has a line for every kind of booking in the contract, and none for another', () => {
+    expect(Object.keys(BOOKING.kindText).sort()).toEqual(BOOKING_KINDS.map((kind) => kind.value).sort());
   });
 
   it('promises no email, no reply time and no free service, and says a quote is a request unless priced at once', () => {

@@ -1,4 +1,4 @@
-// The car consultation form (/get-started) and quote form (/quote) against the real API.
+// The car consultation form (/get-started), quote form (/quote) and booking form (/book) against the real API.
 //
 // Every test here is tagged @up and runs in the `car-forms-up` project, whose browser reaches the edge's TUNNEL listener
 // (EDGE_API_TUNNEL_ORIGIN, port 8081 in scripts/web-e2e.sh, 8091 in CI) of the edge with the API behind it, as e2e/admin.spec.ts
@@ -12,6 +12,11 @@
 //   198.51.100.12  quote: 3 calculate calls (of 30 a minute: one per settled change), 2 creates (a 400 for the same phone, then a
 //                  201): 2 of the 3 per 15 minutes. The fresh database has no vehicle price, so every quote is a request, not priced:
 //                  the priced path is covered by the unit specs (the API's own tests cover its matching).
+//   198.51.100.13  booking: a quote form create (1 of the 3 per 15 minutes) with its calculate calls (about 2 of the 30 a minute), then
+//                  the booking page twice: 3 length calls (one on each visit, and one again after the refused booking) and 3 availability reads
+//                  (the first visit's, the second visit's, and one again after the refused booking), 6 of the 30 a minute that the two
+//                  share, and 2 booking posts (a 201, then the same quote again, a 409): 2 of the 5 per 15 minutes. The fresh database has no vehicle price and no car install time of its own,
+//                  so the length is the contract's default for the one service.
 // Each page also sends a few beacons (1 to 3 of the 60 a minute). No vehicle price is made here: the admin vehicle price test
 // makes entries of a make of its own, and the car catalog is empty, so this spec neither seeds nor depends on either.
 import type { Page } from '@playwright/test';
@@ -191,5 +196,81 @@ test.describe('the car forms against the real API', () => {
     await settled(page);
     expect(await axeViolations(page)).toEqual([]);
     expect(await contrastFailures(page, browser)).toEqual([]);
+  });
+
+  test('a car install quote is booked: the quote page links to /book with its number and email, the install length is asked and shown, a day and time are chosen from the open ones, the booking is a 201 with no length of its own, and booking the same quote again is a 409 @up', async ({
+    page,
+    browser,
+    watched,
+  }) => {
+    test.setTimeout(180_000);
+    await page.context().setExtraHTTPHeaders({ 'CF-Connecting-IP': '198.51.100.13' });
+    const calls = trackApi(page);
+    const email = unique();
+
+    // The quote: a request (nothing is on the price list), whose number is what a booking needs.
+    await open(page, '/quote', 'Get my quote');
+    await fillVehicle(page, 'qf');
+    await page.locator('#qf-equipment-0').check();
+    await fillContact(page, 'qf', email, '(573) 555-0100');
+    await page.getByRole('button', { name: 'Get my quote' }).click();
+    const sent = page.locator('.cf-sent');
+    await expect(sent.getByRole('heading', { level: 2 })).toHaveText('Quote created');
+    const number = (await sent.locator('strong').first().innerText()).trim();
+    expect(number).toMatch(/^\d{8}$/);
+
+    // The link carries the number in the address and the email in the router's state, never in the address.
+    const link = sent.getByRole('link', { name: 'Book an appointment' });
+    await expect(link).toHaveAttribute('href', `/book?quote=${number}`);
+    await link.click();
+    await expect(page).toHaveURL(pageUrl(HOST, `/book?quote=${number}`));
+    expect(page.url()).not.toContain(encodeURIComponent(email));
+    await expect(page.locator('#bf-quote-number')).toHaveValue(number);
+    await expect(page.locator('#bf-email')).toHaveValue(email);
+
+    // An install: its length is the API's answer for the quote, shown in words, and the open times are asked for that length.
+    const length = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/car/appointments/length');
+    await page.locator('#bf-kind-1').check();
+    expect((await length).status()).toBe(200);
+    await expect(page.locator('.bf-length')).toHaveText(/^This install takes about \d+ hours?( \d+ minutes)?\.$/);
+    await expect(page.locator('button.bf-day').first()).toBeVisible();
+    const availability = calls.filter((c) => c.call === 'GET /api/car/availability');
+    expect(availability.length).toBeGreaterThan(0);
+
+    await settled(page);
+    expect(await axeViolations(page)).toEqual([]);
+    expect(await contrastFailures(page, browser)).toEqual([]);
+
+    // A day and a time from the open ones, and the booking: a 201 shown from the answer, and no length in the body.
+    await page.locator('button.bf-day').first().click();
+    await page.locator('input[name="bf-time"]').first().check();
+    await page.getByRole('button', { name: 'Book my appointment' }).click();
+    const booked = page.locator('.cf-sent');
+    await expect(booked.getByRole('heading', { level: 2 })).toHaveText('Appointment booked');
+    await expect(booked.locator('strong')).toHaveText(number);
+    await expect(booked).toContainText('Install');
+    await expect(booked).toContainText('Central Time');
+    expect(await booked.innerText()).not.toMatch(/within|inbox|e-?mail|remind|confirmation|check your/i);
+    const posts = calls.filter((c) => c.call === 'POST /api/car/appointments');
+    expect(posts).toHaveLength(1);
+    expect(Object.keys(posts[0].body as object).sort()).toEqual(['date', 'email', 'honeypot', 'kind', 'quoteNumber', 'time']);
+    expect(posts[0].body).toMatchObject({ quoteNumber: number, email, kind: 'car-install' });
+    await settled(page);
+    expect(await axeViolations(page)).toEqual([]);
+    expect(await contrastFailures(page, browser)).toEqual([]);
+
+    // The same quote again is refused with the API's sentence, and everything typed stays.
+    await page.goto(pageUrl(HOST, `/book?quote=${number}`));
+    await expect(page.getByRole('button', { name: 'Book my appointment' })).toBeEnabled({ timeout: 15_000 });
+    await page.locator('#bf-email').fill(email);
+    await page.locator('#bf-kind-1').check();
+    await expect(page.locator('.bf-length')).toContainText('This install takes about');
+    await page.locator('button.bf-day').first().click();
+    await page.locator('input[name="bf-time"]').first().check();
+    await page.getByRole('button', { name: 'Book my appointment' }).click();
+    await expect(page.locator('aj-form-status .notice')).toContainText('This quote already has an appointment.');
+    await expect(page.locator('#bf-quote-number')).toHaveValue(number);
+    await expect(page.locator('#bf-email')).toHaveValue(email);
+    expect(await watched.problems([pageUrl(HOST, '/api/car/quotes'), pageUrl(HOST, '/api/car/appointments')])).toEqual([]);
   });
 });

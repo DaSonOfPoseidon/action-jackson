@@ -1,7 +1,7 @@
 import { provideHttpClient, withFetch } from '@angular/common/http';
 import { HttpTestingController, type TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { OFFLINE_COPY, SITE_KEY } from '@aj/shared';
 import { CAR_EQUIPMENT, CAR_LIMITS, CAR_QUOTE_KIND, CAR_SERVICES, WE_SUPPLY } from '../data/options';
 import { newestVehicleYear } from './form-support';
@@ -321,6 +321,54 @@ describe('the car QuoteForm', () => {
       expect(sent).not.toContain(money(111));
       expect(sent).not.toMatch(/within|hours|inbox|email(ed)? (was|has been)|confirmation|check your/i);
       expect(document.activeElement).toBe(page.$('.cf-sent h2'));
+    });
+
+    it('links the confirmation to the booking page with the number in the address and the email in the router state, never in the address', async () => {
+      const { page, http } = await setup();
+      await page.fillValid();
+      await page.tick(500);
+      ok(expectCalculate(http), CALCULATED);
+      await page.settle();
+      await page.submit();
+      ok(expectCreate(http), PRICED_CREATED);
+      await page.settle();
+      const link = page.$<HTMLAnchorElement>('.cf-sent a.btn:not(.ghost)');
+      expect(link.textContent!.trim()).toBe('Book an appointment');
+      expect(link.getAttribute('href')).toBe('/book?quote=10203040');
+      expect(link.getAttribute('href')).not.toContain('ada');
+      const router = TestBed.inject(Router);
+      const navigate = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+      link.click();
+      expect(navigate.mock.calls[0][1]).toMatchObject({ state: { email: 'ada@example.com' } });
+    });
+
+    it('passes on the email the quote was made with, not one typed while it was being sent', async () => {
+      const { page, http } = await setup();
+      await page.fillValid();
+      await page.tick(500);
+      ok(expectCalculate(http), CALCULATED);
+      await page.settle();
+      await page.submit();
+      const create = expectCreate(http);
+      expect(create.request.body.customer.email).toBe('ada@example.com');
+      await page.type('qf-email', 'someone.else@example.com');
+      ok(create, PRICED_CREATED);
+      await page.settle();
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+      page.$<HTMLAnchorElement>('.cf-sent a.btn:not(.ghost)').click();
+      expect(navigate.mock.calls[0][1]).toMatchObject({ state: { email: 'ada@example.com' } });
+    });
+
+    it('offers no link to the booking page when the answer has no number to book with', async () => {
+      const { page, http } = await setup();
+      await page.fillValid();
+      await page.tick(500);
+      ok(expectCalculate(http), CALCULATED);
+      await page.settle();
+      await page.submit();
+      ok(expectCreate(http), { kind: 'car-install', priced: false });
+      await page.settle();
+      expect(page.has('.cf-sent a[href^="/book"]')).toBe(false);
     });
 
     it('shows a quote that is a request as a request, with its number and no amount', async () => {

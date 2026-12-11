@@ -167,6 +167,28 @@ test("main: the hub's initial scripts hold no text of the About page or of a pos
   }
 });
 
+// The car site's booking page is lazy: the home page's script, and the chunks that script imports statically, hold none of its text.
+test("car: the home page's initial scripts hold no text of the booking form", () => {
+  const browser = join(dist, 'car', 'browser');
+  const entry = /<script\b[^>]*\bsrc="([^"]+\.js)"/.exec(read(join(browser, 'index.html')))?.[1];
+  assert.ok(entry, 'the car home page has no script');
+  const seen = new Set();
+  const queue = [entry.replace(/^\//, '')];
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const code = read(join(browser, file));
+    for (const [, from] of code.matchAll(/(?:\bfrom|\bimport)\s*"\.\/([^"]+\.js)"/g)) queue.push(from);
+    for (const sentinel of ['Loading open times', 'Checking how long the install takes', 'Choose a consultation or an install']) {
+      assert.ok(!code.includes(sentinel), `${file} (loaded by the car home page) holds "${sentinel}"`);
+    }
+  }
+  // The sentinels are in the build at all: a renamed string would make the check above pass for nothing.
+  const lazy = readdirSync(browser).filter((name) => name.endsWith('.js') && !seen.has(name));
+  assert.ok(lazy.some((name) => read(join(browser, name)).includes('Loading open times')), 'no lazy chunk holds the booking text');
+});
+
 test('main: rss.xml is RSS 2.0 with one item for each post, absolute https links and escaped text, and is not in the sitemap', () => {
   const browser = join(dist, 'main', 'browser');
   const host = hostOf('main');

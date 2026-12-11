@@ -1,4 +1,4 @@
-// The words of the two car forms and their pages (/get-started and /quote). They live here, with the rest of the car copy, so
+// The words of the three car forms and their pages (/get-started, /quote and /book; the booking form's own words are in booking-copy.ts). They live here, with the rest of the car copy, so
 // copy.spec.ts reads all of them: the site speaks as the business (we, us, our), the brand is only ever the full "Action Jackson
 // Installs", and nothing here promises an email, a reply time or a free service. The success copy says only what the API does: a
 // number is made, and we follow up. SMTP may be off (issue #15), so no sentence says an email was sent.
@@ -99,5 +99,15 @@ export const QUOTE = {
   sentKeep: 'Keep it: you need it to book an appointment.',
   sentWithoutNumber: 'Your quote was created.',
   sentRequest: 'Your quote is a request. We price it, and will follow up.',
+  book: 'Book an appointment',
   home: 'Back to the home page',
+} as const;
+
+export const BOOK_PAGE = {
+  title: 'Book an appointment',
+  description: 'Book a consultation or an install with Action Jackson Installs, with the number of your quote.',
+  headline: 'Book an appointment.',
+  lede: 'Pick a day and a time for a consultation or your install. You need the number of your quote.',
+  aside: "Don't have a quote number yet?",
+  asideLink: 'Get a quote',
 } as const;
