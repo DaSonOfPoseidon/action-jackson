@@ -279,6 +279,16 @@ public class AvailabilityEndpointTests(TestDatabase database) : IClassFixture<Te
     }
 
     [DbFact]
+    public async Task A_request_with_dates_and_no_kind_is_a_400_on_kind_only_and_never_a_500()
+    {
+        using var response = await host.Get($"{Bookings.AvailabilityPath}?from=2026-11-24&to=2026-11-25");
+
+        var errors = await FormsHostErrors(response);
+        Assert.Equal(["kind"], errors.EnumerateObject().Select(error => error.Name));
+        Assert.Equal("kind is required.", errors.GetProperty("kind")[0].GetString());
+    }
+
+    [DbFact]
     public async Task The_31st_read_in_a_minute_from_one_address_is_a_429()
     {
         var client = FormsHost.NewClient();

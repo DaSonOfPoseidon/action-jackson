@@ -31,9 +31,6 @@ internal sealed class AppointmentBooking(
     EmailOutboxWriter outbox,
     TimeProvider clock)
 {
-    // Most days one availability request may cover.
-    private const int MaxRangeDays = 31;
-
     private static readonly JsonSerializerOptions ResponseJson = new(JsonSerializerDefaults.Web);
 
     // Quote statuses a customer may still book against.
@@ -43,69 +40,22 @@ internal sealed class AppointmentBooking(
     {
         var options = SiteOptions.BookingFor(site);
         var now = clock.GetUtcNow();
-        var today = BusinessTime.LocalDate(now);
-        var lastDay = today.AddDays(options.Limits.DaysAhead);
 
-        var errors = new ValidationErrors();
-        var from = QueryDate(errors, request, "from");
-        var to = QueryDate(errors, request, "to");
-        var kind = Query(errors, request, "kind");
-        if (kind is not null && !options.Kinds.Has(kind))
+        // The query rules and the answer are Core's (Availability), the same code the edge answers from when the API is down.
+        var parsed = Availability.Parse(name => request.Query[name].ToArray(), BusinessTime.LocalDate(now), options);
+        if (parsed.Query is not { } query)
         {
-            errors.Add("kind", "Select a valid kind.");
+            return PublicForms.Invalid(parsed.Errors);
         }
 
-        var duration = TimeSpan.Zero;
-        if (kind is not null && options.Kinds.Has(kind))
+        if (query.IsEmpty)
         {
-            duration = QueryDuration(errors, request, kind, options);
+            return TypedResults.Ok(new AvailabilityResponse(BusinessTime.ZoneId, []));
         }
 
-        if (from is { } start && to is { } end)
-        {
-            if (end < start)
-            {
-                errors.Add("to", "The end date must not be before the start date.");
-            }
-            else if (end.DayNumber - start.DayNumber + 1 > MaxRangeDays)
-            {
-                errors.Add("to", $"Ask for at most {MaxRangeDays} days at a time.");
-            }
-        }
-
-        if (from > lastDay)
-        {
-            errors.Add("from", $"Dates are available up to {options.Limits.DaysAhead} days ahead.");
-        }
-
-        if (to > lastDay)
-        {
-            errors.Add("to", $"Dates are available up to {options.Limits.DaysAhead} days ahead.");
-        }
-
-        if (!errors.IsValid)
-        {
-            return PublicForms.Invalid(errors);
-        }
-
-        // Dates before today are not offered: the range starts at today.
-        var first = from!.Value < today ? today : from.Value;
-        var last = to!.Value;
-        var days = new List<AvailabilityDay>();
-        if (first <= last)
-        {
-            var db = SiteDbContexts.For(services, site);
-            var rules = await BookingData.LoadRulesAsync(db, first, last, now, options.Limits.DaysAhead, cancellationToken);
-            for (var date = first; date <= last; date = date.AddDays(1))
-            {
-                var starts = rules.OpenStarts(date, kind!, duration);
-                days.Add(new AvailabilityDay(
-                    date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                    [.. starts.Select(time => time.ToString("HH:mm", CultureInfo.InvariantCulture))]));
-            }
-        }
-
-        return TypedResults.Ok(new AvailabilityResponse(BusinessTime.ZoneId, days));
+        var db = SiteDbContexts.For(services, site);
+        var rules = await BookingData.LoadRulesAsync(db, query.First, query.Last, now, options.Limits.DaysAhead, cancellationToken);
+        return TypedResults.Ok(Availability.Answer(rules, query));
     }
 
     public async Task<IResult> CreateAsync(Site site, HttpContext http, CancellationToken cancellationToken)
@@ -457,67 +407,5 @@ internal sealed class AppointmentBooking(
     {
         var hours = (int)duration.TotalHours;
         return hours == 1 ? "1 hour" : $"{hours.ToString(CultureInfo.InvariantCulture)} hours";
-    }
-
-    // The single value of a query parameter, or null with an error when it is missing, empty or repeated.
-    private static string? Query(ValidationErrors errors, HttpRequest request, string name)
-    {
-        var values = request.Query[name];
-        if (values.Count != 1 || string.IsNullOrWhiteSpace(values[0]))
-        {
-            errors.Add(name, values.Count > 1 ? $"Send {name} once." : $"{name} is required.");
-            return null;
-        }
-
-        return values[0]!.Trim();
-    }
-
-    private static DateOnly? QueryDate(ValidationErrors errors, HttpRequest request, string name)
-    {
-        var text = Query(errors, request, name);
-        if (text is null)
-        {
-            return null;
-        }
-
-        if (text.Length == 10
-            && text.All(c => char.IsAsciiDigit(c) || c == '-')
-            && DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
-        {
-            return date;
-        }
-
-        errors.Add(name, "Enter a date as YYYY-MM-DD.");
-        return null;
-    }
-
-    // The length of the booking the list is for: an install's durationMinutes (rounded up to the
-    // hour, two hours when missing), the fixed length of the other kinds, which take no durationMinutes.
-    private static TimeSpan QueryDuration(ValidationErrors errors, HttpRequest request, string kind, BookingForm options)
-    {
-        var values = request.Query["durationMinutes"];
-        int? minutes = null;
-        if (values.Count > 0)
-        {
-            var range = options.Limits.DurationMinutes;
-            if (!BookingKinds.TakesDuration(kind))
-            {
-                errors.Add("durationMinutes", BookingKinds.NoDurationSentence(kind));
-            }
-            else if (values.Count != 1
-                || values[0] is not { Length: > 0 and <= 4 } text
-                || !text.All(char.IsAsciiDigit)
-                || !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
-                || !range.Contains(parsed))
-            {
-                errors.Add("durationMinutes", $"Duration must be between {range.Min} and {range.Max} minutes.");
-            }
-            else
-            {
-                minutes = parsed;
-            }
-        }
-
-        return BookingKinds.DurationOf(kind, minutes);
     }
 }
