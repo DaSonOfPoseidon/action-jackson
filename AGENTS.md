@@ -211,7 +211,8 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   edge will answer the public reads from while the PC is down (unit 21b builds that; this is the API's half). **Who may ask:** only a request
   with exactly one valid `X-Edge-Key` (`context.IsFromEdge()`, the middleware's `FromEdge`). Anything else (no key, a wrong or empty one, two
   keys, a request when `Edge:Key` is unset, any method) is a **404 that reads nothing**, the same answer as a path that is not mapped, never a
-  401, so the path is not advertised; a valid key on any method but GET is a 405. **The path is outside `/api` on purpose:** the edge proxies
+  401, so the path is not advertised; a valid key on any method but GET is a 405. The admin's cookie authentication never runs for it (`NoCookieAuthentication`), so an unkeyed request
+  that carries the admin cookie reads no account and renews or clears no cookie. **The path is outside `/api` on purpose:** the edge proxies
   only `/api` and `/api/*` and adds its own key to every request it forwards, so a route under `/api` that trusted the key would be open to
   anyone through the edge; `ProxyTests` sends every spelling of the path (dot segments, encoded dots and slashes) through a real Kestrel edge
   and checks the API never receives a path outside `/api`. The only routes outside `/api` are `/healthz` and this one (a test lists them).

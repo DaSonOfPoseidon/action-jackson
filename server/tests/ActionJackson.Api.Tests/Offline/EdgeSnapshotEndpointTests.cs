@@ -149,6 +149,20 @@ public class EdgeSnapshotEndpointTests
         await AssertLooksUnmapped(response, client);
     }
 
+    [Fact]
+    public async Task A_request_carrying_the_admin_cookie_but_no_key_is_the_same_404_with_no_cookie_set()
+    {
+        using var factory = UnreachableDatabase(PlatformHost.NewKey());
+        using var client = factory.CreateClient();
+        var request = Unkeyed(HttpMethod.Get);
+        request.Headers.TryAddWithoutValidation("Cookie", "__Host-aj-admin=forged; __Host-aj-af=x");
+
+        using var response = await client.SendAsync(request);
+
+        await AssertLooksUnmapped(response, client);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -202,6 +216,13 @@ public class EdgeSnapshotEndpointTests
             .Endpoints.OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
             .Select(endpoint => endpoint.RoutePattern.RawText ?? string.Empty)
             .ToList();
+
+        // The admin's cookie authentication never runs for it, so a cookie is never read, renewed or cleared on this path.
+        var snapshot = factory.Services
+            .GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>()
+            .Endpoints.OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .Single(endpoint => endpoint.RoutePattern.RawText == Path);
+        Assert.NotNull(snapshot.Metadata.GetMetadata<ActionJackson.Api.Admin.NoCookieAuthentication>());
 
         // The routes outside /api are exactly these two: the edge forwards only /api, so only they can never be asked through it.
         var outside = endpoints.Where(route => !route.StartsWith("/api", StringComparison.OrdinalIgnoreCase)).Order().ToList();

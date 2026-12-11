@@ -1,3 +1,4 @@
+using ActionJackson.Api.Admin;
 using ActionJackson.Api.Business;
 using ActionJackson.Api.Platform;
 using ActionJackson.Api.Sites;
@@ -20,10 +21,13 @@ internal static class EdgeSnapshotEndpoint
 {
     public const string Path = "/internal/edge/snapshot";
 
-    // Mapped for every method, so that no answer to an unkeyed request (a POST included) tells the path from an unmapped one.
+    // Mapped for every method, so that no answer to an unkeyed request (a POST included) tells the path from an unmapped one. The admin's
+    // cookie authentication never runs for it (NoCookieAuthentication): a request that carries the admin cookie would otherwise make the
+    // middleware read the account from the database, or renew or clear the cookie, before the key is looked at, and the answer to a
+    // request without the key reads nothing.
     public static WebApplication MapEdgeSnapshot(this WebApplication app)
     {
-        app.Map(Path, HandleAsync);
+        app.Map(Path, HandleAsync).WithMetadata(NoCookieAuthentication.Instance);
         return app;
     }
 
