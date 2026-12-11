@@ -212,8 +212,12 @@ public class EdgeSnapshotTests
         var textVersion = Sample().ToJson().Replace("\"version\":1", "\"version\":\"1\"", StringComparison.Ordinal);
         var enumNumber = Sample().ToJson().Replace("\"unitType\":\"PerUnit\"", "\"unitType\":2", StringComparison.Ordinal);
         var enumName = Sample().ToJson().Replace("\"unitType\":\"PerUnit\"", "\"unitType\":\"Nonsense\"", StringComparison.Ordinal);
+        var enumLower = Sample().ToJson().Replace("\"unitType\":\"PerUnit\"", "\"unitType\":\"perUnit\"", StringComparison.Ordinal);
+        var enumUpper = Sample().ToJson().Replace("\"unitType\":\"PerUnit\"", "\"unitType\":\"PERUNIT\"", StringComparison.Ordinal);
+        var enumNumberText = Sample().ToJson().Replace("\"unitType\":\"PerUnit\"", "\"unitType\":\"2\"", StringComparison.Ordinal);
+        var enumNull = Sample().ToJson().Replace("\"unitType\":\"PerUnit\"", "\"unitType\":null", StringComparison.Ordinal);
 
-        foreach (var json in new[] { upper, textVersion, enumNumber, enumName })
+        foreach (var json in new[] { upper, textVersion, enumNumber, enumName, enumLower, enumUpper, enumNumberText, enumNull })
         {
             AssertRefused(json);
         }

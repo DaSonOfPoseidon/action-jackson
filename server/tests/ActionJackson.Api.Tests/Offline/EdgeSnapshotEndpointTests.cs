@@ -504,7 +504,7 @@ public class EdgeSnapshotEndpointTests
         await VehiclePriceRows.PriceAsync(database, "Honda", "Civic", "car-audio", 2018, 2022, 2.5m, parts: [(head, 1m), (harness, 2m)]);
         await VehiclePriceRows.PriceAsync(database, "Honda", "Civic", "remote-start", 2018, 2022, 1m, active: false);
         await VehiclePriceRows.PriceAsync(database, "Honda", "Civic", "security", 2018, 2022, 0m, parts: [(spent, 1m)]);
-        await VehiclePriceRows.PriceAsync(database, "F-150", "Ford", "lighting", 2015, 2020, 3m);
+        await VehiclePriceRows.PriceAsync(database, "Ford", "F-150", "lighting", 2015, 2020, 3m);
 
         using var host = new FormsHost(database);
         var (snapshot, _, _) = await Fetch(host);
@@ -524,6 +524,7 @@ public class EdgeSnapshotEndpointTests
             ("Toyota", "Camry", 2020, ["car-audio"], "we-supply"),
         };
 
+        var priced = new List<(string, string)>();
         foreach (var (make, model, year, chosen, equipment) in cases)
         {
             var body = new JsonObject
@@ -545,11 +546,22 @@ public class EdgeSnapshotEndpointTests
             Assert.Equal(
                 JsonNode.Parse(await live.Content.ReadAsStringAsync())!.ToJsonString(),
                 JsonNode.Parse(JsonSerializer.Serialize(offline, Web))!.ToJsonString());
+            if (offline.Priced)
+            {
+                priced.Add((make, model));
+            }
         }
+
+        // The cases that are priced are the listed ones (a spelling of the keys that matches included), so the comparison above is not
+        // only of requests.
+        Assert.Equal(
+            [("Honda", "Civic"), ("honda", "CIVIC"), ("Ford", "F150")],
+            priced);
 
         // Every entry is exported, the turned-off one too, with its keys and no id; parts are by code.
         Assert.Equal(4, snapshot.Car.VehiclePrices.Count);
-        Assert.Equal(["civic", "civic", "civic", "ford"], snapshot.Car.VehiclePrices.Select(price => price.ModelKey).Order(StringComparer.Ordinal).Select(key => key == "f150" ? "ford" : key));
+        Assert.Equal(["civic", "civic", "civic", "f150"], snapshot.Car.VehiclePrices.Select(price => price.ModelKey).Order(StringComparer.Ordinal));
+        Assert.Equal(["ford", "honda", "honda", "honda"], snapshot.Car.VehiclePrices.Select(price => price.MakeKey).Order(StringComparer.Ordinal));
         var audio = snapshot.Car.VehiclePrices.Single(price => price.Service == "car-audio");
         Assert.Equal(new[] { head.Code, harness.Code }.Order(StringComparer.Ordinal), audio.Parts.Select(part => part.Code));
         Assert.Contains(snapshot.Car.VehiclePrices, price => !price.IsActive);

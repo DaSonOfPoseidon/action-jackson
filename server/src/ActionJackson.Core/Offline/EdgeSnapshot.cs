@@ -67,8 +67,8 @@ public sealed class EdgeSnapshotException : Exception
 }
 
 // The JSON rules of the snapshot, for the writer and the reader alike: camelCase members, strict on reading (a member the contract
-// does not have, a different case, a number in a string, a null for a member that is not nullable, a missing member, and an enum
-// as a number are all errors).
+// does not have, a member name or an enum name in a different case, a number in a string, a null for a member that is not nullable,
+// a missing member, and an enum as a number or a number in a string are all errors).
 public static class EdgeSnapshotJson
 {
     public static readonly JsonSerializerOptions Options = Build();
@@ -83,10 +83,44 @@ public static class EdgeSnapshotJson
             RespectNullableAnnotations = true,
             RespectRequiredConstructorParameters = true,
         };
-        options.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
+        options.Converters.Add(new StrictEnumConverterFactory());
         options.MakeReadOnly(populateMissingResolver: true);
         return options;
     }
+}
+
+// An enum is its exact member name as text: no number, no number in a string and no other case (JsonStringEnumConverter reads names
+// without regard to case, and Enum.Parse would take a number).
+internal sealed class StrictEnumConverterFactory : JsonConverterFactory
+{
+    public override bool CanConvert(Type typeToConvert) => typeToConvert.IsEnum;
+
+    public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options) =>
+        (JsonConverter)Activator.CreateInstance(typeof(StrictEnumConverter<>).MakeGenericType(typeToConvert))!;
+}
+
+internal sealed class StrictEnumConverter<T> : JsonConverter<T>
+    where T : struct, Enum
+{
+    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            var text = reader.GetString();
+            foreach (var name in Enum.GetNames<T>())
+            {
+                if (string.Equals(name, text, StringComparison.Ordinal))
+                {
+                    return Enum.Parse<T>(name);
+                }
+            }
+        }
+
+        throw new JsonException($"The value is not a {typeof(T).Name} member name.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString());
 }
 
 // One business site's part of the snapshot. The price book is lan's, the vehicle prices, labor rate and install times are car's;
