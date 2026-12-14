@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ActionJackson.Api.Email;
 using ActionJackson.Api.Platform;
 using ActionJackson.Api.Sites;
@@ -23,6 +24,7 @@ internal sealed partial class PublicForms(
     EmailOutboxWriter outbox,
     TimeProvider clock,
     IDocumentNumbers numbers,
+    OfflineReplays replays,
     ILogger<PublicForms> logger)
 {
     // The same email may submit again after this long.
@@ -33,6 +35,9 @@ internal sealed partial class PublicForms(
     internal const string QuoteNumberIndex = "ix_quotes_quote_number";
 
     private const int MaxUserAgentLength = 200;
+
+    // The stored 201 of a consultation: the same JSON Results.Json writes.
+    private static readonly JsonSerializerOptions ReceiptJson = new(JsonSerializerDefaults.Web);
 
     public async Task<IResult> PricingAsync(Site site, CancellationToken cancellationToken)
     {
@@ -60,9 +65,30 @@ internal sealed partial class PublicForms(
         return outcome.Unavailable is { } unavailable ? Unavailable(unavailable) : TypedResults.Ok(outcome.Answer!);
     }
 
-    public async Task<IResult> CreateConsultationAsync(Site site, HttpContext http, CancellationToken cancellationToken)
+    // A consultation request takes the booking's optional Idempotency-Key (see Idempotency): the edge replays the ones it queued while the
+    // API was down, and a retry gets the first 201. The key is read, and the body hashed, before anything is checked, so a retry cannot
+    // be turned into an error by the cooldown. A replay (OfflineReplays) skips the public limit and has its refusal kept.
+    public Task<IResult> CreateConsultationAsync(Site site, HttpContext http, CancellationToken cancellationToken) =>
+        replays.RunAsync(
+            site,
+            OfflineRefusalKinds.Consultation,
+            http,
+            keyRequired: false,
+            (key, body, token) => ConsultAsync(site, http, key, body, token),
+            cancellationToken);
+
+    private async Task<IResult> ConsultAsync(Site site, HttpContext http, string? key, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
     {
-        var (input, failure) = await JsonBody.ReadAsync<ConsultationInput>(http.Request, cancellationToken);
+        var endpoint = $"POST /api/{site.Schema()}/consultations";
+        var hash = key is null ? string.Empty : Idempotency.Hash(endpoint, body.Span);
+
+        // A retry gets the first answer before anything is checked.
+        if (key is not null && await Idempotency.FindAsync(core, key, cancellationToken) is { } stored)
+        {
+            return Idempotency.Answer(stored, site, endpoint, hash, http.Response);
+        }
+
+        var (input, failure) = JsonBody.Parse<ConsultationInput>(body);
         if (failure is not null)
         {
             return failure;
@@ -92,18 +118,16 @@ internal sealed partial class PublicForms(
         var details = DetailsJson.Serialize(new ConsultationDetails(squareFootage, isp, issues, interested, package));
 
         var db = SiteDbContexts.For(services, site);
-        try
-        {
-            var number = await InsertNumberedAsync(db, ConsultationNumberIndex, async (assigned, token) =>
+        return await SaveConsultationAsync(
+            db,
+            site,
+            email,
+            key,
+            endpoint,
+            hash,
+            http.Response,
+            (assigned, now) =>
             {
-                await LockEmailAsync(db, site, email, token);
-                var now = clock.GetUtcNow();
-                var cutoff = now - Cooldown;
-                if (await db.ConsultationRequests.AnyAsync(row => row.Email.ToLower() == email && row.CreatedAt > cutoff, token))
-                {
-                    throw new CooldownException();
-                }
-
                 db.ConsultationRequests.Add(new ConsultationRequest
                 {
                     RequestNumber = assigned,
@@ -132,16 +156,88 @@ internal sealed partial class PublicForms(
                     sourceIp,
                     now)));
                 outbox.Queue(core, email, EmailTemplates.Render(new ConsultationAckModel(site, assigned, name)));
+            },
+            cancellationToken);
+    }
+
+    // The write of a consultation request, which lan and car share: one transaction across the site's schema and core for each number
+    // tried, taking the locks in the one agreed order (the email's, then the key's), checking the receipt again under them, the
+    // cooldown, then `stage` adds the row and the emails and the 201 is stored as the key's receipt in the same transaction.
+    private async Task<IResult> SaveConsultationAsync(
+        BusinessDbContext db,
+        Site site,
+        string email,
+        string? key,
+        string endpoint,
+        string hash,
+        HttpResponse response,
+        Action<string, DateTimeOffset> stage,
+        CancellationToken cancellationToken)
+    {
+        IResult? answered = null;
+        try
+        {
+            var number = await InsertNumberedAsync(db, ConsultationNumberIndex, async (assigned, token) =>
+            {
+                answered = null;
+                await LockEmailAsync(db, site, email, token);
+                if (key is not null)
+                {
+                    // Requests that share a key but not an email take different email locks, so the key has a lock of its own, second in
+                    // the order: the second request waits for the first to commit and then finds its receipt.
+                    await Idempotency.LockKeyAsync(db, site, key, token);
+                    if (await Idempotency.FindAsync(core, key, token) is { } stored)
+                    {
+                        answered = Idempotency.Answer(stored, site, endpoint, hash, response);
+                        return;
+                    }
+                }
+
+                var now = clock.GetUtcNow();
+                var cutoff = now - Cooldown;
+                if (await db.ConsultationRequests.AnyAsync(row => row.Email.ToLower() == email && row.CreatedAt > cutoff, token))
+                {
+                    throw new CooldownException();
+                }
+
+                stage(assigned, now);
+                if (key is not null)
+                {
+                    core.EdgeReceipts.Add(new EdgeReceipt
+                    {
+                        IdempotencyKey = key,
+                        Site = site,
+                        Endpoint = endpoint,
+                        RequestHash = hash,
+                        ResponseStatus = StatusCodes.Status201Created,
+                        ResponseBody = JsonSerializer.Serialize(new ConsultationCreated(assigned), ReceiptJson),
+                        CreatedAt = now,
+                    });
+                }
 
                 await db.SaveChangesAsync(token);
                 await core.SaveChangesAsync(token);
             }, cancellationToken);
 
-            return Results.Json(new ConsultationCreated(number), statusCode: StatusCodes.Status201Created);
+            return answered ?? Results.Json(new ConsultationCreated(number), statusCode: StatusCodes.Status201Created);
         }
         catch (CooldownException)
         {
             return TooSoon();
+        }
+        catch (DbUpdateException e) when (key is not null && Idempotency.IsReceiptKeyViolation(e))
+        {
+            // Another request with this key committed its receipt first. Ours rolled back with everything it wrote, so the winner's
+            // receipt decides: its answer, or a 422 when the requests differ.
+            db.ChangeTracker.Clear();
+            core.ChangeTracker.Clear();
+            var winner = await Idempotency.FindAsync(core, key, cancellationToken);
+            if (winner is null)
+            {
+                throw;
+            }
+
+            return Idempotency.Answer(winner, site, endpoint, hash, response);
         }
     }
 

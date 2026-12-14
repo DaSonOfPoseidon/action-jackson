@@ -162,7 +162,7 @@ internal sealed class AppointmentBooking(
             // Requests that share a key but not an email take different email locks, so the key has a lock
             // of its own, second in the order (email, key, day): the second request waits for the first to
             // commit and then finds its receipt, instead of being decided on the rows the first one wrote.
-            await LockKeyAsync(db, site, key, cancellationToken);
+            await Idempotency.LockKeyAsync(db, site, key, cancellationToken);
         }
 
         // The retry that waited for the locks finds the winner's receipt here.
@@ -391,13 +391,6 @@ internal sealed class AppointmentBooking(
     // The one answer for a quote that cannot be booked by this number and email, whatever the reason.
     private static IResult NoQuote() =>
         Results.Problem(statusCode: StatusCodes.Status404NotFound, detail: "No quote matches that number and email.");
-
-    // Held until the transaction ends: two requests with one idempotency key take turns.
-    private static Task LockKeyAsync(BusinessDbContext db, Site site, string key, CancellationToken cancellationToken)
-    {
-        var lockKey = $"{site.Schema()}:key:{key}";
-        return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", cancellationToken);
-    }
 
     private static IResult Invalid(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
