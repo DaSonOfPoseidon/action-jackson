@@ -4,7 +4,8 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 import { ApiClient } from '../api/api-client';
 import { SITE_KEY } from '../sites/site-key';
-import { OFFLINE_COPY, OfflineBanner } from './offline-banner';
+import { SOCIALS } from '../sites/socials';
+import { OFFLINE_BANNER_TEXT, OFFLINE_COPY, OfflineBanner } from './offline-banner';
 
 async function setup() {
   TestBed.configureTestingModule({
@@ -41,13 +42,31 @@ describe('OfflineBanner', () => {
   it('shows the notice after a 503 problem', async () => {
     const { root, call } = await setup();
     await call(503);
-    expect(root.querySelector('[role="status"]')!.textContent!.trim()).toBe(OFFLINE_COPY);
+    expect(root.querySelector('[role="status"]')!.textContent!.trim()).toBe(OFFLINE_BANNER_TEXT);
   });
 
-  it('says only what the code does: you can browse, and you should try again later', () => {
+  it('says what is true with or without a snapshot: nothing can be sent, browsing works, try later or email', () => {
+    expect(OFFLINE_BANNER_TEXT).toBe(
+      "We can't reach our booking system right now, so requests and bookings can't be sent. You can still browse. Please try again later, or email us at jackson@actionjacksoninstalls.com.",
+    );
+  });
+
+  it('keeps the short sentence the forms print in their own slots', () => {
     expect(OFFLINE_COPY).toBe(
       "We can't reach our booking system right now. You can still browse; please try again later.",
     );
+  });
+
+  it('links the address from the socials list, as a mailto, and never promises a phone or a saved request', async () => {
+    const { root, call } = await setup();
+    await call(503);
+    const links = root.querySelectorAll<HTMLAnchorElement>('[role="status"] a');
+    expect(links).toHaveLength(1);
+    const email = SOCIALS.find((s) => s.key === 'email')!;
+    expect(links[0].getAttribute('href')).toBe(email.href);
+    expect(links[0].textContent).toBe(email.label);
+    const text = root.querySelector('[role="status"]')!.textContent!;
+    expect(text).not.toMatch(/phone|call us|\d{3}[-. ]\d{4}|saved|queued|sent to us/i);
   });
 
   it('hides the notice again after a later success', async () => {

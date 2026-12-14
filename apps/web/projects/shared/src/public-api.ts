@@ -1,6 +1,7 @@
 // Public API of the shared library, imported by the apps as "@aj/shared" (a tsconfig path, no package build).
 export * from './lib/api/api-client';
 export * from './lib/api/api-problem';
+export * from './lib/api/as-of';
 export * from './lib/booking/booking-dates';
 export * from './lib/booking/open-days';
 export * from './lib/booking/uuid';

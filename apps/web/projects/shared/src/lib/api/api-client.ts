@@ -4,6 +4,7 @@ import { Injectable, PLATFORM_ID, inject, signal } from '@angular/core';
 import { type Observable, catchError, filter, map, tap, throwError } from 'rxjs';
 import { SITE_KEY } from '../sites/site-key';
 import { type ApiProblem, isOffline, toApiProblem } from './api-problem';
+import { parseAsOf } from './as-of';
 
 // Each segment is a plain name. No empty segment (so no "//"), no "." or ".." segment, no query, no scheme: a call can
 // only ever reach /api/<site>/<path> on this origin.
@@ -15,6 +16,15 @@ const DATA_AS_OF = 'X-Data-As-Of';
 // Extra options of a call. Headers are added to the ones the client sets itself: Content-Type is never replaced.
 export interface ApiRequestOptions {
   readonly headers?: Readonly<Record<string, string>>;
+}
+
+// An answer with what the call also knows about where it came from. `fromSnapshot` is true when the edge wrote the answer from its
+// snapshot (it sent X-Data-As-Of) while the PC is down; `asOf` is that snapshot's instant, or null when the header was not exactly the
+// edge's form (still a snapshot answer, with no time to show). Both are of this answer only: keep them with the data they came with.
+export interface ApiRead<T> {
+  readonly body: T;
+  readonly fromSnapshot: boolean;
+  readonly asOf: Date | null;
 }
 
 // What an upload reports: how far the bytes have gone (while they are going), then the API's answer.
@@ -44,6 +54,15 @@ export class ApiClient {
 
   post<T>(path: string, body: unknown, options?: ApiRequestOptions): Observable<T> {
     return this.request<T>('POST', path, body, undefined, options);
+  }
+
+  // Like get and post, but with where the answer came from (see ApiRead). The five reads the edge can answer from its snapshot use these.
+  getRead<T>(path: string, params?: Record<string, string>): Observable<ApiRead<T>> {
+    return this.requestRead<T>('GET', path, undefined, params);
+  }
+
+  postRead<T>(path: string, body: unknown, options?: ApiRequestOptions): Observable<ApiRead<T>> {
+    return this.requestRead<T>('POST', path, body, undefined, options);
   }
 
   put<T>(path: string, body: unknown, options?: ApiRequestOptions): Observable<T> {
@@ -102,6 +121,16 @@ export class ApiClient {
     params?: Record<string, string>,
     options?: ApiRequestOptions,
   ): Observable<T> {
+    return this.requestRead<T>(method, path, body, params, options).pipe(map((read) => read.body));
+  }
+
+  private requestRead<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    params?: Record<string, string>,
+    options?: ApiRequestOptions,
+  ): Observable<ApiRead<T>> {
     if (!PATH.test(path)) {
       throw new Error(`Invalid API path "${path}": use plain segments, such as "quotes/pricing".`);
     }
@@ -120,7 +149,14 @@ export class ApiClient {
         // An answer the edge wrote from its snapshot (it says how old the data is in X-Data-As-Of) is data, but the PC did not give it:
         // the banner stays on. Only an answer without that header is the PC's own.
         tap((response) => this.onlineState.set(!response.headers.has(DATA_AS_OF))),
-        map((response) => response.body as T),
+        map((response): ApiRead<T> => {
+          if (!response.headers.has(DATA_AS_OF)) {
+            return { body: response.body as T, fromSnapshot: false, asOf: null };
+          }
+          // The header is untrusted: exactly one value, in the edge's own form, or no time at all.
+          const values = response.headers.getAll(DATA_AS_OF) ?? [];
+          return { body: response.body as T, fromSnapshot: true, asOf: values.length === 1 ? parseAsOf(values[0]) : null };
+        }),
         catchError((error: unknown) => {
           const problem = toApiProblem(error);
           // The edge's own refusals of a read (a 400, a 429) carry the header too: the PC is still the one that did not answer.
