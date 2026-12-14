@@ -30,7 +30,7 @@ The new stack. The legacy stack deploys from the root `docker-compose.yml`.
 
 - The edge (`server/src/ActionJackson.Edge`) is the web tier: it picks the site from the `Host` header (`contracts/sites.json`),
   serves that site's prerendered files from `Edge:WebRoot`, answers the `www` and legacy-path redirects with a 301 that keeps
-  the path and query, and proxies `/api/*` to the API with its own `X-Edge-Key`, `X-Client-IP`, `X-Client-Proto` and, on the tunnel listener, `X-Client-Country`. `/healthz` is the edge's own
+  the path and query, and proxies `/api/*` to the API with its own `X-Edge-Key`, `X-Client-IP`, `X-Client-Proto` and, on the tunnel listener, `X-Client-Country`, and drops any `X-Edge-Replay` a client sends. `/healthz` is the edge's own
   answer and never calls the API. With the API unreachable `/api/*` answers `503` (problem+json, `Retry-After: 30`), except the five offline reads (`docs/reference/offline.md`), which are answered from the snapshot (a 200 with `X-Data-As-Of`) while a usable one is held; to check that the API itself is down, ask the PC's `/healthz`, never the edge's `/api/*`.
   It needs `Edge__Key` (at least 32 characters, no default) and `Edge__ApiUrl` (no default); either missing stops startup.
 - The offline settings, all optional, any value outside its range stops startup naming the setting: `Edge:DataDir` (default `/app/data`, which must exist and take a new file), `Edge:SnapshotInterval` (5 minutes; 1 minute to 1 hour),

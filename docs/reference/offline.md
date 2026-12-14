@@ -1,6 +1,6 @@
-# Offline reads
+# Offline reads and replays
 
-Read before working on what the edge answers while the PC is down, or how a page shows it.
+Read before working on what the edge answers or takes in while the PC is down, or how a page shows it.
 
 ## The snapshot (API)
 
@@ -69,6 +69,29 @@ Read before working on what the edge answers while the PC is down, or how a page
   (a status or an exception type, never the body or the key) and the held snapshot stays. `ApiHealth` (the breaker, the other loop) probes `GET {Edge:ApiUrl}/healthz` every `Edge:HealthInterval` and is **Up only on a 200 whose JSON has `"db":"ok"`**: a refusal, a
   3-second timeout, any other status (the API's `503 {"db":"down"}` included) or other text is Down. It starts Up, so a fresh edge with a working API never answers offline; a forward whose connection cannot be made (refused, no route, an address that does not resolve) marks it Down at once (a connect that timed
   out, a request that failed for what the client sent, and a timeout of a request the API was working on do not: the next probe decides, within `Edge:HealthInterval`), and one good probe marks it Up and asks the refresher for a fresh snapshot. Neither loop can stop the edge: each failure is logged and the loop goes on. Neither is a hosted service of its own: `OfflineWorker` runs them.
+
+## Offline replays
+
+The API's half is built (`Business/OfflineReplays.cs`, `Business/AppointmentBooking.cs`, `Platform/EdgeTrust.cs`). The edge's queue and the
+admin's page are later units of #1.
+
+- **What is replayed:** consultation requests (lan, car) and bookings (the lan kinds, and car's `car-consult`), sent again in order once the API is
+  back. Quotes never are: a quote's number comes from the database and a quote sends no customer email, so a queued one could not reach the
+  customer.
+- **The contract:** a replay carries the edge's key, `Idempotency-Key` and `X-Edge-Replay`, the instant the edge received the request
+  (`YYYY-MM-DDTHH:mm:ss`, up to 7 fraction digits, `Z`). It counts only with exactly one valid key and exactly one such instant, not more than 5
+  minutes after the API's clock. Anything else is an ordinary request, never an error. A booking replay without an `Idempotency-Key` is a 400; a
+  consultation may go without.
+- **Rate limits:** a replay skips `consultation-create` and `booking`, because the edge must count them at intake, per client address.
+- **A booking refused only for its time is kept** as `NeedsReview` at the requested time, a clash that only the database's overlap constraint
+  catches included: the customer was told we have the request. It holds no time. Its 201 has `status` (`Scheduled` or `NeedsReview`); an ordinary
+  booking's has none. The customer's email says no time is booked yet. Every other refusal is answered as for any request.
+- **Any other 4xx is kept** in `<site>.offline_refusals`, in the same request, for the admin to answer by hand. The key is unique there, so one
+  sent again is one row. If the row cannot be written the answer is a 500, so the edge keeps the request and sends it again. Nothing is
+  written for an ordinary request, a 2xx or a 5xx.
+- **Admin** (`Admin/OfflineRefusalAdmin.cs`): `GET /api/admin/offline-refusals` lists both sites without the bodies;
+  `GET /api/admin/{site}/offline-refusals/{id}` adds `errors`, `body` and `idempotencyKey`. The body is untrusted: show it as text. `DELETE` there
+  resolves one (the customer has been answered), and its audit row holds only the kind and status, never personal text.
 
 ## The web apps
 

@@ -7,7 +7,9 @@ Read before working on the lan or car consultation, quote or booking forms, or t
 - Booking times are in `America/Chicago`: `POST /api/lan/appointments` takes a local `date` (`YYYY-MM-DD`) and `time`
   (`HH:mm`), and stores instants. The optional `Idempotency-Key` header (a UUID) makes a retried booking return the first
   answer (`Idempotent-Replayed: true`, a 422 when the key was used for a different request); it is stored in
-  `core.edge_receipts`.
+  `core.edge_receipts`. A consultation request (`POST /api/{lan|car}/consultations`) takes the same header the same way, and the key is
+  looked up before the 10-minute cooldown, so a late retry still gets its first 201. The locks are the email's, then the key's, in
+  both. What the edge sends again after an outage follows `docs/reference/offline.md` › Offline replays.
 - A `whole-home-install` may start only at its day's opening time (the earliest `Opens` of that weekday's rules, 08:00 with
   the seed): any other `time` is a 400, and availability lists only that start, when it is free.
 - The lan opening rules are seeded only into an empty `lan.availability_rules`, so deleting every rule brings the default

@@ -104,7 +104,7 @@ Before you work on one of these, read its file. Read only what the task needs.
 | file uploads and storage | `docs/reference/attachments.md` |
 | settings, the catalog, vehicle prices | `docs/reference/catalog.md` |
 | the beacon, retention, visits, errors, performance, host status | `docs/reference/telemetry.md` |
-| what works while the PC is down (snapshot, edge, banner) | `docs/reference/offline.md` |
+| what works while the PC is down (snapshot, edge, replays, banner) | `docs/reference/offline.md` |
 | a file in `contracts/` | `docs/reference/contracts.md` |
 | a Playwright spec or `scripts/web-e2e.sh` | `docs/reference/e2e.md` |
 

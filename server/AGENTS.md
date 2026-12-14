@@ -32,6 +32,8 @@ Commands and traps for `server/`. The SDK runs in Docker. What each feature does
   country): exactly one value of two ASCII letters, upper-cased, and not `XX` (unknown) or `T1` (Tor). A client's own `CF-IPCountry` and
   `X-Client-Country` are dropped. The API reads it (`context.GetClientCountry()`) only on a request with a valid key, and only two
   letters `A-Z` that are not `XX`; the header is removed from every request afterwards.
+  `X-Edge-Replay` marks a write the edge took in while the API was down (`docs/reference/offline.md` › Offline replays). The edge drops
+  a client's own on both listeners, because it would otherwise reach the API beside the edge's key and be trusted.
 
 ## Admin accounts and migrations
 
