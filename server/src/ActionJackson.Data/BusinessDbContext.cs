@@ -37,6 +37,7 @@ public abstract class BusinessDbContext : DbContext
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<Testimonial> Testimonials => Set<Testimonial>();
+    public DbSet<OfflineRefusal> OfflineRefusals => Set<OfflineRefusal>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
         ModelRules.Configure(configurationBuilder);
@@ -187,6 +188,23 @@ public abstract class BusinessDbContext : DbContext
             {
                 t.HasCheckConstraint("ck_attachments_size_bytes", "size_bytes >= 0");
                 t.HasCheckConstraint("ck_attachments_sha256", "sha256 ~ '^[0-9a-f]{64}$'");
+            });
+        });
+
+        modelBuilder.Entity<OfflineRefusal>(e =>
+        {
+            e.Property(x => x.Errors).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb");
+            e.Property(x => x.Body).HasColumnType("jsonb");
+            e.Property(x => x.IdempotencyKey).HasMaxLength(36);
+
+            // Unique: a refused replay sent again is the same row. Rows with no key are not limited (null is never equal to null).
+            e.HasIndex(x => x.IdempotencyKey).IsUnique();
+            e.HasIndex(x => x.ReceivedAt);
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_offline_refusals_kind", "kind IN ('consultation', 'booking')");
+                t.HasCheckConstraint("ck_offline_refusals_status", "status BETWEEN 400 AND 499");
+                t.HasCheckConstraint("ck_offline_refusals_errors", ModelRules.JsonObjectCheck("errors"));
             });
         });
 

@@ -33,9 +33,9 @@ public class MigrationTests(EmptyTestDatabase database) : IClassFixture<EmptyTes
         foreach (var schema in Schemas)
         {
             var rows = await Rows.ScalarAsync<long>(database, $"SELECT count(*) FROM {schema}.__ef_migrations");
-            // core has had a second and a third migration, and the two business schemas a second, a third, a fourth (the vehicle prices) and a fifth (the install time adjustment),
+            // core has had a second and a third migration, and the two business schemas a second, a third, a fourth (the vehicle prices) a fifth (the install time adjustment) and a sixth (the offline refusals),
             // since the schemas were first made.
-            Assert.Equal(schema is "lan" or "car" ? 5 : schema is "core" ? 3 : 1, rows);
+            Assert.Equal(schema is "lan" or "car" ? 6 : schema is "core" ? 3 : 1, rows);
         }
     }
 
