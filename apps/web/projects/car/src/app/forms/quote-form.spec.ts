@@ -638,6 +638,87 @@ describe('the car QuoteForm', () => {
       expect(page.has('.qf-price-retry')).toBe(false);
     });
 
+    describe('an answer the edge wrote from its snapshot', () => {
+      const SNAPSHOT = { 'X-Data-As-Of': '2026-11-23T18:00:00.0000000Z' };
+      const NOTE = "This answer is from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system isn't answering right now.";
+      const snapshot = (req: TestRequest, body: object, headers: Record<string, string> = SNAPSHOT): void =>
+        req.flush(body, { status: 200, statusText: 'OK', headers });
+
+      it('says a price is from the last update, and when, next to the price', async () => {
+        const { page, http } = await setup();
+        await page.fillPriceable();
+        await page.tick(500);
+        snapshot(expectCalculate(http), CALCULATED);
+        await page.settle();
+        expect(page.text('.qf-price')).toContain(money(424.99));
+        expect(page.text('.qf-price-asof')).toBe(NOTE);
+        expect(page.text('.qf-price-announce')).toContain(NOTE);
+        expect(page.text('.qf-price-asof')).not.toMatch(/saved|queued|email/i);
+      });
+
+      it('says the request sentence together with the note (the fresh database has no vehicle prices)', async () => {
+        const { page, http } = await setup();
+        await page.fillPriceable();
+        await page.tick(500);
+        snapshot(expectCalculate(http), NOT_PRICED);
+        await page.settle();
+        expect(page.text('.qf-price')).toContain('This one comes to us as a request, and we price it.');
+        expect(page.text('.qf-price-asof')).toBe(NOTE);
+        expect(page.text('.qf-price')).not.toContain('$');
+      });
+
+      it('says "from our last update" with no time when the header is not the edge\'s form', async () => {
+        const { page, http } = await setup();
+        await page.fillPriceable();
+        await page.tick(500);
+        snapshot(expectCalculate(http), CALCULATED, { 'X-Data-As-Of': 'later' });
+        await page.settle();
+        expect(page.text('.qf-price-asof')).toBe("This answer is from our last update because our booking system isn't answering right now.");
+      });
+
+      it('shows no such sentence for the PC\'s own answer', async () => {
+        const { page, http } = await setup();
+        await page.fillPriceable();
+        await page.tick(500);
+        ok(expectCalculate(http), CALCULATED);
+        await page.settle();
+        expect(page.has('.qf-price-asof')).toBe(false);
+      });
+
+      it('keeps the note with its own answer: none while the next answer is awaited, none on a live answer, and its own on a snapshot one', async () => {
+        const { page, http } = await setup();
+        await page.fillPriceable();
+        await page.tick(500);
+        snapshot(expectCalculate(http), CALCULATED);
+        await page.settle();
+        expect(page.has('.qf-price-asof')).toBe(true);
+
+        await page.click('qf-equipment-1');
+        expect(page.has('.qf-price-asof')).toBe(false);
+        await page.tick(500);
+        expect(page.has('.qf-price-asof')).toBe(false);
+        ok(expectCalculate(http), NOT_PRICED);
+        await page.settle();
+        expect(page.has('.qf-price-asof')).toBe(false);
+
+        await page.click('qf-equipment-0');
+        await page.tick(500);
+        snapshot(expectCalculate(http), CALCULATED, { 'X-Data-As-Of': '2026-11-24T00:30:00Z' });
+        await page.settle();
+        expect(page.text('.qf-price-asof')).toContain('Monday, November 23, 2026 at 6:30 PM Central Time');
+      });
+
+      it('shows no sentence for a refusal the edge wrote (a 429 carries the header)', async () => {
+        const { page, http } = await setup();
+        await page.fillPriceable();
+        await page.tick(500);
+        problem(expectCalculate(http), 429, { title: 'Too many' }, SNAPSHOT);
+        await page.settle();
+        expect(page.text('.qf-price')).toContain("The price can't be shown right now.");
+        expect(page.has('.qf-price-asof')).toBe(false);
+      });
+    });
+
     for (const [name, answer] of [
       ['a 400', { status: 400, body: { title: 'Invalid', errors: { 'vehicle.year': ['x'] } } }],
       ['a 429', { status: 429, body: { title: 'Too many' } }],

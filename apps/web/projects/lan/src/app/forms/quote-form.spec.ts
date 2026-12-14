@@ -743,6 +743,90 @@ describe('QuoteForm', () => {
       expect(page.has('.qf-price-retry')).toBe(false);
     });
 
+    describe('an answer the edge wrote from its snapshot', () => {
+      const SNAPSHOT = { 'X-Data-As-Of': '2026-11-23T18:00:00.0000000Z' };
+      const NOTE = "These prices are from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system isn't answering right now.";
+
+      it('shows the price with a sentence that says when it is from, next to the price', async () => {
+        const { page, http } = await dropsSetup();
+        await page.type('qf-run-cat6', '2');
+        await page.tick(500);
+        expectCalculate(http).flush(CALCULATED, { status: 200, statusText: 'OK', headers: SNAPSHOT });
+        await page.settle();
+        expect(page.text('.qf-price')).toContain(money(246.9));
+        expect(page.text('.qf-price-asof')).toBe(NOTE);
+        expect(page.text('.qf-price-announce')).toBe(`Total ${money(246.9)}, deposit ${money(24.69)}. ${NOTE}`);
+        // Text, never colour alone: the note is a paragraph of the panel, and says nothing a request does not do.
+        expect(page.text('.qf-price-asof')).not.toMatch(/saved|queued|email/i);
+      });
+
+      it('says "from our last update" with no time when the header is not the edge\'s form', async () => {
+        const { page, http } = await dropsSetup();
+        await page.type('qf-run-cat6', '2');
+        await page.tick(500);
+        expectCalculate(http).flush(CALCULATED, { status: 200, statusText: 'OK', headers: { 'X-Data-As-Of': 'last tuesday' } });
+        await page.settle();
+        expect(page.text('.qf-price-asof')).toBe("These prices are from our last update because our booking system isn't answering right now.");
+      });
+
+      it('shows no such sentence for the PC\'s own answer', async () => {
+        const { page, http } = await dropsSetup();
+        await page.type('qf-run-cat6', '2');
+        await page.tick(500);
+        ok(expectCalculate(http), CALCULATED);
+        await page.settle();
+        expect(page.has('.qf-price-asof')).toBe(false);
+      });
+
+      it('keeps the note with its own answer: a live answer for new counts has none, and a snapshot one after it has its own', async () => {
+        const { page, http } = await dropsSetup();
+        await page.type('qf-run-cat6', '2');
+        await page.tick(500);
+        expectCalculate(http).flush(CALCULATED, { status: 200, statusText: 'OK', headers: SNAPSHOT });
+        await page.settle();
+        expect(page.has('.qf-price-asof')).toBe(true);
+
+        // New counts: while the answer is out, the old note is not shown.
+        await page.type('qf-run-cat6', '3');
+        expect(page.has('.qf-price-asof')).toBe(false);
+        await page.tick(500);
+        expect(page.has('.qf-price-asof')).toBe(false);
+        ok(expectCalculate(http), { ...CALCULATED, total: 370.35, subtotal: 370.35 });
+        await page.settle();
+        expect(page.text('.qf-price')).toContain(money(370.35));
+        expect(page.has('.qf-price-asof')).toBe(false);
+
+        await page.type('qf-run-cat6', '4');
+        await page.tick(500);
+        expectCalculate(http).flush(CALCULATED, { status: 200, statusText: 'OK', headers: { 'X-Data-As-Of': '2026-11-24T00:30:00Z' } });
+        await page.settle();
+        expect(page.text('.qf-price-asof')).toContain('Monday, November 23, 2026 at 6:30 PM Central Time');
+      });
+
+      it('returns to the answer of the counts it came back to, with that answer\'s own note', async () => {
+        const { page, http } = await dropsSetup();
+        await page.type('qf-run-cat6', '2');
+        await page.tick(500);
+        expectCalculate(http).flush(CALCULATED, { status: 200, statusText: 'OK', headers: SNAPSHOT });
+        await page.settle();
+        await page.type('qf-run-cat6', '3');
+        await page.type('qf-run-cat6', '2');
+        await page.tick(500);
+        http.expectNone(() => true);
+        expect(page.text('.qf-price-asof')).toBe(NOTE);
+      });
+
+      it('shows no price and no sentence for the edge\'s own refusal (a 429 carries the header)', async () => {
+        const { page, http } = await dropsSetup();
+        await page.type('qf-run-cat6', '2');
+        await page.tick(500);
+        problem(expectCalculate(http), 429, { title: 'Too many' }, SNAPSHOT);
+        await page.settle();
+        expect(page.text('.qf-price')).toContain("The price can't be shown right now.");
+        expect(page.has('.qf-price-asof')).toBe(false);
+      });
+    });
+
     for (const [name, answer] of [
       ['a 400', { status: 400, body: { title: 'Invalid', errors: { runs: ['x'] } } }],
       ['a 429', { status: 429, body: { title: 'Too many' } }],

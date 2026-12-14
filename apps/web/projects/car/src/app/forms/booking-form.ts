@@ -12,6 +12,7 @@ import {
   OFFLINE_COPY,
   availabilityWindow,
   chicagoDate,
+  formatAsOf,
   formatDay,
   formatTime,
   instantWhen,
@@ -54,7 +55,9 @@ type LengthResult =
 
 // The open days of one window of one kind (and, for an install, one length), or why there are none. `key` is that request.
 type SlotsResult =
-  | { readonly key: string; readonly state: 'ok'; readonly days: readonly OpenDay[] }
+  // `snapshot` is set when the edge wrote the answer from its snapshot (the PC is down): the snapshot's instant, or null when the
+  // edge's header was not in its form. It lives in the answer it came with, so it never sits next to another request's days.
+  | { readonly key: string; readonly state: 'ok'; readonly days: readonly OpenDay[]; readonly snapshot: { readonly asOf: Date | null } | null }
   | { readonly key: string; readonly state: 'offline' }
   | { readonly key: string; readonly state: 'limited'; readonly retryAfter?: number }
   | { readonly key: string; readonly state: 'failed' };
@@ -233,6 +236,9 @@ function parseLength(body: unknown): number | null {
                 @case ('ok') {
                   @if (openDays().length === 0) {
                     <p class="bf-slots-note">{{ t.noTimes }}{{ hasLater() ? t.tryLater : '' }}</p>
+                  }
+                  @if (slotsNote(); as note) {
+                    <p class="bf-slots-note">{{ note }}</p>
                   }
                 }
               }
@@ -459,6 +465,14 @@ export class BookingForm {
     const view = this.slotView();
     return view?.state === 'ok' ? view.days : [];
   });
+  // The sentence for open times the edge wrote from its snapshot: when they are from, in the business's time.
+  protected readonly slotsNote = computed(() => {
+    const view = this.slotView();
+    if (view?.state !== 'ok' || view.snapshot === null) {
+      return '';
+    }
+    return BOOKING.snapshotNote(view.snapshot.asOf ? formatAsOf(view.snapshot.asOf) : null);
+  });
   protected readonly chosenTimes = computed(() => this.openDays().find((day) => day.date === this.chosenDate())?.starts ?? []);
   // The day and time on the screen: a chosen time counts only while its day is listed with it. Nothing else is ever sent.
   private readonly chosen = computed(() => (this.chosenTimes().includes(this.chosenTime()) ? { date: this.chosenDate(), time: this.chosenTime() } : null));
@@ -628,11 +642,12 @@ export class BookingForm {
       params['durationMinutes'] = String(minutes);
     }
     try {
-      const days = parseOpenDays(await firstValueFrom(this.api.get<unknown>('availability', params)));
+      const read = await firstValueFrom(this.api.getRead<unknown>('availability', params));
+      const days = parseOpenDays(read.body);
       if (id !== this.slotRequest) {
         return;
       }
-      this.slots.set({ key, state: 'ok', days });
+      this.slots.set({ key, state: 'ok', days, snapshot: read.fromSnapshot ? { asOf: read.asOf } : null });
       if (keepChoice) {
         this.dropChoiceNotListed(days);
       }

@@ -621,6 +621,82 @@ describe('BookingForm', () => {
       expect(page.summaryLinks()).toEqual(['Day: Choose a day.']);
     });
 
+    describe('open times the edge wrote from its snapshot', () => {
+      const SNAPSHOT = { 'X-Data-As-Of': '2026-11-23T18:00:00.0000000Z' };
+      const NOTE = "These open times are from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system isn't answering right now.";
+      const snapshotAnswer = (req: TestRequest, headers: Record<string, string> = SNAPSHOT, days = OPEN): void =>
+        req.flush({ timeZone: 'America/Chicago', days }, { status: 200, statusText: 'OK', headers });
+
+      it('lists a consultation\'s days with a sentence that says when they are from', async () => {
+        const { page, http } = await setup();
+        await page.kind(CAR_CONSULT);
+        snapshotAnswer(expectAvailability(http));
+        await page.settle();
+        expect(page.dayLabels().length).toBe(2);
+        expect(page.text('.bf-slots-note')).toBe(NOTE);
+        expect(page.text('.bf-slots-note')).not.toMatch(/saved|queued|email/i);
+      });
+
+      it('says "from our last update" with no time when the header is not the edge\'s form', async () => {
+        const { page, http } = await setup();
+        await page.kind(CAR_CONSULT);
+        snapshotAnswer(expectAvailability(http), { 'X-Data-As-Of': 'x' });
+        await page.settle();
+        expect(page.text('.bf-slots-note')).toBe("These open times are from our last update because our booking system isn't answering right now.");
+      });
+
+      it('says it with no days too, next to the "no open times" line', async () => {
+        const { page, http } = await setup();
+        await page.kind(CAR_CONSULT);
+        snapshotAnswer(expectAvailability(http), SNAPSHOT, []);
+        await page.settle();
+        expect(page.text('.bf-slots-live')).toContain('No open times in this window.');
+        expect(page.text('.bf-slots-live')).toContain(NOTE);
+      });
+
+      it('says it for an install whose length the API gave, and shows no note for the PC\'s own answer', async () => {
+        const { page, http } = await setup();
+        await page.kind(CAR_INSTALL);
+        await askLength(page, http);
+        snapshotAnswer(expectAvailability(http));
+        await page.settle();
+        expect(page.text('.bf-slots-note')).toBe(NOTE);
+        await page.click('#bf-later');
+        answer(expectAvailability(http));
+        await page.settle();
+        expect(page.has('.bf-slots-note')).toBe(false);
+      });
+
+      it('keeps the note with its own request: none while the next answer is awaited, and none after a failed reload', async () => {
+        const { page, http } = await setup();
+        await page.kind(CAR_CONSULT);
+        snapshotAnswer(expectAvailability(http));
+        await page.settle();
+        await page.click('#bf-later');
+        expect(page.text('.bf-slots-live')).toBe('Loading open times…');
+        problem(expectAvailability(http), 503, { title: 'Service Unavailable', status: 503 });
+        await page.settle();
+        expect(page.text('.bf-slots-live')).toBe(OFFLINE_COPY);
+        await page.click('#bf-earlier');
+        snapshotAnswer(expectAvailability(http), { 'X-Data-As-Of': '2026-11-24T00:30:00Z' });
+        await page.settle();
+        expect(page.text('.bf-slots-note')).toContain('Monday, November 23, 2026 at 6:30 PM Central Time');
+      });
+
+      it('shows an install\'s existing length-unavailable state when the length call is refused offline (it is not an offline read)', async () => {
+        const { page, http } = await setup();
+        await page.kind(CAR_INSTALL);
+        await page.type('bf-quote-number', '12345678');
+        await page.type('bf-email', 'ada@example.com');
+        await page.tick(500);
+        problem(expectLength(http), 503, { title: 'Service Unavailable', status: 503 });
+        await page.settle();
+        expect(page.text('.bf-length')).toBe(OFFLINE_COPY);
+        expect(page.has('.bf-slots-note')).toBe(false);
+        http.expectNone('/api/car/availability');
+      });
+    });
+
     it('lets a failed list be asked again with Try again, and says a limit and an error', async () => {
       const { page, http } = await setup();
       await page.kind(CAR_CONSULT);
