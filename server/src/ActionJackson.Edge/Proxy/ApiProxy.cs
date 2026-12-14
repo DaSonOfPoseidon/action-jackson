@@ -110,7 +110,7 @@ internal sealed class ApiProxy : IDisposable
         // YARP's own 502 and 504 are never relayed. A response already on its way cannot be replaced.
         if (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
         {
-            if (read is { } fallback && error is ForwarderError.Request or ForwarderError.RequestTimedOut && store.Usable() is { } snapshot)
+            if (read is { } fallback && ApiDidNotAnswer(error, feature?.Exception) && store.Usable() is { } snapshot)
             {
                 await offline.AnswerAsync(context, fallback, snapshot, body);
                 return;
@@ -118,6 +118,28 @@ internal sealed class ApiProxy : IDisposable
 
             await WriteOfflineAsync(context);
         }
+    }
+
+    // The forward failed because the API could not be reached or did not answer in time (a connection that could not be made, a connect
+    // timeout, or the activity timeout), which the snapshot may stand in for. A failure caused by what the client sent (a header the
+    // outgoing request refuses), a reset or anything after the response started says nothing about the API: the API may be up, and a
+    // visitor who could get a live answer must not get a snapshot.
+    internal static bool ApiDidNotAnswer(ForwarderError error, Exception? exception) =>
+        error == ForwarderError.RequestTimedOut
+        || (error is ForwarderError.Request or ForwarderError.RequestCanceled && (CouldNotConnect(exception) || TimedOutConnecting(exception)));
+
+    // The connection handler's own connect timeout is a TimeoutException somewhere in the failure.
+    private static bool TimedOutConnecting(Exception? exception)
+    {
+        for (; exception is not null; exception = exception.InnerException)
+        {
+            if (exception is TimeoutException)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // The connection could not be made: refused, or no route to the host or network, or the name did not resolve. A reset of a

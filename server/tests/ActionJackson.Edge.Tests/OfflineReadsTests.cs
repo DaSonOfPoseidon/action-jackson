@@ -11,6 +11,7 @@ using ActionJackson.Core.Validation;
 using ActionJackson.Edge.Offline;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Time.Testing;
+using Yarp.ReverseProxy.Forwarder;
 
 namespace ActionJackson.Edge.Tests;
 
@@ -364,6 +365,49 @@ public class OfflineReadsTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Empty(rig.Api.Forwarded);
         Assert.False(rig.Host.Health.IsDown);
+    }
+
+    [Fact]
+    public async Task A_read_that_fails_for_what_the_client_sent_is_not_answered_from_the_snapshot_while_the_api_is_up()
+    {
+        await using var rig = await Rig.StartAsync(down: false);
+        var request = rig.Host.Request(HttpMethod.Get, LanQuery, Lan);
+        request.Headers.TryAddWithoutValidation("X-Note", "caf\u00e9");
+
+        using var response = await rig.Host.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.False(response.Headers.Contains("X-Data-As-Of"));
+        Assert.Empty(rig.Api.Forwarded);
+        Assert.False(rig.Host.Health.IsDown);
+    }
+
+    [Theory]
+    [InlineData(ForwarderError.Request, true, false, true)]
+    [InlineData(ForwarderError.Request, false, true, true)]
+    [InlineData(ForwarderError.Request, false, false, false)]
+    [InlineData(ForwarderError.RequestCanceled, false, true, true)]
+    [InlineData(ForwarderError.RequestCanceled, false, false, false)]
+    [InlineData(ForwarderError.RequestTimedOut, false, false, true)]
+    [InlineData(ForwarderError.RequestBodyClient, false, false, false)]
+    [InlineData(ForwarderError.ResponseHeaders, false, false, false)]
+    public void Only_a_connection_that_could_not_be_made_or_a_timeout_falls_back_to_the_snapshot(
+        ForwarderError error,
+        bool refused,
+        bool connectTimeout,
+        bool fallsBack)
+    {
+        Exception? exception = null;
+        if (refused)
+        {
+            exception = new HttpRequestException("x", new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused));
+        }
+        else if (connectTimeout)
+        {
+            exception = new HttpRequestException("x", new TimeoutException());
+        }
+
+        Assert.Equal(fallsBack, Proxy.ApiProxy.ApiDidNotAnswer(error, exception));
     }
 
     [Theory]
