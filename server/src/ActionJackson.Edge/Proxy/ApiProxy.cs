@@ -69,7 +69,8 @@ internal sealed class ApiProxy : IDisposable
             }
             catch (Exception e) when (e is IOException or BadHttpRequestException or OperationCanceledException)
             {
-                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                // What Kestrel itself would answer for a body it refuses (a 413 over its limit, a 408 for a slow one), else a 400.
+                context.Response.StatusCode = (e as BadHttpRequestException)?.StatusCode ?? StatusCodes.Status400BadRequest;
                 return;
             }
         }
@@ -119,12 +120,22 @@ internal sealed class ApiProxy : IDisposable
         }
     }
 
-    private static bool CouldNotConnect(Exception? exception)
+    // The connection could not be made: refused, or no route to the host or network, or the name did not resolve. A reset of a
+    // connection that was made is not that, whatever else a SocketException says.
+    internal static bool CouldNotConnect(Exception? exception)
     {
         for (; exception is not null; exception = exception.InnerException)
         {
             if (exception is System.Net.Sockets.SocketException
-                or HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError })
+                {
+                    SocketErrorCode: System.Net.Sockets.SocketError.ConnectionRefused
+                        or System.Net.Sockets.SocketError.HostUnreachable
+                        or System.Net.Sockets.SocketError.NetworkUnreachable
+                        or System.Net.Sockets.SocketError.HostNotFound
+                        or System.Net.Sockets.SocketError.TryAgain
+                        or System.Net.Sockets.SocketError.NoData,
+                }
+                or HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError })
             {
                 return true;
             }

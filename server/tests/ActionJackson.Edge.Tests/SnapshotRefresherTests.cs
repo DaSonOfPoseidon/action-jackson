@@ -302,6 +302,7 @@ public class SnapshotRefresherTests
     [InlineData("POST", "/api/car/beacon", 204, false)]
     [InlineData("POST", "/api/lan/quotes/calculate", 200, false)]
     [InlineData("POST", "/api/car/appointments/length", 200, false)]
+    [InlineData("POST", "/api/admin/lan/quotes/12345678/calculate", 200, false)]
     [InlineData("GET", "/api/lan/consultations", 200, false)]
     [InlineData("OPTIONS", "/api/lan/consultations", 204, false)]
     public async Task A_write_the_api_accepted_triggers_a_refresh_and_nothing_else_does(string method, string path, int status, bool refreshed)

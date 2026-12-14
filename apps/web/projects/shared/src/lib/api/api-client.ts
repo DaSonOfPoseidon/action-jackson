@@ -1,5 +1,5 @@
 import { isPlatformServer } from '@angular/common';
-import { HttpClient, HttpEventType, HttpHeaders, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpEventType, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Injectable, PLATFORM_ID, inject, signal } from '@angular/core';
 import { type Observable, catchError, filter, map, tap, throwError } from 'rxjs';
 import { SITE_KEY } from '../sites/site-key';
@@ -123,7 +123,8 @@ export class ApiClient {
         map((response) => response.body as T),
         catchError((error: unknown) => {
           const problem = toApiProblem(error);
-          if (isOffline(problem)) {
+          // The edge's own refusals of a read (a 400, a 429) carry the header too: the PC is still the one that did not answer.
+          if (isOffline(problem) || (error instanceof HttpErrorResponse && error.headers.has(DATA_AS_OF))) {
             this.onlineState.set(false);
           }
           return throwError(() => problem);

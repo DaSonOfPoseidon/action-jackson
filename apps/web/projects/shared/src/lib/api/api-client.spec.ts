@@ -222,6 +222,17 @@ describe('ApiClient', () => {
     expect(api.online()).toBe(false);
   });
 
+  it('goes offline for a refusal the edge wrote from its snapshot (a 400 or a 429), which is still an ApiProblem', async () => {
+    const { api, http } = setup();
+    const result = failure(firstValueFrom(api.post('quotes/calculate', {})));
+    http.expectOne('/api/lan/quotes/calculate').flush(
+      { status: 429, title: 'Too Many Requests', detail: 'Too many calculation requests, please slow down.' },
+      { status: 429, statusText: 'Too Many Requests', headers: { 'X-Data-As-Of': '2026-11-23T18:00:00.0000000Z' } },
+    );
+    expect((await result).status).toBe(429);
+    expect(api.online()).toBe(false);
+  });
+
   it('goes offline for an answer from the snapshot even when nothing failed before', async () => {
     const { api, http } = setup();
     const result = firstValueFrom(api.post('quotes/calculate', {}));

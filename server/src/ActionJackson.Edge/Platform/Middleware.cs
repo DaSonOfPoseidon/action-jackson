@@ -115,9 +115,8 @@ internal sealed class RedirectMiddleware(RequestDelegate next, HostResolver host
 // buffered. The API counts the file's bytes itself and refuses a larger one with a 413; this only lets it get there.
 internal sealed partial class UploadLimitMiddleware(RequestDelegate next)
 {
-    // 50 MiB of file and 64 KiB of multipart framing: AttachmentLimits.MaxRequestBytes in Core, which the edge does not reference
-    // (a test holds the two equal).
-    internal const long AttachmentRequestBytes = 50L * 1024 * 1024 + 64 * 1024;
+    // 50 MiB of file and 64 KiB of multipart framing: Core's one copy.
+    internal const long AttachmentRequestBytes = ActionJackson.Core.Attachments.AttachmentLimits.MaxRequestBytes;
 
     // Route matching ignores case, so this does too. A trailing slash, another site and any other segment do not match.
     [GeneratedRegex(@"^/api/admin/(?:lan|car)/(?:quotes|invoices|appointments)/[^/]+/attachments$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

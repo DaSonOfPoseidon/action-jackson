@@ -74,7 +74,7 @@ internal sealed class OfflineReads(EdgeSettings settings, TimeProvider clock, Of
     }
 
     // Whether a request that was forwarded and answered is a write the snapshot should follow: not a read, not a beacon, and not one of
-    // the POSTs that only read (a price check, the length of a car install).
+    // the POSTs that only read (a price check, public or the admin's quote builder, and the length of a car install).
     public static bool ChangesData(HttpRequest request)
     {
         if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || HttpMethods.IsOptions(request.Method))
@@ -83,7 +83,11 @@ internal sealed class OfflineReads(EdgeSettings settings, TimeProvider clock, Of
         }
 
         var path = request.Path.Value ?? string.Empty;
-        if (Match(request) is not null || IsBeacon(path) || Same(path.TrimEnd('/'), "/api/car/appointments/length"))
+        var trimmed = path.TrimEnd('/');
+        if (Match(request) is not null
+            || IsBeacon(path)
+            || Same(trimmed, "/api/car/appointments/length")
+            || trimmed.EndsWith("/calculate", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }

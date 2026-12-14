@@ -366,6 +366,29 @@ public class OfflineReadsTests
         Assert.False(rig.Host.Health.IsDown);
     }
 
+    [Theory]
+    [InlineData(System.Net.Sockets.SocketError.ConnectionRefused, true)]
+    [InlineData(System.Net.Sockets.SocketError.HostUnreachable, true)]
+    [InlineData(System.Net.Sockets.SocketError.NetworkUnreachable, true)]
+    [InlineData(System.Net.Sockets.SocketError.ConnectionReset, false)]
+    [InlineData(System.Net.Sockets.SocketError.ConnectionAborted, false)]
+    [InlineData(System.Net.Sockets.SocketError.TimedOut, false)]
+    [InlineData(System.Net.Sockets.SocketError.Shutdown, false)]
+    public void Only_a_connection_that_could_not_be_made_counts_as_the_api_being_unreachable(System.Net.Sockets.SocketError error, bool unreachable)
+    {
+        var wrapped = new HttpRequestException("x", new IOException("y", new System.Net.Sockets.SocketException((int)error)));
+
+        Assert.Equal(unreachable, Proxy.ApiProxy.CouldNotConnect(wrapped));
+    }
+
+    [Fact]
+    public void A_failure_with_no_socket_in_it_is_not_unreachable()
+    {
+        Assert.False(Proxy.ApiProxy.CouldNotConnect(null));
+        Assert.False(Proxy.ApiProxy.CouldNotConnect(new HttpRequestException("x")));
+        Assert.False(Proxy.ApiProxy.CouldNotConnect(new TimeoutException()));
+    }
+
     [Fact]
     public async Task A_calculate_whose_forward_fails_is_computed_from_the_body_that_was_buffered()
     {
