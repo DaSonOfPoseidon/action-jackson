@@ -208,6 +208,46 @@ public class EmailTemplatesTests
     }
 
     [Fact]
+    public void Booking_review_tells_the_customer_the_request_was_received_and_never_that_it_is_booked()
+    {
+        var email = EmailTemplates.Render(new BookingReviewModel(Site.Lan, "20260002", "Pat Lee", At, "573-555-0100", "Gate code 12"));
+
+        Assert.Equal("booking-review", email.Template);
+        Assert.Equal("We received your appointment request - Action Jackson Installs", email.Subject);
+        Assert.Contains("Hello Pat,", email.TextBody);
+        Assert.Contains("We received your request for an appointment for Quote #20260002", email.TextBody);
+        Assert.Contains("we have not booked a time for you yet", email.TextBody);
+        Assert.Contains("We will contact you to confirm a time that works.", email.TextBody);
+        Assert.Contains("Time you asked for: Sunday, March 1, 2026, 9:04 AM CST", email.TextBody);
+        Assert.Contains("Notes: Gate code 12", email.TextBody);
+        foreach (var promise in new[] { "Confirmed", "successfully scheduled", "has been scheduled", "is booked", "are booked" })
+        {
+            Assert.DoesNotContain(promise, email.TextBody);
+            Assert.DoesNotContain(promise, email.HtmlBody);
+            Assert.DoesNotContain(promise, email.Subject);
+        }
+    }
+
+    [Fact]
+    public void Booking_review_admin_says_it_needs_review_holds_no_time_and_when_it_was_received()
+    {
+        var email = EmailTemplates.Render(new BookingReviewAdminModel(
+            Site.Car, "20260002", "Pat Lee", "pat@example.com", null, At, null, "Car Consultation (1 hour)", "203.0.113.9", new DateTimeOffset(2026, 2, 27, 18, 30, 5, TimeSpan.Zero)));
+
+        Assert.Equal("booking-review-admin", email.Template);
+        Assert.Equal("[car] Appointment Needs Review for Quote #20260002", email.Subject);
+        Assert.Contains("NeedsReview", email.TextBody);
+        Assert.Contains("holds no time", email.TextBody);
+        Assert.Contains("Customer: Pat Lee", email.TextBody);
+        Assert.Contains("Phone: Not provided", email.TextBody);
+        Assert.Contains("Requested Date: 3/1/2026", email.TextBody);
+        Assert.Contains("Requested Time: 9:04 AM CST", email.TextBody);
+        Assert.Contains("Received: 2026-02-27T18:30:05Z", email.TextBody);
+        Assert.Contains("Notes: None", email.TextBody);
+        Assert.Contains("Appointment: Car Consultation (1 hour)", email.TextBody);
+    }
+
+    [Fact]
     public void Html_encodes_untrusted_values_and_the_text_body_keeps_them_raw()
     {
         const string name = "<script>alert(1)</script>";
@@ -233,6 +273,8 @@ public class EmailTemplatesTests
             EmailTemplates.Render(new QuoteAdminModel(Site.Lan, evil, evil, evil, evil, evil, [new(evil, evil)], 1m, 1m, [new(evil, evil)], evil, At)),
             EmailTemplates.Render(new BookingConfirmationModel(Site.Lan, evil, evil, At, evil, evil)),
             EmailTemplates.Render(new BookingAdminModel(Site.Lan, evil, evil, evil, evil, At, evil, evil, evil)),
+            EmailTemplates.Render(new BookingReviewModel(Site.Lan, evil, evil, At, evil, evil)),
+            EmailTemplates.Render(new BookingReviewAdminModel(Site.Lan, evil, evil, evil, evil, At, evil, evil, evil, At)),
         };
 
         foreach (var email in rendered)
