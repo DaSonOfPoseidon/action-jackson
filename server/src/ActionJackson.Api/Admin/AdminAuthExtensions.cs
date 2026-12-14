@@ -60,6 +60,7 @@ public static class AdminAuthExtensions
         services.AddScoped<AdminAudit>();
         services.AddScoped<AdminSignIn>();
         services.AddScoped<ConsultationAdmin>();
+        services.AddScoped<OfflineRefusalAdmin>();
         services.AddScoped<AppointmentAdmin>();
         services.AddScoped<QuoteAdmin>();
         services.AddScoped<InvoiceAdmin>();
