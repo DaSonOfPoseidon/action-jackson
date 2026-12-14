@@ -10,6 +10,7 @@ import {
   type FormStatusError,
   type FormStatusState,
   SOCIALS,
+  formatAsOf,
   isOffline,
   mapFieldErrors,
 } from '@aj/shared';
@@ -122,10 +123,18 @@ interface Price {
   readonly deposit: number;
 }
 
-// What the last request for a body came to: the body's key, and its price (or null when it could not be priced).
+// Where a price came from when the edge wrote it from its snapshot while the PC is down: the snapshot's instant, or null when the
+// edge's header was not in its form (still from the snapshot, with no time to show).
+interface PriceSnapshot {
+  readonly asOf: Date | null;
+}
+
+// What the last request for a body came to: the body's key, and its price (or null when it could not be priced). The snapshot is
+// kept with the price it came with, so a note never sits next to the price of another request.
 interface PriceResult {
   readonly key: string | null;
   readonly price: Price | null;
+  readonly snapshot: PriceSnapshot | null;
 }
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -343,6 +352,9 @@ interface FieldInfo {
                     <div class="qf-sum-row" data-row="deposit"><dt>Deposit</dt><dd>{{ money(price.deposit) }}</dd></div>
                   }
                 </dl>
+                @if (priceNote(); as note) {
+                  <p class="qf-price-note qf-price-asof">{{ note }}</p>
+                }
               }
             }
             <!-- The one thing a screen reader hears about the price: the settled total, once per answer, never while it updates. -->
@@ -893,12 +905,14 @@ export class QuoteForm {
   });
 
   // The last answer for a body (or its failure). It is shown only while it is for the body on the page.
-  private readonly priceResult = signal<PriceResult>({ key: null, price: null });
+  private readonly priceResult = signal<PriceResult>({ key: null, price: null, snapshot: null });
   // Bumped for every change of the body, a return to an answered one included: an answer of an older request finds a
   // different number and is dropped.
   private requestId = 0;
 
-  protected readonly panel = computed<{ kind: 'none' } | { kind: 'updating' } | { kind: 'error' } | { kind: 'ok'; price: Price }>(() => {
+  protected readonly panel = computed<
+    { kind: 'none' } | { kind: 'updating' } | { kind: 'error' } | { kind: 'ok'; price: Price; snapshot: PriceSnapshot | null }
+  >(() => {
     const key = this.priceKey();
     if (key === null) {
       return { kind: 'none' };
@@ -907,12 +921,23 @@ export class QuoteForm {
     if (result.key !== key) {
       return { kind: 'updating' };
     }
-    return result.price ? { kind: 'ok', price: result.price } : { kind: 'error' };
+    return result.price ? { kind: 'ok', price: result.price, snapshot: result.snapshot } : { kind: 'error' };
   });
 
   protected readonly okPrice = computed(() => {
     const panel = this.panel();
     return panel.kind === 'ok' ? panel.price : null;
+  });
+
+  // The sentence under a price the edge wrote from its snapshot: when it is from, in the business's time. Nothing for the PC's own
+  // answer, and nothing while another answer is awaited (the panel then is not 'ok').
+  protected readonly priceNote = computed(() => {
+    const panel = this.panel();
+    if (panel.kind !== 'ok' || panel.snapshot === null) {
+      return '';
+    }
+    const when = panel.snapshot.asOf ? `, ${formatAsOf(panel.snapshot.asOf)},` : '';
+    return `These prices are from our last update${when} because our booking system isn't answering right now.`;
   });
 
   // What a screen reader hears: the settled total, or that there is none. Nothing while the price is updating.
@@ -925,7 +950,8 @@ export class QuoteForm {
       return '';
     }
     const { total, deposit } = panel.price;
-    return `Total ${CURRENCY.format(total)}${deposit > 0 ? `, deposit ${CURRENCY.format(deposit)}` : ''}.`;
+    const note = this.priceNote();
+    return `Total ${CURRENCY.format(total)}${deposit > 0 ? `, deposit ${CURRENCY.format(deposit)}` : ''}.${note ? ` ${note}` : ''}`;
   });
 
   // Every place an error can land, in the order of the page.
@@ -1068,7 +1094,7 @@ export class QuoteForm {
     if (key === null) {
       return;
     }
-    this.priceResult.set({ key: null, price: null });
+    this.priceResult.set({ key: null, price: null, snapshot: null });
     void this.fetchPrice(key, ++this.requestId);
   }
 
@@ -1076,13 +1102,16 @@ export class QuoteForm {
   // since have started a newer one.
   private async fetchPrice(key: string, id: number): Promise<void> {
     let price: Price | null = null;
+    let snapshot: PriceSnapshot | null = null;
     try {
-      price = parsePrice(await firstValueFrom(this.api.post<unknown>('quotes/calculate', JSON.parse(key))));
+      const read = await firstValueFrom(this.api.postRead<unknown>('quotes/calculate', JSON.parse(key)));
+      price = parsePrice(read.body);
+      snapshot = read.fromSnapshot ? { asOf: read.asOf } : null;
     } catch {
       price = null;
     }
     if (id === this.requestId) {
-      this.priceResult.set({ key, price });
+      this.priceResult.set({ key, price, snapshot: price ? snapshot : null });
     }
   }
 

@@ -23,8 +23,14 @@ describe('the car copy', () => {
   // The functions of MESSAGES are called with sample numbers, so their words are read too.
   const messages = { ...MESSAGES, year: MESSAGES.year(1950, 2027), length: MESSAGES.length(40), contact: MESSAGES.contact('us@example.test') };
   // The booking form's functions are called with sample values too.
-  const booking = { ...BOOKING, length: BOOKING.length('3 hours'), timesLegend: BOOKING.timesLegend('Mon, Nov 30') };
-  const forms = { GET_STARTED_PAGE, QUOTE_PAGE, BOOK_PAGE, FIELDS, messages, CONSULTATION, QUOTE, booking };
+  const booking = {
+    ...BOOKING,
+    length: BOOKING.length('3 hours'),
+    timesLegend: BOOKING.timesLegend('Mon, Nov 30'),
+    snapshotNote: [BOOKING.snapshotNote(null), BOOKING.snapshotNote('Monday, November 23, 2026 at 12:00 PM Central Time')],
+  };
+  const quote = { ...QUOTE, snapshotNote: [QUOTE.snapshotNote(null), QUOTE.snapshotNote('Monday, November 23, 2026 at 12:00 PM Central Time')] };
+  const forms = { GET_STARTED_PAGE, QUOTE_PAGE, BOOK_PAGE, FIELDS, messages, CONSULTATION, QUOTE: quote, booking };
   const all = { HOME, HOME_META, HOME_FAQS, ABOUT, ABOUT_META, NOT_FOUND, forms };
 
   it('has no empty string', () => {
@@ -49,11 +55,24 @@ describe('the car copy', () => {
   });
 
   it('says in the forms only what the API does: a number is made and we follow up, with no email, time or discount promised', () => {
-    const text = strings({ CONSULTATION, QUOTE }).join(' ');
+    const text = strings({ CONSULTATION, QUOTE: quote }).join(' ');
     expect(text).not.toMatch(/within|hours|days|inbox|e-?mail(ed)? (you|was|has been)|we('ll| will) email|confirmation|discount|free/i);
     expect(QUOTE.book).toBe('Book an appointment');
     expect(QUOTE.sentKeep).toMatch(/need it to book/);
     expect(QUOTE.priceOwnParts).toMatch(/always a request/);
+  });
+
+  // An answer the edge wrote from its snapshot says it is from the last update, and when, in Central Time. It promises nothing else: no
+  // saved request, no queue, no email (the edge refuses a quote or a booking while the PC is down).
+  it('says of a snapshot answer only that it is from the last update, with the time when there is one', () => {
+    expect(QUOTE.snapshotNote('Monday, November 23, 2026 at 12:00 PM Central Time')).toBe(
+      "This answer is from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system isn't answering right now.",
+    );
+    expect(QUOTE.snapshotNote(null)).toBe("This answer is from our last update because our booking system isn't answering right now.");
+    expect(BOOKING.snapshotNote('Monday, November 23, 2026 at 12:00 PM Central Time')).toBe(
+      "These open times are from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system isn't answering right now.",
+    );
+    expect(BOOKING.snapshotNote(null)).toBe("These open times are from our last update because our booking system isn't answering right now.");
   });
 
   // The booking copy says "hours" (a consultation is one hour, an install's length is the API's), but promises no email, reminder or time.

@@ -14,6 +14,9 @@ const HOST = 'lan.localhost';
 const BOOK_URL = pageUrl(HOST, '/book');
 const SUBMIT = 'Book Appointment';
 const OFFLINE = "We can't reach our booking system right now. You can still browse; please try again later.";
+// The page banner (OfflineBanner): true whether or not the edge holds a snapshot, with the address linked. The forms print the short sentence above in their own slots.
+const BANNER =
+  "We can't reach our booking system right now, so requests and bookings can't be sent. You can still browse. Please try again later, or email us at jackson@actionjacksoninstalls.com.";
 
 // Two open days in the answer the test gives for GET /api/lan/availability (Monday 7 and Tuesday 8 January 2030).
 const MOCK_DAYS = [
@@ -139,7 +142,7 @@ test.describe('the booking page, before the API is needed', () => {
     await open(page);
     await kind(page, 'Site Survey').check();
     await expect(slotNote(page)).toContainText(OFFLINE);
-    await expect(page.locator('aj-offline-banner [role="status"]')).toHaveText(OFFLINE);
+    await expect(page.locator('aj-offline-banner [role="status"]')).toHaveText(BANNER);
     await expect(page.locator('button.bf-day')).toHaveCount(0);
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect.poll(() => api.length).toBe(2);

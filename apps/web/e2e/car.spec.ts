@@ -537,6 +537,9 @@ const FORMS = [
   { path: '/quote', h1: 'Get a quote.', submit: 'Get my quote', prefix: 'qf', problems: '7 problems to fix' },
 ] as const;
 const OFFLINE = "We can't reach our booking system right now. You can still browse; please try again later.";
+// The page banner (OfflineBanner): true whether or not the edge holds a snapshot, with the address linked. The forms print the short sentence above in their own slots.
+const BANNER =
+  "We can't reach our booking system right now, so requests and bookings can't be sent. You can still browse. Please try again later, or email us at jackson@actionjacksoninstalls.com.";
 
 const summary = (page: Page) => page.locator('.summary');
 const alertRegion = (page: Page) => page.locator('aj-form-status [role="alert"]');
@@ -704,7 +707,7 @@ test.describe('the car forms, before the API is needed', () => {
     const send = page.getByRole('button', { name: 'Send my request' });
     await send.click();
     await expect(alertRegion(page)).toContainText(OFFLINE);
-    await expect(page.locator('aj-offline-banner [role="status"]')).toHaveText(OFFLINE);
+    await expect(page.locator('aj-offline-banner [role="status"]')).toHaveText(BANNER);
     await expect(page.locator('#cf-name')).toHaveValue('Ada Lovelace');
     await expect(page.locator('#cf-year')).toHaveValue('2019');
     await expect(page.locator('#cf-trim')).toHaveValue('EX-L');

@@ -5,7 +5,7 @@
 #   2. stages build/e2e/sites/<key> from apps/web/dist with scripts/stage-sites.sh, the staging the Pi deploy uses;
 #   3. starts two edges (aspnet image) on a throwaway network, with a random per-run Edge__Key (never printed, not a
 #      deploy secret): `edge` has an API address nothing listens on, so its API counts as down, and `edge-api` proxies
-#      to the real API;
+#      to the real API (a third, `edge-snapshot`, is started in step 5b, after the API is up);
 #   4. starts the real API (aspnet image) on a fresh database of the throwaway Postgres (scripts/test-db.sh, the one the
 #      data tests use). It migrates and seeds at start; the script waits until /healthz says "db":"ok" (the port opening
 #      is not enough: docs/pitfalls.md, "A readiness probe that passes before the real service is up"). The API gets
@@ -17,12 +17,13 @@
 #      E2E_ADMIN_SIGNOUT_PASSWORD for the second account, which only the sign-out test uses: signing out ends every session
 #      of an account, so it must not be an account another parallel test is signed in as);
 #   6. runs the Playwright image (the tag is the exact @playwright/test version) on that network. Its Chromium maps
-#      *.localhost and localhost to an edge, so the specs open http://<key>.localhost like a visitor. Three addresses go
+#      *.localhost and localhost to an edge, so the specs open http://<key>.localhost like a visitor. Four addresses go
 #      in: EDGE_ORIGIN (the API-down edge, which every spec uses), EDGE_API_ORIGIN (the edge with the API behind it,
 #      which e2e/lan-forms.spec.ts, lan-quote.spec.ts and lan-book.spec.ts use for real submissions) and
 #      EDGE_API_TUNNEL_ORIGIN (the same edge's tunnel listener, port 8081, which e2e/admin.spec.ts uses: only that
 #      listener tells the API the request came over https, so only there can the admin's Secure cookies be issued; and
-#      e2e/car-forms.spec.ts, which sets a CF-Connecting-IP of its own there so its rate limits are not the lan blocks');
+#      e2e/car-forms.spec.ts, which sets a CF-Connecting-IP of its own there so its rate limits are not the lan blocks') and
+#      EDGE_SNAPSHOT_ORIGIN (the third edge, which holds a snapshot and has lost its API: e2e/offline-snapshot.spec.ts);
 #   7. removes the containers, the network and the database on any exit (trap), so a failed run leaves nothing behind
 #      (the shared Postgres container stays up, as scripts/check.sh leaves it). The names carry the process id, so no
 #      fixed name is ever in use and two runs back to back (or at once) don't clash. Nothing here touches the deployed
@@ -44,20 +45,22 @@ printf '%s' "$playwright_version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "
 network=aj-e2e-$$
 edge=aj-e2e-edge-$$
 edge_api=aj-e2e-edge-api-$$
+edge_snapshot=aj-e2e-edge-snapshot-$$
+forwarder=aj-e2e-fwd-$$
 api=aj-e2e-api-$$
 database=aj_e2e_$$
 database_created=
 cleanup() {
 	status=$?
 	if [ "$status" -ne 0 ]; then
-		for name in "$edge" "$edge_api" "$api"; do
+		for name in "$edge" "$edge_api" "$edge_snapshot" "$forwarder" "$api"; do
 			if docker inspect "$name" >/dev/null 2>&1; then
 				echo "web-e2e.sh: failed (exit $status); last 30 log lines of $name:" >&2
 				docker logs --tail 30 "$name" >&2 || true
 			fi
 		done
 	fi
-	docker rm -f "$edge" "$edge_api" "$api" >/dev/null 2>&1 || true
+	docker rm -f "$edge" "$edge_api" "$edge_snapshot" "$forwarder" "$api" >/dev/null 2>&1 || true
 	docker network rm "$network" >/dev/null 2>&1 || true
 	if [ -n "$database_created" ]; then
 		docker exec aj-testdb psql -U postgres -c "DROP DATABASE IF EXISTS $database WITH (FORCE)" >/dev/null 2>&1 || true
@@ -81,14 +84,17 @@ Edge__Key=$(openssl rand -hex 32)
 export Edge__Key
 docker network create --label monitoring.ignore=true "$network" >/dev/null
 start_edge() {
-	# $1 container name, $2 network alias, $3 the API address it proxies to. Each edge has a data folder of its own (a tmpfs of its
-	# container: the snapshot database), so the API-down edge has no snapshot and its answers stay the 503s the specs expect.
-	docker run -d --name "$1" --network "$network" --network-alias "$2" \
+	# $1 container name, $2 network alias, $3 the API address it proxies to; the rest are more arguments for docker run. Each edge has
+	# a data folder of its own (a tmpfs of its container: the snapshot database), so the API-down edge has no snapshot and its answers
+	# stay the 503s the specs expect.
+	edge_name=$1 edge_alias=$2 api_url=$3
+	shift 3
+	docker run -d --name "$edge_name" --network "$network" --network-alias "$edge_alias" \
 		--label monitoring.ignore=true --label wud.watch=false \
 		--memory 512m --memory-swap 512m \
 		-v "$PWD/build/e2e/edge:/app:ro" -v "$PWD/build/e2e/sites:/sites:ro" -w /app \
 		--tmpfs /data \
-		-e Edge__Key -e Edge__WebRoot=/sites -e Edge__ApiUrl="$3" -e Edge__DataDir=/data \
+		-e Edge__Key -e Edge__WebRoot=/sites -e Edge__ApiUrl="$api_url" -e Edge__DataDir=/data "$@" \
 		-e ASPNETCORE_HTTP_PORTS= -e ASPNETCORE_FORWARDEDHEADERS_ENABLED=false -e HTTP_PORT=8080 -e TUNNEL_PORT=8081 \
 		-e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
 		mcr.microsoft.com/dotnet/aspnet:10.0 dotnet /app/ActionJackson.Edge.dll >/dev/null
@@ -154,6 +160,47 @@ printf '%s\n' "$E2E_ADMIN_SIGNOUT_PASSWORD" |
 	docker exec -i "$api" dotnet /app/ActionJackson.Api.dll --create-admin --email e2e-admin-signout@example.test --password-stdin >/dev/null ||
 	die "the e2e sign-out admin could not be made (--create-admin did not exit 0)"
 
+# 5b. The third edge, `edge-snapshot`, which holds a snapshot of the real API and then loses the API, so the pages that show the
+# snapshot's data can be run against it (e2e/offline-snapshot.spec.ts). It reaches the API through a forwarder (apps/web/scripts/
+# tcp-forward.mjs in a node container, the alias `api-snap`) that this script removes once the edge holds a snapshot: the name then
+# stops resolving, so the edge's next connect fails at once, its breaker goes Down and it answers the five public reads from the
+# snapshot. Nothing is a bare sleep: each step waits for its own proof, and a wait that runs out fails the run.
+#   - the forwarder prints its "listening" line (the edge fetches its snapshot once at start and again only after the interval, so
+#     the forwarder must be there first);
+#   - the edge logs "The snapshot as of ... was taken" (its Information line; the as-of instant only, never the key or the body);
+#   - after the cut, a read through the edge answers with X-Data-As-Of.
+# Its data folder is a tmpfs of its container, and its health probe is every 2 seconds (the shortest the edge takes).
+docker run -d --name "$forwarder" --network "$network" --network-alias api-snap \
+	--label monitoring.ignore=true --label wud.watch=false \
+	--memory 128m --memory-swap 128m \
+	--user "$(id -u):$(id -g)" -e HOME=/tmp \
+	-v "$PWD/apps/web/scripts:/scripts:ro" \
+	node:24.21.0-bookworm-slim node /scripts/tcp-forward.mjs 8080 api 8080 0.0.0.0 >/dev/null
+tries=0
+until docker logs "$forwarder" 2>&1 | grep -q '^tcp-forward: listening'; do
+	[ "$(docker inspect -f '{{.State.Running}}' "$forwarder")" = true ] || die "the forwarder stopped before it listened"
+	tries=$((tries + 1))
+	[ "$tries" -lt 30 ] || die "the forwarder did not listen within 30 seconds"
+	sleep 1
+done
+start_edge "$edge_snapshot" edge-snapshot http://api-snap:8080 -e Edge__HealthInterval=00:00:02
+tries=0
+until docker logs "$edge_snapshot" 2>&1 | grep -q 'The snapshot as of .* was taken'; do
+	[ "$(docker inspect -f '{{.State.Running}}' "$edge_snapshot")" = true ] || die "the snapshot edge stopped before it took a snapshot"
+	tries=$((tries + 1))
+	[ "$tries" -lt 60 ] || die "the snapshot edge did not take a snapshot within 60 seconds"
+	sleep 1
+done
+docker rm -f "$forwarder" >/dev/null
+snapshot_ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$network\").IPAddress}}" "$edge_snapshot")
+tries=0
+until curl -sS -m 3 -D - -o /dev/null -H 'Host: lan.localhost' "http://$snapshot_ip:8080/api/lan/quotes/pricing" 2>/dev/null | grep -qi '^x-data-as-of:'; do
+	[ "$(docker inspect -f '{{.State.Running}}' "$edge_snapshot")" = true ] || die "the snapshot edge stopped"
+	tries=$((tries + 1))
+	[ "$tries" -lt 30 ] || die "the snapshot edge did not answer a read from its snapshot (X-Data-As-Of) within 30 seconds of the cut"
+	sleep 1
+done
+
 # 6. Playwright. Its global setup waits until each edge serves a real page of every site, and until the API answers a
 # real request through the second edge (docs/pitfalls.md: /healthz alone passes before the files are served), so there is no
 # sleep here.
@@ -163,6 +210,7 @@ docker run --rm -i \
 	--network "$network" \
 	--user "$(id -u):$(id -g)" -e HOME=/tmp \
 	-e CI -e EDGE_ORIGIN=http://edge:8080 -e EDGE_API_ORIGIN=http://edge-api:8080 -e EDGE_API_TUNNEL_ORIGIN=http://edge-api:8081 \
+	-e EDGE_SNAPSHOT_ORIGIN=http://edge-snapshot:8080 \
 	-e E2E_ADMIN_PASSWORD -e E2E_ADMIN_SIGNOUT_PASSWORD \
 	-v "$PWD:/src" -w /src/apps/web \
 	"mcr.microsoft.com/playwright:v$playwright_version-noble" \

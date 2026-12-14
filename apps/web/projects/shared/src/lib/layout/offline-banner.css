@@ -6,3 +6,16 @@
   color: var(--aj-banner-text);
   font-weight: 600;
 }
+
+/* A link inside the notice takes the banner's text colour, a declared AAA pair (the page's link colour is declared against the
+   page and the surfaces, not the banner), stays underlined, and takes the banner's colour for its focus ring too. */
+.notice a {
+  color: var(--aj-banner-text);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.notice a:focus-visible {
+  outline: 3px solid var(--aj-banner-text);
+  outline-offset: 2px;
+}

@@ -82,6 +82,8 @@ jobs:
       # The same edge's tunnel listener: e2e/admin.spec.ts signs in there, because only that listener tells the API the request
       # came over https, which the admin's Secure cookies need.
       EDGE_API_TUNNEL_ORIGIN: http://127.0.0.1:8091
+      # A third edge that holds a snapshot of the real API and then loses the API (e2e/offline-snapshot.spec.ts, project forms-snapshot).
+      EDGE_SNAPSHOT_ORIGIN: http://127.0.0.1:8100
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -126,7 +128,7 @@ jobs:
       # The real API, on the service's database (it migrates and seeds at start), and a second edge in front of it. One random
       # key for the API and that edge: the API trusts X-Client-IP only on a request that carries it. The wait asks for
       # "db":"ok", not for the port: the API listens only after it migrated, and answers 503 while the database is down.
-      - name: Start the API and the edge in front of it
+      - name: Start the API, the edge in front of it, and the edge that holds a snapshot
         working-directory: .
         run: |
           key=$(openssl rand -hex 32)
@@ -139,12 +141,42 @@ jobs:
           Edge__Key=$key Edge__WebRoot=$PWD/build/e2e/sites Edge__ApiUrl=http://127.0.0.1:8110 Edge__DataDir=$(mktemp -d) \
             HTTP_PORT=8090 TUNNEL_PORT=8091 ASPNETCORE_HTTP_PORTS= \
             nohup dotnet build/e2e/edge/ActionJackson.Edge.dll >build/e2e/edge-api.log 2>&1 &
+          ready=
           for i in $(seq 1 90); do
-            if curl -fsS -m 3 http://127.0.0.1:8110/healthz 2>/dev/null | grep -q '"db":"ok"'; then exit 0; fi
+            if curl -fsS -m 3 http://127.0.0.1:8110/healthz 2>/dev/null | grep -q '"db":"ok"'; then ready=1; break; fi
             sleep 1
           done
-          echo "the API did not report db ok within 90 seconds" >&2
-          exit 1
+          [ -n "$ready" ] || { echo "the API did not report db ok within 90 seconds" >&2; exit 1; }
+          # The third edge, which holds a snapshot and then loses the API. It reaches the API through a forwarder (apps/web/scripts/
+          # tcp-forward.mjs, port 8120) that is stopped once the edge has taken a snapshot: its next connect is refused, its breaker goes
+          # Down at once, and it answers the five public reads from the snapshot. No sleep stands in for a proof: each wait looks for its
+          # own (the forwarder's "listening" line, the edge's "snapshot ... was taken" log line, then an answer with X-Data-As-Of), and one
+          # that runs out fails the step. The edge's health probe is every 2 seconds, its data folder its own.
+          nohup node apps/web/scripts/tcp-forward.mjs 8120 127.0.0.1 8110 >build/e2e/forwarder.log 2>&1 &
+          forwarder=$!
+          ready=
+          for i in $(seq 1 30); do
+            if grep -q '^tcp-forward: listening' build/e2e/forwarder.log; then ready=1; break; fi
+            sleep 1
+          done
+          [ -n "$ready" ] || { echo "the forwarder did not listen within 30 seconds" >&2; exit 1; }
+          Edge__Key=$key Edge__WebRoot=$PWD/build/e2e/sites Edge__ApiUrl=http://127.0.0.1:8120 Edge__DataDir=$(mktemp -d) Edge__HealthInterval=00:00:02 \
+            HTTP_PORT=8100 TUNNEL_PORT=8101 ASPNETCORE_HTTP_PORTS= \
+            nohup dotnet build/e2e/edge/ActionJackson.Edge.dll >build/e2e/edge-snapshot.log 2>&1 &
+          ready=
+          for i in $(seq 1 60); do
+            if grep -q 'The snapshot as of .* was taken' build/e2e/edge-snapshot.log; then ready=1; break; fi
+            sleep 1
+          done
+          [ -n "$ready" ] || { echo "the snapshot edge did not take a snapshot within 60 seconds" >&2; exit 1; }
+          kill "$forwarder"
+          wait "$forwarder" || true
+          ready=
+          for i in $(seq 1 30); do
+            if curl -sS -m 3 -D - -o /dev/null -H 'Host: lan.localhost' http://127.0.0.1:8100/api/lan/quotes/pricing 2>/dev/null | grep -qi '^x-data-as-of:'; then ready=1; break; fi
+            sleep 1
+          done
+          [ -n "$ready" ] || { echo "the snapshot edge did not answer a read from its snapshot within 30 seconds of the cut" >&2; exit 1; }
       # The two e2e admins, made in the running API: a random password for each, piped to the command's stdin (never an
       # argument), masked in the log, and handed to Playwright as E2E_ADMIN_PASSWORD and E2E_ADMIN_SIGNOUT_PASSWORD. The
       # second account is the sign-out test's alone: a sign-out ends every session of its account.
@@ -165,7 +197,7 @@ jobs:
       # The global setup waits until the edge serves a real page of every site, so no sleep is needed here.
       - run: npx playwright test
       - if: failure()
-        run: tail -n 100 ../../build/e2e/edge.log ../../build/e2e/edge-api.log ../../build/e2e/api.log
+        run: tail -n 100 ../../build/e2e/edge.log ../../build/e2e/edge-api.log ../../build/e2e/edge-snapshot.log ../../build/e2e/forwarder.log ../../build/e2e/api.log
       - if: failure()
         uses: actions/upload-artifact@v5
         with:

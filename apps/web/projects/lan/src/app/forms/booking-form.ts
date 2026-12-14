@@ -14,6 +14,7 @@ import {
   SOCIALS,
   availabilityWindow,
   chicagoDate,
+  formatAsOf,
   formatDay,
   formatTime,
   instantWhen,
@@ -62,7 +63,9 @@ const KIND_TEXT: Readonly<Record<string, string>> = {
 // The open times of the window on the page.
 type Slots =
   | { readonly state: 'loading' }
-  | { readonly state: 'ok'; readonly days: readonly OpenDay[] }
+  // `snapshot` is set when the edge wrote the answer from its snapshot (the PC is down): the snapshot's instant, or null when the
+  // edge's header was not in its form. It lives in the answer it came with, so it never sits next to another one's days.
+  | { readonly state: 'ok'; readonly days: readonly OpenDay[]; readonly snapshot: { readonly asOf: Date | null } | null }
   // The API cannot be reached.
   | { readonly state: 'offline' }
   // The limiter said wait.
@@ -218,6 +221,9 @@ interface FieldInfo {
                 @case ('ok') {
                   @if (openDays().length === 0) {
                     <p class="bf-slots-note">No open times in this window.{{ hasLater() ? ' Try the later days.' : '' }}</p>
+                  }
+                  @if (slotsNote(); as note) {
+                    <p class="bf-slots-note">{{ note }}</p>
                   }
                 }
               }
@@ -395,6 +401,15 @@ export class BookingForm {
     return slots.state === 'ok' ? slots.days : [];
   });
   protected readonly chosenTimes = computed(() => this.openDays().find((day) => day.date === this.chosenDate())?.starts ?? []);
+  // The sentence for open times the edge wrote from its snapshot: when they are from, in the business's time.
+  protected readonly slotsNote = computed(() => {
+    const slots = this.slots();
+    if (slots.state !== 'ok' || slots.snapshot === null) {
+      return '';
+    }
+    const when = slots.snapshot.asOf ? `, ${formatAsOf(slots.snapshot.asOf)},` : '';
+    return `These open times are from our last update${when} because our booking system isn't answering right now.`;
+  });
   protected readonly slotsFailed = computed(() => ['offline', 'limited', 'failed'].includes(this.slots().state));
   protected readonly hasEarlier = computed(() => this.windowIndex() > 0);
   protected readonly hasLater = computed(() => availabilityWindow(this.today(), this.windowIndex() + 1, LIMITS.booking.daysAhead) !== null);
@@ -516,11 +531,12 @@ export class BookingForm {
       params['durationMinutes'] = String(minutes);
     }
     try {
-      const days = parseOpenDays(await firstValueFrom(this.api.get<unknown>('availability', params)));
+      const read = await firstValueFrom(this.api.getRead<unknown>('availability', params));
+      const days = parseOpenDays(read.body);
       if (id !== this.slotRequest) {
         return;
       }
-      this.slots.set({ state: 'ok', days });
+      this.slots.set({ state: 'ok', days, snapshot: read.fromSnapshot ? { asOf: read.asOf } : null });
       this.dropChoiceNotListed(days);
     } catch (error) {
       if (id !== this.slotRequest) {

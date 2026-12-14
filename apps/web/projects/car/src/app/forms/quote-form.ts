@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRend
 import { FormField, form, maxLength, validate } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { type ApiProblem, ApiClient, FormStatus, type FormStatusState } from '@aj/shared';
+import { type ApiProblem, ApiClient, FormStatus, type FormStatusState, formatAsOf } from '@aj/shared';
 import { FIELDS, MESSAGES, QUOTE } from '../data/form-copy';
 import { CAR_EQUIPMENT, CAR_LIMITS, CAR_QUOTE_KIND, CAR_SERVICES, WE_SUPPLY } from '../data/options';
 import { CONTACT_EMAIL, CURRENCY, DOCUMENT_NUMBER, type FieldInfo, FormErrors, PRICE_DEBOUNCE_MS, isNumber, newestVehicleYear, parseYear } from './form-support';
@@ -42,10 +42,18 @@ interface Price {
 // What the API said of a body: a price, or that this one is a request. Null (in PriceResult) is no usable answer at all.
 type Answer = { readonly kind: 'priced'; readonly price: Price } | { readonly kind: 'request' };
 
-// What the last request for a body came to: the body's key, and its answer (or null when it could not be priced or read).
+// Set when the edge wrote the answer from its snapshot (the PC is down): the snapshot's instant, or null when the edge's header was
+// not in its form (still from the snapshot, with no time to show).
+interface AnswerSnapshot {
+  readonly asOf: Date | null;
+}
+
+// What the last request for a body came to: the body's key, and its answer (or null when it could not be priced or read). The
+// snapshot is kept with the answer it came with, so a note never sits next to the answer of another request.
 interface PriceResult {
   readonly key: string | null;
   readonly answer: Answer | null;
+  readonly snapshot: AnswerSnapshot | null;
 }
 
 // The answer is untrusted input: a shape that is not exactly the contract's is no answer at all, never a price of 0. A quote that
@@ -249,6 +257,9 @@ interface Created {
               @if (ownParts()) {
                 <p class="qf-price-note">{{ t.priceOwnParts }}</p>
               }
+              @if (snapshotNote(); as note) {
+                <p class="qf-price-note qf-price-asof">{{ note }}</p>
+              }
             }
             @case ('priced') {
               @let price = okPrice()!;
@@ -270,6 +281,9 @@ interface Created {
                   <div class="qf-sum-row" data-row="deposit"><dt>{{ t.deposit }}</dt><dd>{{ money(price.deposit) }}</dd></div>
                 }
               </dl>
+              @if (snapshotNote(); as note) {
+                <p class="qf-price-note qf-price-asof">{{ note }}</p>
+              }
             }
           }
           <!-- The one thing a screen reader hears about the price: the settled answer, once per answer, never while it updates. -->
@@ -480,7 +494,7 @@ export class QuoteForm {
   });
 
   // The last answer for a body (or its failure). It is shown only while it is for the body on the page.
-  private readonly priceResult = signal<PriceResult>({ key: null, answer: null });
+  private readonly priceResult = signal<PriceResult>({ key: null, answer: null, snapshot: null });
   // Bumped for every change of the body, a return to an answered one included: an answer of an older request finds a different
   // number and is dropped.
   private requestId = 0;
@@ -500,6 +514,17 @@ export class QuoteForm {
     return result.answer.kind === 'priced' ? { kind: 'priced', price: result.answer.price } : { kind: 'request' };
   });
 
+  // The sentence for an answer the edge wrote from its snapshot (priced or a request): when it is from, in the business's time.
+  // Nothing for the PC's own answer, and nothing while the panel waits for another answer or has none (it is not for the inputs now).
+  protected readonly snapshotNote = computed(() => {
+    const kind = this.panel().kind;
+    if (kind !== 'priced' && kind !== 'request') {
+      return '';
+    }
+    const snapshot = this.priceResult().snapshot;
+    return snapshot === null ? '' : QUOTE.snapshotNote(snapshot.asOf ? formatAsOf(snapshot.asOf) : null);
+  });
+
   protected readonly okPrice = computed(() => {
     const panel = this.panel();
     return panel.kind === 'priced' ? panel.price : null;
@@ -515,10 +540,10 @@ export class QuoteForm {
       case 'error':
         return QUOTE.priceUnavailable;
       case 'request':
-        return QUOTE.priceRequest;
+        return this.snapshotNote() ? `${QUOTE.priceRequest} ${this.snapshotNote()}` : QUOTE.priceRequest;
       case 'priced': {
         const { total, deposit } = panel.price;
-        return `${QUOTE.total} ${CURRENCY.format(total)}${deposit > 0 ? `, ${QUOTE.deposit.toLowerCase()} ${CURRENCY.format(deposit)}` : ''}.`;
+        return `${QUOTE.total} ${CURRENCY.format(total)}${deposit > 0 ? `, ${QUOTE.deposit.toLowerCase()} ${CURRENCY.format(deposit)}` : ''}.${this.snapshotNote() ? ` ${this.snapshotNote()}` : ''}`;
       }
       default:
         return '';
@@ -580,7 +605,7 @@ export class QuoteForm {
     if (key === null) {
       return;
     }
-    this.priceResult.set({ key: null, answer: null });
+    this.priceResult.set({ key: null, answer: null, snapshot: null });
     void this.fetchPrice(key, ++this.requestId);
   }
 
@@ -588,13 +613,16 @@ export class QuoteForm {
   // have started a newer one.
   private async fetchPrice(key: string, id: number): Promise<void> {
     let answer: Answer | null = null;
+    let snapshot: AnswerSnapshot | null = null;
     try {
-      answer = parseAnswer(await firstValueFrom(this.api.post<unknown>('quotes/calculate', JSON.parse(key))));
+      const read = await firstValueFrom(this.api.postRead<unknown>('quotes/calculate', JSON.parse(key)));
+      answer = parseAnswer(read.body);
+      snapshot = read.fromSnapshot ? { asOf: read.asOf } : null;
     } catch {
       answer = null;
     }
     if (id === this.requestId) {
-      this.priceResult.set({ key, answer });
+      this.priceResult.set({ key, answer, snapshot: answer ? snapshot : null });
     }
   }
 

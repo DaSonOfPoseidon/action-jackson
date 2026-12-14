@@ -241,6 +241,98 @@ describe('ApiClient', () => {
     expect(api.online()).toBe(false);
   });
 
+  describe('getRead and postRead (the answer with the time of its snapshot)', () => {
+    const AS_OF = '2026-11-23T18:00:00.0000000Z';
+
+    it('gives the body, no snapshot and no time for an answer from the PC, and keeps online', async () => {
+      const { api, http } = setup();
+      const result = firstValueFrom(api.getRead<{ n: number }>('availability', { kind: 'x' }));
+      const req = http.expectOne((r) => r.url === '/api/lan/availability');
+      expect(req.request.method).toBe('GET');
+      expect(req.request.params.get('kind')).toBe('x');
+      req.flush({ n: 1 });
+      expect(await result).toEqual({ body: { n: 1 }, fromSnapshot: false, asOf: null });
+      expect(api.online()).toBe(true);
+    });
+
+    it('gives the instant of X-Data-As-Of on a get, and goes offline', async () => {
+      const { api, http } = setup();
+      const result = firstValueFrom(api.getRead<{ n: number }>('availability'));
+      http.expectOne('/api/lan/availability').flush({ n: 2 }, { headers: { 'X-Data-As-Of': AS_OF } });
+      const read = await result;
+      expect(read.body).toEqual({ n: 2 });
+      expect(read.fromSnapshot).toBe(true);
+      expect(read.asOf?.toISOString()).toBe('2026-11-23T18:00:00.000Z');
+      expect(api.online()).toBe(false);
+    });
+
+    it('gives the instant on a post, sends the body as json and the caller headers', async () => {
+      const { api, http } = setup();
+      const result = firstValueFrom(api.postRead<{ n: number }>('quotes/calculate', { a: 1 }, { headers: { 'X-Test': '1' } }));
+      const req = http.expectOne('/api/lan/quotes/calculate');
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ a: 1 });
+      expect(req.request.headers.get('X-Test')).toBe('1');
+      req.flush({ n: 3 }, { headers: { 'x-data-as-of': '2026-11-23T18:00:00Z' } });
+      const read = await result;
+      expect(read.fromSnapshot).toBe(true);
+      expect(read.asOf?.toISOString()).toBe('2026-11-23T18:00:00.000Z');
+    });
+
+    it('reads up to 7 fraction digits and keeps the milliseconds', async () => {
+      const { api, http } = setup();
+      const result = firstValueFrom(api.getRead('x'));
+      http.expectOne('/api/lan/x').flush({}, { headers: { 'X-Data-As-Of': '2026-11-23T18:00:00.1234567Z' } });
+      expect((await result).asOf?.toISOString()).toBe('2026-11-23T18:00:00.123Z');
+    });
+
+    it.each([
+      ['an offset instead of Z', '2026-11-23T18:00:00+00:00'],
+      ['a lower case z', '2026-11-23T18:00:00z'],
+      ['no time zone', '2026-11-23T18:00:00'],
+      ['8 fraction digits', '2026-11-23T18:00:00.12345678Z'],
+      ['an empty fraction', '2026-11-23T18:00:00.Z'],
+      ['a date only', '2026-11-23'],
+      ['text', 'yesterday'],
+      ['an empty value', ''],
+      ['a month of 13', '2026-13-01T00:00:00Z'],
+      ['February 30', '2026-02-30T00:00:00Z'],
+      ['an hour of 24', '2026-11-23T24:00:00Z'],
+      ['a minute of 60', '2026-11-23T18:60:00Z'],
+      ['a second of 60', '2026-11-23T18:00:60Z'],
+      ['leading text', 'x2026-11-23T18:00:00Z'],
+      ['trailing text', '2026-11-23T18:00:00Zx'],
+      ['two values in one header', `${AS_OF}, ${AS_OF}`],
+    ])('treats %s as a snapshot answer with no time', async (_name, value) => {
+      const { api, http } = setup();
+      const result = firstValueFrom(api.getRead('x'));
+      http.expectOne('/api/lan/x').flush({ ok: true }, { headers: { 'X-Data-As-Of': value } });
+      expect(await result).toEqual({ body: { ok: true }, fromSnapshot: true, asOf: null });
+      expect(api.online()).toBe(false);
+    });
+
+    it('gives a failure as an ApiProblem, like get and post', async () => {
+      const { api, http } = setup();
+      const error = failure(firstValueFrom(api.postRead('quotes/calculate', {})));
+      http.expectOne('/api/lan/quotes/calculate').flush(problem(503), { status: 503, statusText: 'Service Unavailable' });
+      expect((await error).status).toBe(503);
+      expect(api.online()).toBe(false);
+    });
+
+    it('makes no request on the server', async () => {
+      const { api, http } = setup('server');
+      expect((await failure(firstValueFrom(api.getRead('x')))).status).toBe(0);
+      expect((await failure(firstValueFrom(api.postRead('x', {})))).status).toBe(0);
+      http.expectNone('/api/lan/x');
+    });
+
+    it('refuses a path that is not plain segments', () => {
+      const { api } = setup();
+      expect(() => api.getRead('../x')).toThrow();
+      expect(() => api.postRead('a//b', {})).toThrow();
+    });
+  });
+
   it('still gives an ApiProblem, with a generic title, for a non-json 500', async () => {
     const { api, http } = setup();
     const result = failure(firstValueFrom(api.get('x')));
