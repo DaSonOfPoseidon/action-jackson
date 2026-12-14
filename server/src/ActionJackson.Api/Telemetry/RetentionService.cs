@@ -14,6 +14,8 @@ public sealed record RetentionResult(IReadOnlyDictionary<string, long> Deleted, 
 //   client_errors, server_errors              not seen for Telemetry:RetentionDays
 //   email_outbox                              Sent, and sent more than Telemetry:SentEmailDays ago (default 30)
 //   edge_receipts                             older than Telemetry:ReceiptDays (default 30)
+//   offline_refusals (lan.*, car.*)           received more than Telemetry:RetentionDays ago: what a customer sent that the API refused
+//                                             after the edge queued it, kept for an admin to answer (index on received_at)
 // Never the audit log, and never a Pending or Failed email: those are the only record that a message still has to go,
 // or never did. A boundary row is kept ("older than", not "as old as"). Deletes run in batches, so no statement is big.
 // A failure is logged and the step is tried again at the next run; it never stops the API.
@@ -85,6 +87,12 @@ public sealed class RetentionService(
         steps.Add(new Step("email_outbox", "email_outbox", "status = 'Sent' AND sent_at < {0}", emailCutoff, null));
         steps.Add(new Step("edge_receipts", "edge_receipts", "created_at < {0}", receiptCutoff, null));
 
+        // The refused offline replays of each business site, in that site's own schema, by when the edge received them.
+        foreach (var site in BusinessSites.All)
+        {
+            steps.Add(new Step($"offline_refusals({site.Schema()})", "offline_refusals", "received_at < {0}", telemetryCutoff, null, site.Schema()));
+        }
+
         var deleted = new Dictionary<string, long>(StringComparer.Ordinal);
         var failures = 0;
         foreach (var step in steps)
@@ -111,8 +119,8 @@ public sealed class RetentionService(
 
     private async Task<long> DeleteAllAsync(Step step, int batchSize, CancellationToken cancellationToken)
     {
-        // The table and the condition are constants of this file, never input; the cutoff and the site are parameters.
-        var sql = $"DELETE FROM core.{step.Table} WHERE ctid = ANY (ARRAY(SELECT ctid FROM core.{step.Table} WHERE {step.Where} LIMIT {batchSize}))";
+        // The schema, table and condition are constants of this file, never input; the cutoff and the site are parameters.
+        var sql = $"DELETE FROM {step.Schema}.{step.Table} WHERE ctid = ANY (ARRAY(SELECT ctid FROM {step.Schema}.{step.Table} WHERE {step.Where} LIMIT {batchSize}))";
         object[] arguments = step.Site is null ? [step.Cutoff.UtcDateTime] : [step.Cutoff.UtcDateTime, step.Site];
 
         long total = 0;
@@ -157,5 +165,5 @@ public sealed class RetentionService(
         return await db.Database.ExecuteSqlRawAsync(sql, arguments, timeout.Token);
     }
 
-    private sealed record Step(string Name, string Table, string Where, DateTimeOffset Cutoff, string? Site);
+    private sealed record Step(string Name, string Table, string Where, DateTimeOffset Cutoff, string? Site, string Schema = "core");
 }
