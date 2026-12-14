@@ -1,7 +1,7 @@
 #!/bin/sh
 # The edge on the Raspberry Pi: scripts/deploy.sh pi runs this, from the PC (.195). Idempotent: run it again to
 # redeploy. The Pi never builds .NET: the edge is published here for linux-arm64, staged next to its sites, rsynced
-# to /srv/action-jackson-edge on the Pi, and built there by deploy/pi/Dockerfile, which only copies.
+# to /srv/action-jackson-edge on the Pi, and built there by deploy/pi/Dockerfile, which copies the published edge and makes its data folder.
 #
 # The edge key is read from deploy/pc/.env (EDGE_KEY), so the Pi and the API cannot drift. It travels to the Pi
 # only on ssh's stdin, into a mode-600 .env there. It is in no argument, log, or the staged folder.
@@ -104,7 +104,7 @@ rsync -a --no-owner --no-group --delete --exclude=/.env -e 'ssh -o BatchMode=yes
 	if [ -n "${AJ_TUNNEL_PORT:-}" ]; then printf 'AJ_TUNNEL_PORT=%s\n' "$AJ_TUNNEL_PORT"; fi
 } | ssh_pi "cd '$pi_dir' && umask 077 && cat >.env.new && mv .env.new .env"
 
-# 6. Build on the Pi (a COPY only) and start; --wait blocks until the edge's healthcheck passes. --pull fetches the
+# 6. Build on the Pi (no .NET build: copies and a data folder) and start; --wait blocks until the edge's healthcheck passes. --pull fetches the
 # current dotnet/aspnet:10.0 first: a build never pulls a base it already has, so a .NET patch release would be missed.
 ssh_pi "cd '$pi_dir' && docker compose build --pull && docker compose up -d --wait"
 

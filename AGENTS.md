@@ -236,11 +236,13 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `TimeProvider` at the start. A database failure is the usual 500 problem. **The contract:** `EdgeSnapshotJson.Options` writes it and
   `EdgeSnapshot.Read(text)` reads it, strictly: another version, a missing site or member, a member the contract does not have, a member given twice, a different case, a
   null where a type says none, an enum as a number or an unusable labor rate throws `EdgeSnapshotException`. **So does a value the admin's own validators would
-  have refused** (never echoed in the message; the limits are their constants): a held time whose `kind` is not one of that site's booking kinds or that does not end
+  have refused** (never echoed in the message; the limits are their constants): a held time that does not end
   after it starts; an opening rule whose day is not 0 to 6, that repeats a day, that does not close after it opens or whose step is outside 15 to 240; a price-book price
   or threshold below 0 or above `Money.Max`; a vehicle price whose model years, labor hours, install time adjustment, number of parts or part quantities, or a part's price, are outside the
-  admin's ranges; an `installMinutes` key that is not a car service of the contract or a time outside `limits.booking.installMinutes`; lan with vehicle prices or install times, car
-  with a price book; an `asOf` with no explicit offset (`Z` or `+hh:mm`). **The rules the edge applies to it are
+  admin's ranges; a time of a car service outside `limits.booking.installMinutes`; lan with vehicle prices or install times, car
+  with a price book; an `asOf` with no explicit offset (`Z` or `+hh:mm`). **What a later contract can leave in the data is read, not refused** (one refused row would
+  take the offline reads away for both sites): a vehicle price (or an `installMinutes` key) for a service the contract does not list is skipped (`SiteSnapshot.EntriesFor` never returns it, so
+  such a vehicle is a request, as with no entry), and a held time of a kind the contract does not list still holds its time (only `whole-home-install` blocks a day, as on the API). **The rules the edge applies to it are
   Core's, never copies:** `Availability.Parse`/`Answer` (the availability query's rules and answer, moved out of the API so both use them; a missing
   `kind` is a 400 on `kind`, as it was), `SiteSnapshot.ToBookingRules` (`BookingRules`), `QuoteCalculator`, `VehiclePricing.Price` and
   `PricingResponse`, `CalculationResponse` and `CarCalculationResponse` (also moved to Core, unchanged in JSON). Tests compare the offline
@@ -1098,7 +1100,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   in `action-jackson-edge`), writes the Pi's `.env` over ssh's stdin (the key is never in an argument, a log or the stage), runs
   `docker compose build --pull` (the current `dotnet/aspnet:10.0`, so a redeploy picks up a .NET patch release) and
   `docker compose up -d --wait` there and checks `/healthz`, the lan host, the `www` redirect and a proxied
-  `GET /api/lan/quotes/pricing` from .195, which must come from the API (an answer with `X-Data-As-Of` is the edge's own snapshot and fails the check). The Pi never builds .NET: `deploy/pi/Dockerfile` only copies.
+  `GET /api/lan/quotes/pricing` from .195, which must come from the API (an answer with `X-Data-As-Of` is the edge's own snapshot and fails the check). The Pi never builds .NET: `deploy/pi/Dockerfile` copies the published edge and makes its data folder.
 - The compose project is `action-jackson-edge` (the legacy stack on the Pi is `action-jackson`: never touch it). The edge has two
   listeners, told apart by the connection's local port, never by a header: `HTTP_PORT` (8080, published on the LAN as
   `192.168.1.69:8180`) is untrusted and its client IP is the connection's address; `TUNNEL_PORT` (8081, published only as

@@ -269,18 +269,20 @@ public class EdgeSnapshotTests
         }
     }
 
+    // The database has no check on an appointment's kind, so a row of a kind that a later contract dropped can be stored. It still holds
+    // its time, and BookingRules treats it as it does on the API (only whole-home-install blocks a day), so it is kept, not refused.
     [Fact]
-    public void A_booked_kind_that_is_not_one_of_the_sites_booking_kinds_is_refused()
+    public void A_booked_kind_the_contract_no_longer_lists_is_read_and_still_holds_its_time()
     {
-        AssertValueRefused(root => root["lan"]!["booked"]![0]!["kind"] = "haircut", "haircut");
-        AssertValueRefused(root => root["lan"]!["booked"]![0]!["kind"] = BookingKinds.CarInstall);
-        AssertValueRefused(root => root["lan"]!["booked"]![0]!["kind"] = "Survey");
-        AssertValueRefused(root => root["car"]!["booked"]![0]!["kind"] = BookingKinds.Survey);
+        foreach (var kind in new[] { "haircut", BookingKinds.CarInstall, "Survey", string.Empty })
+        {
+            var root = Json(Sample());
+            root["lan"]!["booked"]![0]!["kind"] = kind;
+            var read = EdgeSnapshot.Read(root.ToJsonString());
 
-        // Each site's own kinds are fine.
-        var carSlot = Json(Sample());
-        carSlot["car"]!["booked"]![0]!["kind"] = BookingKinds.CarInstall;
-        Assert.NotNull(EdgeSnapshot.Read(carSlot.ToJsonString()));
+            Assert.Equal(kind, Assert.Single(read.Lan.Booked).Kind);
+            Assert.Equal(Sample().Lan.Booked[0].StartsAt, read.Lan.Booked[0].StartsAt);
+        }
     }
 
     [Fact]
@@ -402,12 +404,43 @@ public class EdgeSnapshotTests
         Assert.NotNull(EdgeSnapshot.Read(edge.ToJsonString()));
     }
 
-    [Fact]
-    public void A_vehicle_price_for_a_service_the_contract_does_not_list_is_refused()
+    // The API exports every row, and the admin keeps a row for a service a later contract dropped (an inactive one too). The edge must
+    // still read the snapshot (a refused snapshot is no offline answer for either site); the row never prices or matches, so a car quote
+    // for that vehicle is the request it would be with no entry.
+    [Theory]
+    [InlineData("roof-rack")]
+    [InlineData("Car-Audio")]
+    [InlineData("")]
+    public void A_vehicle_price_for_a_service_the_contract_does_not_list_is_read_and_never_matches(string service)
     {
-        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["service"] = "roof-rack", "roof-rack");
-        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["service"] = "Car-Audio");
-        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["service"] = "");
+        var root = Json(Sample());
+        var prices = root["car"]!["vehiclePrices"]!.AsArray();
+        var stray = prices[0]!.DeepClone();
+        stray["service"] = service;
+        stray["isActive"] = false;
+        // Such a row was stored under another contract, so the rest of it is not held to this one's limits either.
+        stray["yearFrom"] = 1900;
+        prices.Add(stray);
+
+        var read = EdgeSnapshot.Read(root.ToJsonString());
+
+        Assert.Equal(2, read.Car.VehiclePrices.Count);
+        var entries = read.Car.EntriesFor("honda", "civic");
+        Assert.Equal("car-audio", Assert.Single(entries).Service);
+        Assert.DoesNotContain(entries, entry => entry.Service == service);
+    }
+
+    [Fact]
+    public void A_vehicle_price_that_only_a_dropped_service_has_is_a_request_offline()
+    {
+        var root = Json(Sample());
+        root["car"]!["vehiclePrices"]![0]!["service"] = "roof-rack";
+        var read = EdgeSnapshot.Read(root.ToJsonString());
+
+        var services = CarOptions.Instance.Quote.Services;
+        var result = VehiclePricing.Price(2020, ["car-audio"], "we-supply", read.Car.EntriesFor("honda", "civic"), services, read.Car.LaborRate);
+
+        Assert.False(result.Priced);
     }
 
     [Fact]
@@ -424,9 +457,15 @@ public class EdgeSnapshotTests
     }
 
     [Fact]
-    public void An_install_time_for_a_service_the_contract_does_not_list_or_outside_its_limits_is_refused()
+    public void An_install_time_outside_its_limits_is_refused_and_one_for_a_service_the_contract_does_not_list_is_ignored()
     {
-        AssertValueRefused(root => root["car"]!["installMinutes"]!["roof-rack"] = 60, "roof-rack");
+        // The API and the edge are deployed apart, so the API's contract may name a service this one does not. Nothing here can ask
+        // for that service's time (a car quote's services come from this contract), so it is skipped, not a reason to refuse the rest.
+        var stray = Json(Sample());
+        stray["car"]!["installMinutes"]!["roof-rack"] = 60;
+        var read = EdgeSnapshot.Read(stray.ToJsonString());
+        Assert.Equal(90, read.Car.InstallMinutes!["car-audio"]);
+
         AssertValueRefused(root => root["car"]!["installMinutes"]!["car-audio"] = 485);
         AssertValueRefused(root => root["car"]!["installMinutes"]!["car-audio"] = -15);
         AssertValueRefused(root => root["car"]!["installMinutes"]!["car-audio"] = 100);

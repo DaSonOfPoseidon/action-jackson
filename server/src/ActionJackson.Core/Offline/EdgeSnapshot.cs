@@ -192,13 +192,21 @@ public sealed record SiteSnapshot(
     public IReadOnlyList<VehiclePriceEntry> EntriesFor(string makeKey, string modelKey) =>
     [
         .. VehiclePrices
-            .Where(price => string.Equals(price.MakeKey, makeKey, StringComparison.Ordinal)
+            .Where(price => IsListedService(price.Service)
+                && string.Equals(price.MakeKey, makeKey, StringComparison.Ordinal)
                 && string.Equals(price.ModelKey, modelKey, StringComparison.Ordinal))
             .Select(price => price.ToEntry()),
     ];
 
+    // A row for a service this build's contract does not list (the admin keeps one a later contract dropped, and the API exports every
+    // row) is skipped: it is read, never matched, so a vehicle with only such a row is the request it is with no entry.
+    private static bool IsListedService(string service) => CarOptions.Instance.Quote.Services.Has(service);
+
     // The values, as the admin's validators would have accepted them when they were saved (their constants, never new numbers), so
     // the offline rules and calculators never run on a row the API itself would have refused. Throws without echoing a value.
+    // Only what the validators and the database's checks can never store is refused. What a later contract can leave behind (a row for
+    // a service it dropped, a held time of a kind it dropped, an install time for a service this edge's contract lacks) is read, and
+    // behaves as the API's own rules do with it: a vehicle price for an unlisted service never matches, and a held time still holds.
     internal void Validate(Site site, DateTimeOffset asOf)
     {
         var name = site.Schema();
@@ -215,7 +223,7 @@ public sealed record SiteSnapshot(
         }
 
         CheckRules(name);
-        CheckBooked(site, name);
+        CheckBooked(name);
         CheckPrices(site, name);
         CheckCar(site, name, asOf);
     }
@@ -247,16 +255,10 @@ public sealed record SiteSnapshot(
         }
     }
 
-    private void CheckBooked(Site site, string name)
+    private void CheckBooked(string name)
     {
-        var kinds = SiteOptions.BookingFor(site).Kinds;
         foreach (var slot in Booked)
         {
-            if (!kinds.Has(slot.Kind))
-            {
-                throw new EdgeSnapshotException($"A {name} held time has a kind that is not one of the site's booking kinds.");
-            }
-
             if (slot.EndsAt <= slot.StartsAt)
             {
                 throw new EdgeSnapshotException($"A {name} held time does not end after it starts.");
@@ -297,9 +299,9 @@ public sealed record SiteSnapshot(
         var adjust = options.Limits.Booking.InstallAdjustMinutes!;
         foreach (var price in VehiclePrices)
         {
-            if (!options.Quote.Services.Has(price.Service))
+            if (!IsListedService(price.Service))
             {
-                throw new EdgeSnapshotException("A vehicle price is for a service the contract does not list.");
+                continue;
             }
 
             if (price.YearFrom < options.Limits.VehicleYearMin || price.YearTo > newestYear || price.YearFrom > price.YearTo)
@@ -344,9 +346,9 @@ public sealed record SiteSnapshot(
         var baseMinutes = options.Limits.Booking.InstallMinutes!;
         foreach (var (service, minutes) in InstallMinutes)
         {
-            if (!options.Quote.Services.Has(service) || !baseMinutes.Allows(minutes))
+            if (IsListedService(service) && !baseMinutes.Allows(minutes))
             {
-                throw new EdgeSnapshotException("The install times name a service the contract does not list, or a time outside its limits.");
+                throw new EdgeSnapshotException("An install time is outside its limits.");
             }
         }
     }

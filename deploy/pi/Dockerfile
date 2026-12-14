@@ -1,4 +1,4 @@
-# The edge image for the Raspberry Pi. It only copies: the Pi never runs a .NET build. scripts/deploy.sh pi
+# The edge image for the Raspberry Pi. The Pi never runs a .NET build: this copies the published edge and makes its data folder. scripts/deploy.sh pi
 # stages the folder this file is built from:
 #   app/     the published edge (dotnet publish -r linux-arm64 --self-contained false)
 #   sites/   one folder per site key of contracts/sites.json (the Angular output, or the placeholders)
