@@ -657,7 +657,7 @@ public class OfflineReadsTests
 
         Assert.Equal(fromApi.StatusCode, fromEdge.StatusCode);
         Assert.Equal(fromApi.Content.Headers.ContentType?.ToString(), fromEdge.Content.Headers.ContentType?.ToString());
-        Assert.Equal(WithoutTrace(await fromApi.Content.ReadAsStringAsync()), WithoutTrace(await fromEdge.Content.ReadAsStringAsync()));
+        AssertSameDocument(await fromApi.Content.ReadAsStringAsync(), await fromEdge.Content.ReadAsStringAsync());
         Assert.True(fromEdge.Headers.Contains("X-Data-As-Of"));
     }
 
@@ -675,7 +675,7 @@ public class OfflineReadsTests
 
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, fromApi.StatusCode);
         Assert.Equal(fromApi.StatusCode, fromEdge.StatusCode);
-        Assert.Equal(WithoutTrace(await fromApi.Content.ReadAsStringAsync()), WithoutTrace(await fromEdge.Content.ReadAsStringAsync()));
+        AssertSameDocument(await fromApi.Content.ReadAsStringAsync(), await fromEdge.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -701,7 +701,7 @@ public class OfflineReadsTests
         Assert.Equal(HttpStatusCode.TooManyRequests, fromApi!.StatusCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, fromEdge!.StatusCode);
         Assert.Equal(fromApi.Content.Headers.ContentType?.ToString(), fromEdge.Content.Headers.ContentType?.ToString());
-        Assert.Equal(WithoutTrace(await fromApi.Content.ReadAsStringAsync()), WithoutTrace(await fromEdge.Content.ReadAsStringAsync()));
+        AssertSameDocument(await fromApi.Content.ReadAsStringAsync(), await fromEdge.Content.ReadAsStringAsync());
         Assert.True(fromApi.Headers.Contains("Retry-After"));
         Assert.True(fromEdge.Headers.Contains("Retry-After"));
     }
@@ -735,10 +735,16 @@ public class OfflineReadsTests
         }
     }
 
-    private static string WithoutTrace(string json)
+    // The same document, `traceId` included: each side must carry one (the request's own, so the two values differ), and every other
+    // member must be equal.
+    private static void AssertSameDocument(string api, string edge)
     {
-        var node = JsonNode.Parse(json)!.AsObject();
-        node.Remove("traceId");
-        return node.ToJsonString();
+        var fromApi = JsonNode.Parse(api)!.AsObject();
+        var fromEdge = JsonNode.Parse(edge)!.AsObject();
+        Assert.False(string.IsNullOrEmpty(fromApi["traceId"]?.GetValue<string>()), "the API's document has a traceId");
+        Assert.False(string.IsNullOrEmpty(fromEdge["traceId"]?.GetValue<string>()), "the edge's document has a traceId");
+        fromApi.Remove("traceId");
+        fromEdge.Remove("traceId");
+        Assert.Equal(fromApi.ToJsonString(), fromEdge.ToJsonString());
     }
 }

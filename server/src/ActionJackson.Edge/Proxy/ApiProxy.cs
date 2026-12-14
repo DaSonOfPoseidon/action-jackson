@@ -203,7 +203,7 @@ internal sealed class ApiProxy : IDisposable
             Title = "Service unavailable",
             Detail = "The service is offline right now. Please try again later.",
         };
-        problem.Extensions["traceId"] = System.Diagnostics.Activity.Current?.Id ?? context.TraceIdentifier;
+        problem.Extensions[ProblemTrace.Member] = ProblemTrace.Id(System.Diagnostics.Activity.Current?.Id, context.TraceIdentifier);
         return response.WriteAsJsonAsync(problem, options: null, contentType: "application/problem+json");
     }
 }

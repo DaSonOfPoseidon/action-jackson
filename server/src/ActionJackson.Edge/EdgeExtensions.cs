@@ -26,6 +26,12 @@ internal static class EdgeExtensions
         builder.Services.AddSingleton<SiteFiles>();
         builder.Services.AddHttpForwarder();
 
+        // The offline answers write problem documents through Results.Problem, like the API's: they carry its traceId too.
+        builder.Services.AddProblemDetails(options =>
+            options.CustomizeProblemDetails = context =>
+                context.ProblemDetails.Extensions[ProblemTrace.Member] =
+                    ProblemTrace.Id(System.Diagnostics.Activity.Current?.Id, context.HttpContext.TraceIdentifier));
+
         // The snapshot of the public reads and what keeps it fresh (Offline/). The clock is replaceable by a test.
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<SnapshotStore>();
@@ -64,7 +70,7 @@ internal static class EdgeExtensions
             Title = "Server error",
             Detail = "An unexpected error occurred.",
         };
-        problem.Extensions["traceId"] = System.Diagnostics.Activity.Current?.Id ?? context.TraceIdentifier;
+        problem.Extensions[ProblemTrace.Member] = ProblemTrace.Id(System.Diagnostics.Activity.Current?.Id, context.TraceIdentifier);
         context.Response.StatusCode = StatusCodes.Status500InternalServerError;
         return context.Response.WriteAsJsonAsync(problem, options: null, contentType: "application/problem+json");
     }
