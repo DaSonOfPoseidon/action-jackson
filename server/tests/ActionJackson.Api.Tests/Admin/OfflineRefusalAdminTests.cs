@@ -241,6 +241,34 @@ public class OfflineRefusalAdminTests(TestDatabase database) : IClassFixture<Tes
         Assert.Equal("this is {not json", (await AdminSession.Json(response)).GetProperty("body").GetString());
     }
 
+    // JsonDocument takes 64 levels, and the answer wraps the body in an object of its own: a body at the limit must not make the detail a 500.
+    [DbTheory]
+    [InlineData(10)]
+    [InlineData(31)]
+    [InlineData(32)]
+    [InlineData(33)]
+    [InlineData(62)]
+    [InlineData(63)]
+    [InlineData(64)]
+    public async Task A_body_nested_as_deep_as_json_allows_is_still_answered_in_the_detail(int depth)
+    {
+        var session = await SignedIn();
+        var body = "{\"x\":" + new string('[', depth - 1) + "1" + new string(']', depth - 1) + "}";
+        var row = await Seed(Site.Lan, body: body);
+
+        using var response = await session.Get(PathOf("lan", row.Id));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var shown = (await AdminSession.Json(response)).GetProperty("body");
+
+        // As JSON while it is shallow, and its own text as a string when it is not (the database writes jsonb with spaces): either way
+        // what the customer sent can be read.
+        Assert.True(
+            shown.ValueKind == JsonValueKind.Object
+            || (shown.ValueKind == JsonValueKind.String && shown.GetString()!.Replace(" ", string.Empty, StringComparison.Ordinal) == body),
+            $"got {shown.ValueKind}");
+    }
+
     [DbFact]
     public async Task A_refusal_of_the_other_site_unknown_ids_and_bad_routes_are_404s()
     {

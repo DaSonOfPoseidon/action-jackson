@@ -122,3 +122,7 @@ The offline export held blackout dates and bookings only up to that day's window
 ## Text moved between files by line number
 
 A script cuts a doc at line numbers, so a heading lands in the middle of a bullet, and a "below" or "above" points at text that is now in another file. Check that no section starts or ends inside a sentence or bullet, and that every "above" and "below" still has its target in the same file. Bit: `server/AGENTS.md` (PR #127).
+
+## An untrusted JSON document read by hand that expects only the parse error
+
+`JsonDocument.Parse` accepts a lone surrogate (`"\ud800"`), then `JsonProperty.Name` or `GetString()` throws `InvalidOperationException`, so a catch for `JsonException` alone gives a 500. A body nested 64 deep parses, but is over the serializer's limit once wrapped in an answer. Check that hand reads catch both exceptions, that a stored document is shown under a lower depth limit, and that a test sends a lone surrogate in a name and a value, a non-object root and a document at the limit. Bit: `server/src/ActionJackson.Api/Business/OfflineReplays.cs`.

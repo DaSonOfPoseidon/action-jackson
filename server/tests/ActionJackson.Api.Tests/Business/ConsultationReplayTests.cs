@@ -453,17 +453,55 @@ public class ConsultationReplayTests(TestDatabase database) : IClassFixture<Test
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
+    // A 5xx is for the sender to try again, so it is never kept as a refusal: the email outbox is gone, so the save fails after the checks.
     [DbFact]
     public async Task A_server_error_is_not_kept_as_a_refusal()
     {
-        // A 5xx is the edge's to retry; only a 4xx is kept. (The dropped table makes the save itself fail with a 500, so the only
-        // thing to check here is that no row for it exists in the other site.)
-        await using var car = database.Car();
-        var before = await car.OfflineRefusals.CountAsync();
+        await using var own = await OwnDatabase.Create();
+        using var ownHost = new FormsHost(own.Database);
+        await Sql(own.Database, "DROP TABLE core.email_outbox");
 
-        using var response = await Replay("lan", Forms.Consultation(), NewKey());
+        using var response = await ownHost.Post(
+            PathOf("lan"),
+            Forms.Consultation(),
+            configure: request =>
+            {
+                request.Headers.TryAddWithoutValidation(EdgeOptions.ReplayHeader, ReceivedAt);
+                request.Headers.TryAddWithoutValidation("Idempotency-Key", NewKey());
+            });
 
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal(before, await car.OfflineRefusals.CountAsync());
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        await using var lan = own.Database.Lan();
+        Assert.Empty(await lan.OfflineRefusals.ToListAsync());
+        await using var core = own.Database.Core();
+        Assert.Empty(await core.EdgeReceipts.ToListAsync());
+    }
+
+    // The contact is read from the body only for the list; whatever the body is, reading it never turns a refusal into a 500.
+    [DbTheory]
+    [InlineData("{\"\\ud800\":1,\"customer\":{\"name\":\"A\",\"email\":\"e@example.com\"}}")]
+    [InlineData("{\"customer\":{\"\\ud800\":\"x\",\"name\":\"A\"}}")]
+    [InlineData("{\"\\udc00\":{\"\\ud800\":[]}}")]
+    [InlineData("[1,2,3]")]
+    [InlineData("\"just a string\"")]
+    [InlineData("null")]
+    [InlineData("{\"customer\":\"not an object\",\"name\":5,\"email\":[\"a\"]}")]
+    [InlineData("{\"customer\":{\"name\":\"\\ud800x\",\"email\":\"a@b.c\",\"phone\":\"\\udfff\"}}")]
+    public async Task A_body_the_contact_cannot_be_read_from_is_still_kept_and_answered_as_a_400(string text)
+    {
+        var key = NewKey();
+
+        using var response = await host.PostText(
+            PathOf("lan"),
+            text,
+            configure: r =>
+            {
+                r.Headers.TryAddWithoutValidation(EdgeOptions.ReplayHeader, ReceivedAt);
+                r.Headers.TryAddWithoutValidation("Idempotency-Key", key);
+            });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var row = Assert.Single(await Refusals("lan", key: key));
+        Assert.NotNull(row.Body);
     }
 }

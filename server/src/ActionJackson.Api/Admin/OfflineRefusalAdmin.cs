@@ -51,6 +51,9 @@ public sealed class OfflineRefusalAdmin(IServiceProvider services, CoreDbContext
 {
     private const string NotFoundSentence = "There is no such refused request.";
 
+    // The deepest body the detail shows as JSON; a deeper one is shown as its text.
+    private const int MaxBodyDepth = 32;
+
     public async Task<IResult> ListAsync(HttpContext http, CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
@@ -258,7 +261,9 @@ public sealed class OfflineRefusalAdmin(IServiceProvider services, CoreDbContext
         }
     }
 
-    // The stored body as the JSON value it is. It is never run: it is returned for a page to show as text.
+    // The stored body as the JSON value it is, for a page to show as text. It is the answer's member, which the serializer reads to 64 levels
+    // with the answer's own around it, so a body nested deeper than MaxBodyDepth (the text was stored as the edge sent it, and JSON allows
+    // 64) is given as one string of its own text: what the customer sent can always be read, and no body can make the answer a 500.
     private static JsonElement? BodyOf(string? json)
     {
         if (json is null)
@@ -268,12 +273,12 @@ public sealed class OfflineRefusalAdmin(IServiceProvider services, CoreDbContext
 
         try
         {
-            using var document = JsonDocument.Parse(json);
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = MaxBodyDepth });
             return document.RootElement.Clone();
         }
         catch (JsonException)
         {
-            return null;
+            return JsonSerializer.SerializeToElement(json);
         }
     }
 

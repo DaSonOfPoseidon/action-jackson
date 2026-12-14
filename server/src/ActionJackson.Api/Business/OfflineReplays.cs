@@ -179,8 +179,9 @@ internal sealed class OfflineReplays(IServiceProvider services, TimeProvider clo
             var owner = Member(root, "customer") is { ValueKind: JsonValueKind.Object } customer ? customer : root;
             return (Text(owner, "name", MaxName), Text(owner, "email", MaxEmail), Text(owner, "phone", MaxPhone));
         }
-        catch (JsonException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
+            // A property name or value that is not readable text (a lone surrogate escape) throws InvalidOperationException.
             return (null, null, null);
         }
     }
