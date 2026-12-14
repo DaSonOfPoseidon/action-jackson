@@ -335,12 +335,12 @@ public class EdgeSnapshotTests
     public void A_price_book_price_or_threshold_below_0_or_above_the_most_money_is_refused()
     {
         AssertValueRefused(root => root["lan"]!["priceBook"]![0]!["price"] = -0.01m);
-        AssertValueRefused(root => root["lan"]!["priceBook"]![0]!["price"] = Money.Max + 0.01m);
+        AssertValueRefused(root => root["lan"]!["priceBook"]![0]!["price"] = CatalogRules.MaxMoney + 0.01m);
         AssertValueRefused(root => root["lan"]!["priceBook"]![0]!["thresholdAmount"] = -1m);
-        AssertValueRefused(root => root["lan"]!["priceBook"]![0]!["thresholdAmount"] = Money.Max + 0.01m);
+        AssertValueRefused(root => root["lan"]!["priceBook"]![0]!["thresholdAmount"] = CatalogRules.MaxMoney + 0.01m);
 
         var edge = Json(Sample());
-        edge["lan"]!["priceBook"]![0]!["price"] = Money.Max;
+        edge["lan"]!["priceBook"]![0]!["price"] = CatalogRules.MaxMoney;
         edge["lan"]!["priceBook"]![1]!["price"] = 0m;
         Assert.NotNull(EdgeSnapshot.Read(edge.ToJsonString()));
     }
@@ -395,7 +395,19 @@ public class EdgeSnapshotTests
     public void A_vehicle_part_priced_below_0_or_above_the_most_money_is_refused()
     {
         AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["parts"]![0]!["price"] = -1m);
-        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["parts"]![0]!["price"] = Money.Max + 0.01m);
+        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["parts"]![0]!["price"] = CatalogRules.MaxMoney + 0.01m);
+
+        var edge = Json(Sample());
+        edge["car"]!["vehiclePrices"]![0]!["parts"]![0]!["price"] = CatalogRules.MaxMoney;
+        Assert.NotNull(EdgeSnapshot.Read(edge.ToJsonString()));
+    }
+
+    [Fact]
+    public void A_vehicle_price_for_a_service_the_contract_does_not_list_is_refused()
+    {
+        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["service"] = "roof-rack", "roof-rack");
+        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["service"] = "Car-Audio");
+        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["service"] = "");
     }
 
     [Fact]

@@ -275,7 +275,7 @@ public sealed record SiteSnapshot(
         {
             if (!MoneyInRange(item.Price) || (item.ThresholdAmount is { } threshold && !MoneyInRange(threshold)))
             {
-                throw new EdgeSnapshotException($"A {name} price book item has an amount outside 0 to the largest amount of money.");
+                throw new EdgeSnapshotException($"A {name} price book item has an amount outside 0 to the most the catalog allows.");
             }
         }
     }
@@ -297,6 +297,11 @@ public sealed record SiteSnapshot(
         var adjust = options.Limits.Booking.InstallAdjustMinutes!;
         foreach (var price in VehiclePrices)
         {
+            if (!options.Quote.Services.Has(price.Service))
+            {
+                throw new EdgeSnapshotException("A vehicle price is for a service the contract does not list.");
+            }
+
             if (price.YearFrom < options.Limits.VehicleYearMin || price.YearTo > newestYear || price.YearFrom > price.YearTo)
             {
                 throw new EdgeSnapshotException("A vehicle price has model years outside the range the admin allows.");
@@ -326,7 +331,7 @@ public sealed record SiteSnapshot(
 
                 if (!MoneyInRange(part.Price))
                 {
-                    throw new EdgeSnapshotException("A vehicle part has a price outside 0 to the largest amount of money.");
+                    throw new EdgeSnapshotException("A vehicle part has a price outside 0 to the most the catalog allows.");
                 }
             }
         }
@@ -346,7 +351,7 @@ public sealed record SiteSnapshot(
         }
     }
 
-    private static bool MoneyInRange(decimal amount) => amount >= 0m && amount <= Money.Max;
+    private static bool MoneyInRange(decimal amount) => amount >= 0m && amount <= CatalogRules.MaxMoney;
 }
 
 // A catalog item of the price book, by code: the name and price the answers show, and the deposit threshold.
