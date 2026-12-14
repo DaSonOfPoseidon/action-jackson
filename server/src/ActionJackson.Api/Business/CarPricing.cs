@@ -15,30 +15,27 @@ namespace ActionJackson.Api.Business;
 internal static class CarPricing
 {
     // The price of a car quote for this vehicle, services and equipment answer, or a request (not priced) when the list does not
-    // cover all of it. Nothing it cannot price is an error. The vehicle's make and model are matched by VehicleKey.
-    public static async Task<VehiclePriceResult> PriceAsync(
+    // cover all of it. Nothing it cannot price is an error. The vehicle's make and model are matched by VehicleKey. The decision is
+    // Core's (CarQuotePricing, which the edge's offline answer calls too); this reads the data it asks for.
+    public static Task<VehiclePriceResult> PriceAsync(
         BusinessDbContext db,
         int year,
         string make,
         string model,
         IReadOnlyList<string> services,
         string equipment,
+        CancellationToken cancellationToken) =>
+        CarQuotePricing.PriceAsync(year, make, model, services, equipment, (makeKey, modelKey, token) => LoadAsync(db, makeKey, modelKey, token), cancellationToken);
+
+    // What CarQuotePricing asks for: the entries of the make and model and the labor rate.
+    internal static async Task<(IReadOnlyList<VehiclePriceEntry> Entries, decimal? Rate)> LoadAsync(
+        BusinessDbContext db,
+        string makeKey,
+        string modelKey,
         CancellationToken cancellationToken)
     {
-        var makeKey = VehicleKey.Normalize(make);
-        var modelKey = VehicleKey.Normalize(model);
-        if (equipment != VehiclePricing.WeSupply || makeKey.Length == 0 || modelKey.Length == 0)
-        {
-            return VehiclePriceResult.Request;
-        }
-
         var (entries, rate) = await ReadAsync(db, makeKey, modelKey, cancellationToken);
-        if (entries.Count == 0)
-        {
-            return VehiclePriceResult.Request;
-        }
-
-        return VehiclePricing.Price(year, services, equipment, entries, CarOptions.Instance.Quote.Services, rate);
+        return (entries, rate);
     }
 
     // The entries of the make and model and the labor rate, as one picture. Standing alone it is one repeatable-read snapshot. A

@@ -509,6 +509,7 @@ public class ProxyTests
     {
         await using var api = await FakeApi.StartAsync();
         using var root = new WebRoot().WithSites("lan");
+        using var data = new DataDir();
         var key = EdgeHost.NewKey();
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -519,6 +520,7 @@ public class ProxyTests
             ["Edge:ApiUrl"] = api.Url,
             ["Edge:WebRoot"] = root.Path,
             ["Edge:TunnelPort"] = "9",
+            ["Edge:DataDir"] = data.Path,
         });
         builder.AddEdge();
         await using var app = builder.Build();
@@ -535,16 +537,22 @@ public class ProxyTests
         var response = await reader.ReadToEndAsync();
         await app.StopAsync();
 
-        // Whatever the edge answered (a Kestrel refusal, the site's 404, or a forward under /api), the API was never asked for the
-        // snapshot or for any path outside /api. (A path like /api/..%2finternal is one segment under /api: the API 404s it.)
+        // Whatever the edge answered (a Kestrel refusal, the site's 404, or a forward under /api), the API was never asked, for this
+        // client, for the snapshot or for any path outside /api. (A path like /api/..%2finternal is one segment under /api: the API 404s
+        // it.) The edge's own refresher and breaker do ask for the snapshot and /healthz, with the key and no client address: a forwarded
+        // request always has X-Client-IP, and they never have it.
         Assert.StartsWith("HTTP/1.1 ", response, StringComparison.Ordinal);
-        Assert.All(api.Requests, received =>
+        var forwarded = api.Requests.Where(received => received.Has("X-Client-IP")).ToList();
+        Assert.All(forwarded, received =>
         {
             Assert.True(received.Path == "/api" || received.Path.StartsWith("/api/", StringComparison.Ordinal), received.Path);
         });
         Assert.DoesNotContain(
-            api.Requests,
+            forwarded,
             received => string.Equals(Resolve(received.Path), "/internal/edge/snapshot", StringComparison.OrdinalIgnoreCase));
+        Assert.All(
+            api.Requests.Where(received => !received.Has("X-Client-IP")),
+            received => Assert.Contains(received.Path, new[] { "/healthz", "/internal/edge/snapshot" }));
     }
 
     // The path as a server would resolve it: "." and ".." segments removed, an empty segment dropped.

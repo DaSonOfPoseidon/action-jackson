@@ -81,12 +81,14 @@ Edge__Key=$(openssl rand -hex 32)
 export Edge__Key
 docker network create --label monitoring.ignore=true "$network" >/dev/null
 start_edge() {
-	# $1 container name, $2 network alias, $3 the API address it proxies to.
+	# $1 container name, $2 network alias, $3 the API address it proxies to. Each edge has a data folder of its own (a tmpfs of its
+	# container: the snapshot database), so the API-down edge has no snapshot and its answers stay the 503s the specs expect.
 	docker run -d --name "$1" --network "$network" --network-alias "$2" \
 		--label monitoring.ignore=true --label wud.watch=false \
 		--memory 512m --memory-swap 512m \
 		-v "$PWD/build/e2e/edge:/app:ro" -v "$PWD/build/e2e/sites:/sites:ro" -w /app \
-		-e Edge__Key -e Edge__WebRoot=/sites -e Edge__ApiUrl="$3" \
+		--tmpfs /data \
+		-e Edge__Key -e Edge__WebRoot=/sites -e Edge__ApiUrl="$3" -e Edge__DataDir=/data \
 		-e ASPNETCORE_HTTP_PORTS= -e ASPNETCORE_FORWARDEDHEADERS_ENABLED=false -e HTTP_PORT=8080 -e TUNNEL_PORT=8081 \
 		-e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
 		mcr.microsoft.com/dotnet/aspnet:10.0 dotnet /app/ActionJackson.Edge.dll >/dev/null

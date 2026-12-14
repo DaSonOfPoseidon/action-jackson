@@ -66,6 +66,7 @@ public sealed class UploadLimitTests
     private static async Task<(WebApplication App, HttpClient Client)> StartEdgeAsync(string apiUrl)
     {
         var root = new WebRoot();
+        var data = new DataDir();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -74,9 +75,13 @@ public sealed class UploadLimitTests
             ["Edge:ApiUrl"] = apiUrl,
             ["Edge:WebRoot"] = root.Path,
             ["Edge:TunnelPort"] = "1",
+            ["Edge:DataDir"] = data.Path,
         });
         builder.Logging.ClearProviders();
         builder.AddEdge();
+
+        // This test counts the bodies the API receives: the edge's own snapshot and health requests are not its business.
+        EdgeHost.RemoveWorker(builder.Services);
         var app = builder.Build();
         app.UseEdge();
         await app.StartAsync();

@@ -3,18 +3,22 @@ using Microsoft.Extensions.Configuration;
 
 namespace ActionJackson.Edge.Tests;
 
-public class EdgeSettingsTests
+public sealed class EdgeSettingsTests : IDisposable
 {
     private static readonly string GoodKey = new('k', 32);
 
+    private readonly DataDir data = new();
+
+    public void Dispose() => data.Dispose();
+
     private static IConfiguration Config(params (string Name, string? Value)[] values) =>
         new ConfigurationBuilder()
-            .AddInMemoryCollection(values.ToDictionary(v => v.Name, v => v.Value))
+            .AddInMemoryCollection(values.GroupBy(v => v.Name).ToDictionary(g => g.Key, g => g.Last().Value))
             .Build();
 
-    private static EdgeSettings Load(string? key = null, string? apiUrl = "http://192.168.1.195:8110", params (string, string?)[] more)
+    private EdgeSettings Load(string? key = null, string? apiUrl = "http://192.168.1.195:8110", params (string, string?)[] more)
     {
-        var values = new List<(string, string?)> { ("Edge:Key", key ?? GoodKey), ("Edge:ApiUrl", apiUrl) };
+        var values = new List<(string, string?)> { ("Edge:Key", key ?? GoodKey), ("Edge:ApiUrl", apiUrl), ("Edge:DataDir", data.Path) };
         values.AddRange(more);
         return EdgeSettings.Load(Config([.. values]));
     }
@@ -31,6 +35,102 @@ public class EdgeSettingsTests
         Assert.Equal(8081, settings.TunnelPort);
         Assert.Equal(TimeSpan.FromSeconds(3), settings.ApiConnectTimeout);
         Assert.Equal(TimeSpan.FromSeconds(30), settings.ApiActivityTimeout);
+        Assert.Equal(TimeSpan.FromMinutes(5), settings.SnapshotInterval);
+        Assert.Equal(8L * 1024 * 1024, settings.SnapshotMaxBytes);
+        Assert.Equal(TimeSpan.FromDays(7), settings.SnapshotMaxAge);
+        Assert.Equal(TimeSpan.FromSeconds(10), settings.HealthInterval);
+    }
+
+    [Fact]
+    public void The_data_folder_defaults_to_the_one_the_compose_volume_mounts()
+    {
+        // The default folder does not exist here, which is the failure to name.
+        var failure = Assert.Throws<InvalidOperationException>(() => EdgeSettings.Load(Config(("Edge:Key", GoodKey), ("Edge:ApiUrl", "http://a:1"))));
+
+        Assert.Contains("Edge:DataDir", failure.Message);
+        Assert.Contains("/app/data", failure.Message);
+    }
+
+    [Fact]
+    public void The_offline_settings_can_be_set_within_their_ranges()
+    {
+        var settings = Load(
+            more:
+            [
+                ("Edge:SnapshotInterval", "00:01:00"),
+                ("Edge:SnapshotMaxBytes", "65536"),
+                ("Edge:SnapshotMaxAge", "30.00:00:00"),
+                ("Edge:HealthInterval", "00:00:02"),
+            ]);
+
+        Assert.Equal(TimeSpan.FromMinutes(1), settings.SnapshotInterval);
+        Assert.Equal(65536, settings.SnapshotMaxBytes);
+        Assert.Equal(TimeSpan.FromDays(30), settings.SnapshotMaxAge);
+        Assert.Equal(TimeSpan.FromSeconds(2), settings.HealthInterval);
+        Assert.Equal(data.Path, settings.DataDir);
+        Load(more: [("Edge:SnapshotInterval", "01:00:00"), ("Edge:SnapshotMaxBytes", "67108864"), ("Edge:SnapshotMaxAge", "01:00:00"), ("Edge:HealthInterval", "00:05:00")]);
+    }
+
+    [Theory]
+    [InlineData("Edge:SnapshotInterval", "00:00:59")]
+    [InlineData("Edge:SnapshotInterval", "01:00:01")]
+    [InlineData("Edge:SnapshotInterval", "0")]
+    [InlineData("Edge:SnapshotInterval", "soon")]
+    [InlineData("Edge:SnapshotMaxBytes", "65535")]
+    [InlineData("Edge:SnapshotMaxBytes", "67108865")]
+    [InlineData("Edge:SnapshotMaxBytes", "-1")]
+    [InlineData("Edge:SnapshotMaxBytes", "8MiB")]
+    [InlineData("Edge:SnapshotMaxAge", "00:59:59")]
+    [InlineData("Edge:SnapshotMaxAge", "30.00:00:01")]
+    [InlineData("Edge:HealthInterval", "00:00:01")]
+    [InlineData("Edge:HealthInterval", "00:05:01")]
+    [InlineData("Edge:HealthInterval", "-00:00:10")]
+    public void An_offline_setting_outside_its_range_stops_startup_naming_it(string name, string value)
+    {
+        var failure = Assert.Throws<InvalidOperationException>(() => Load(more: [(name, value)]));
+
+        Assert.Contains(name, failure.Message);
+    }
+
+    [Fact]
+    public void A_data_folder_that_is_missing_or_not_a_folder_stops_startup_naming_the_setting()
+    {
+        var file = Path.Combine(data.Path, "a-file");
+        File.WriteAllText(file, "x");
+
+        foreach (var bad in new[] { Path.Combine(data.Path, "missing"), file, "" })
+        {
+            var failure = Assert.Throws<InvalidOperationException>(() => Load(more: [("Edge:DataDir", bad)]));
+
+            Assert.Contains("Edge:DataDir", failure.Message);
+        }
+    }
+
+    [Fact]
+    public void A_data_folder_the_edge_cannot_write_to_stops_startup_naming_the_setting()
+    {
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root")
+        {
+            // A superuser can write anywhere: the check is the same code, and this case needs an ordinary user.
+            return;
+        }
+
+        var readOnly = Path.Combine(data.Path, "ro");
+        Directory.CreateDirectory(readOnly);
+        File.SetUnixFileMode(readOnly, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+        var failure = Assert.Throws<InvalidOperationException>(() => Load(more: [("Edge:DataDir", readOnly)]));
+
+        Assert.Contains("Edge:DataDir", failure.Message);
+        File.SetUnixFileMode(readOnly, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    [Fact]
+    public void Loading_the_settings_leaves_no_file_behind_in_the_data_folder()
+    {
+        Load();
+
+        Assert.Empty(Directory.GetFileSystemEntries(data.Path));
     }
 
     [Fact]

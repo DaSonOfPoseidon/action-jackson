@@ -16,13 +16,14 @@ public class EdgeSnapshotTests
         IReadOnlyList<SnapshotCatalogItem>? prices = null,
         decimal? laborRate = null,
         IReadOnlyList<SnapshotVehiclePrice>? vehiclePrices = null,
-        IReadOnlyDictionary<string, int>? installMinutes = null)
+        IReadOnlyDictionary<string, int>? installMinutes = null,
+        string kind = BookingKinds.Survey)
     {
         var start = BusinessTime.ToInstant(new DateOnly(2026, 11, 24), new TimeOnly(11, 0));
         return new SiteSnapshot(
             [new OpeningRule(2, new TimeOnly(8, 0), new TimeOnly(18, 0), 60)],
             [new DateOnly(2026, 12, 25)],
-            [new BookedSlot(start, start.AddHours(2), BookingKinds.Survey)],
+            [new BookedSlot(start, start.AddHours(2), kind)],
             prices ?? [],
             laborRate,
             vehiclePrices ?? [],
@@ -37,7 +38,8 @@ public class EdgeSnapshotTests
             Site(
                 laborRate: 62.5m,
                 vehiclePrices: [CivicPrice()],
-                installMinutes: new Dictionary<string, int> { ["car-audio"] = 90, ["remote-start"] = 120 }));
+                installMinutes: new Dictionary<string, int> { ["car-audio"] = 90, ["remote-start"] = 120 },
+                kind: BookingKinds.CarConsult));
 
     private static SnapshotVehiclePrice CivicPrice(bool active = true, bool partActive = true) =>
         new(
@@ -252,13 +254,277 @@ public class EdgeSnapshotTests
         AssertRefused(json);
     }
 
+    // Each of these is a value the admin's validators would never have saved. The snapshot reader refuses it by throwing, and says
+    // nothing of the value.
+    private static void AssertValueRefused(Action<JsonObject> change, string leak = "")
+    {
+        var root = Json(Sample());
+        change(root);
+        var json = root.ToJsonString();
+
+        var error = Assert.Throws<EdgeSnapshotException>(() => EdgeSnapshot.Read(json));
+        if (leak.Length > 0)
+        {
+            Assert.DoesNotContain(leak, error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    // The database has no check on an appointment's kind, so a row of a kind that a later contract dropped can be stored. It still holds
+    // its time, and BookingRules treats it as it does on the API (only whole-home-install blocks a day), so it is kept, not refused.
+    [Fact]
+    public void A_booked_kind_the_contract_no_longer_lists_is_read_and_still_holds_its_time()
+    {
+        foreach (var kind in new[] { "haircut", BookingKinds.CarInstall, "Survey", string.Empty })
+        {
+            var root = Json(Sample());
+            root["lan"]!["booked"]![0]!["kind"] = kind;
+            var read = EdgeSnapshot.Read(root.ToJsonString());
+
+            Assert.Equal(kind, Assert.Single(read.Lan.Booked).Kind);
+            Assert.Equal(Sample().Lan.Booked[0].StartsAt, read.Lan.Booked[0].StartsAt);
+        }
+    }
+
+    [Fact]
+    public void A_held_time_that_does_not_end_after_it_starts_is_refused()
+    {
+        AssertValueRefused(root => root["lan"]!["booked"]![0]!["endsAt"] = root["lan"]!["booked"]![0]!["startsAt"]!.DeepClone());
+        AssertValueRefused(root => root["car"]!["booked"]![0]!["endsAt"] = "2000-01-01T00:00:00+00:00");
+    }
+
+    [Fact]
+    public void A_rule_with_a_day_outside_0_to_6_is_refused()
+    {
+        AssertValueRefused(root => root["lan"]!["rules"]![0]!["dayOfWeek"] = 7);
+        AssertValueRefused(root => root["car"]!["rules"]![0]!["dayOfWeek"] = -1);
+    }
+
+    [Fact]
+    public void Two_rules_for_one_weekday_are_refused()
+    {
+        AssertValueRefused(root => root["lan"]!["rules"]!.AsArray().Add(root["lan"]!["rules"]![0]!.DeepClone()));
+    }
+
+    [Fact]
+    public void A_rule_that_does_not_close_after_it_opens_is_refused()
+    {
+        AssertValueRefused(root => root["lan"]!["rules"]![0]!["closes"] = "08:00:00");
+        AssertValueRefused(root => root["lan"]!["rules"]![0]!["closes"] = "07:00:00");
+    }
+
+    [Theory]
+    [InlineData(14)]
+    [InlineData(0)]
+    [InlineData(-60)]
+    [InlineData(241)]
+    public void A_rule_with_a_step_outside_the_admins_range_is_refused(int minutes)
+    {
+        AssertValueRefused(root => root["lan"]!["rules"]![0]!["slotMinutes"] = minutes);
+    }
+
+    [Theory]
+    [InlineData(15)]
+    [InlineData(240)]
+    public void The_ends_of_the_admins_step_range_are_read(int minutes)
+    {
+        var root = Json(Sample());
+        root["lan"]!["rules"]![0]!["slotMinutes"] = minutes;
+
+        Assert.Equal(minutes, EdgeSnapshot.Read(root.ToJsonString()).Lan.Rules[0].SlotMinutes);
+    }
+
+    [Fact]
+    public void A_price_book_price_or_threshold_below_0_or_above_the_most_money_is_refused()
+    {
+        AssertValueRefused(root => root["lan"]!["priceBook"]![0]!["price"] = -0.01m);
+        AssertValueRefused(root => root["lan"]!["priceBook"]![0]!["price"] = CatalogRules.MaxMoney + 0.01m);
+        AssertValueRefused(root => root["lan"]!["priceBook"]![0]!["thresholdAmount"] = -1m);
+        AssertValueRefused(root => root["lan"]!["priceBook"]![0]!["thresholdAmount"] = CatalogRules.MaxMoney + 0.01m);
+
+        var edge = Json(Sample());
+        edge["lan"]!["priceBook"]![0]!["price"] = CatalogRules.MaxMoney;
+        edge["lan"]!["priceBook"]![1]!["price"] = 0m;
+        Assert.NotNull(EdgeSnapshot.Read(edge.ToJsonString()));
+    }
+
+    [Fact]
+    public void A_vehicle_price_with_years_outside_the_admins_range_is_refused()
+    {
+        var oldest = CarOptions.Instance.Limits.VehicleYearMin;
+        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["yearFrom"] = oldest - 1);
+        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["yearTo"] = BusinessTime.NewestModelYear(AsOf) + 1);
+        AssertValueRefused(root =>
+        {
+            root["car"]!["vehiclePrices"]![0]!["yearFrom"] = 2022;
+            root["car"]!["vehiclePrices"]![0]!["yearTo"] = 2021;
+        });
+
+        var edge = Json(Sample());
+        edge["car"]!["vehiclePrices"]![0]!["yearFrom"] = oldest;
+        edge["car"]!["vehiclePrices"]![0]!["yearTo"] = BusinessTime.NewestModelYear(AsOf);
+        Assert.NotNull(EdgeSnapshot.Read(edge.ToJsonString()));
+    }
+
+    [Theory]
+    [InlineData("-0.01")]
+    [InlineData("10000")]
+    [InlineData("1.234")]
+    public void A_vehicle_price_with_labor_hours_outside_the_admins_range_is_refused(string hours)
+    {
+        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["laborHours"] = JsonNode.Parse(hours));
+    }
+
+    [Theory]
+    [InlineData(-255)]
+    [InlineData(255)]
+    [InlineData(7)]
+    public void A_vehicle_price_with_an_install_adjustment_the_admin_would_not_allow_is_refused(int minutes)
+    {
+        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["installMinutesAdjust"] = minutes);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("10000")]
+    [InlineData("1.005")]
+    public void A_vehicle_part_with_a_quantity_outside_the_admins_range_is_refused(string quantity)
+    {
+        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["parts"]![0]!["quantity"] = JsonNode.Parse(quantity));
+    }
+
+    [Fact]
+    public void A_vehicle_part_priced_below_0_or_above_the_most_money_is_refused()
+    {
+        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["parts"]![0]!["price"] = -1m);
+        AssertValueRefused(root => root["car"]!["vehiclePrices"]![0]!["parts"]![0]!["price"] = CatalogRules.MaxMoney + 0.01m);
+
+        var edge = Json(Sample());
+        edge["car"]!["vehiclePrices"]![0]!["parts"]![0]!["price"] = CatalogRules.MaxMoney;
+        Assert.NotNull(EdgeSnapshot.Read(edge.ToJsonString()));
+    }
+
+    // The API exports every row, and the admin keeps a row for a service a later contract dropped (an inactive one too). The edge must
+    // still read the snapshot (a refused snapshot is no offline answer for either site); the row never prices or matches, so a car quote
+    // for that vehicle is the request it would be with no entry.
+    [Theory]
+    [InlineData("roof-rack")]
+    [InlineData("Car-Audio")]
+    [InlineData("")]
+    public void A_vehicle_price_for_a_service_the_contract_does_not_list_is_read_and_never_matches(string service)
+    {
+        var root = Json(Sample());
+        var prices = root["car"]!["vehiclePrices"]!.AsArray();
+        var stray = prices[0]!.DeepClone();
+        stray["service"] = service;
+        stray["isActive"] = false;
+        // Such a row was stored under another contract, so the rest of it is not held to this one's limits either.
+        stray["yearFrom"] = 1900;
+        prices.Add(stray);
+
+        var read = EdgeSnapshot.Read(root.ToJsonString());
+
+        Assert.Equal(2, read.Car.VehiclePrices.Count);
+        var entries = read.Car.EntriesFor("honda", "civic");
+        Assert.Equal("car-audio", Assert.Single(entries).Service);
+        Assert.DoesNotContain(entries, entry => entry.Service == service);
+    }
+
+    [Fact]
+    public void A_vehicle_price_that_only_a_dropped_service_has_is_a_request_offline()
+    {
+        var root = Json(Sample());
+        root["car"]!["vehiclePrices"]![0]!["service"] = "roof-rack";
+        var read = EdgeSnapshot.Read(root.ToJsonString());
+
+        var services = CarOptions.Instance.Quote.Services;
+        var result = VehiclePricing.Price(2020, ["car-audio"], "we-supply", read.Car.EntriesFor("honda", "civic"), services, read.Car.LaborRate);
+
+        Assert.False(result.Priced);
+    }
+
+    [Fact]
+    public void A_vehicle_price_with_more_parts_than_the_admin_allows_is_refused()
+    {
+        AssertValueRefused(root =>
+        {
+            var parts = root["car"]!["vehiclePrices"]![0]!["parts"]!.AsArray();
+            for (var i = 0; i <= VehiclePriceRules.MaxParts; i++)
+            {
+                parts.Add(parts[0]!.DeepClone());
+            }
+        });
+    }
+
+    [Fact]
+    public void An_install_time_outside_its_limits_is_refused_and_one_for_a_service_the_contract_does_not_list_is_ignored()
+    {
+        // The API and the edge are deployed apart, so the API's contract may name a service this one does not. Nothing here can ask
+        // for that service's time (a car quote's services come from this contract), so it is skipped, not a reason to refuse the rest.
+        var stray = Json(Sample());
+        stray["car"]!["installMinutes"]!["roof-rack"] = 60;
+        var read = EdgeSnapshot.Read(stray.ToJsonString());
+        Assert.Equal(90, read.Car.InstallMinutes!["car-audio"]);
+
+        AssertValueRefused(root => root["car"]!["installMinutes"]!["car-audio"] = 485);
+        AssertValueRefused(root => root["car"]!["installMinutes"]!["car-audio"] = -15);
+        AssertValueRefused(root => root["car"]!["installMinutes"]!["car-audio"] = 100);
+
+        var edge = Json(Sample());
+        edge["car"]!["installMinutes"]!["car-audio"] = 0;
+        edge["car"]!["installMinutes"]!["remote-start"] = 480;
+        Assert.NotNull(EdgeSnapshot.Read(edge.ToJsonString()));
+    }
+
+    [Fact]
+    public void Lan_with_vehicle_prices_or_install_times_and_car_with_a_price_book_are_refused()
+    {
+        AssertValueRefused(root => root["lan"]!["vehiclePrices"] = root["car"]!["vehiclePrices"]!.DeepClone());
+        AssertValueRefused(root => root["lan"]!["installMinutes"] = new JsonObject { ["car-audio"] = 60 });
+        AssertValueRefused(root => root["car"]!["priceBook"] = root["lan"]!["priceBook"]!.DeepClone());
+    }
+
+    [Theory]
+    [InlineData("2026-11-23T12:00:00")]
+    [InlineData("2026-11-23T12:00:00.123")]
+    [InlineData("2026-11-23")]
+    [InlineData("2026-11-23T12:00:00+0000")]
+    [InlineData("2026-11-23T12:00:00+00")]
+    [InlineData("2026-11-23 12:00:00")]
+    [InlineData("")]
+    [InlineData("not a time")]
+    public void An_as_of_with_no_explicit_offset_is_refused(string asOf)
+    {
+        AssertValueRefused(root => root["asOf"] = asOf);
+    }
+
+    [Fact]
+    public void An_as_of_that_is_not_text_is_refused()
+    {
+        AssertValueRefused(root => root["asOf"] = 1_700_000_000);
+    }
+
+    [Theory]
+    [InlineData("2026-11-23T12:00:00Z")]
+    [InlineData("2026-11-23T12:00:00+00:00")]
+    [InlineData("2026-11-23T06:00:00-06:00")]
+    [InlineData("2026-11-23T12:00:00.1234567+00:00")]
+    public void An_as_of_with_an_offset_is_read_as_that_instant(string asOf)
+    {
+        var root = Json(Sample());
+        root["asOf"] = asOf;
+
+        var expected = DateTimeOffset.Parse(asOf, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(expected.UtcDateTime, EdgeSnapshot.Read(root.ToJsonString()).AsOf.UtcDateTime);
+    }
+
     [Fact]
     public void The_price_book_is_built_back_by_the_one_price_book_and_prices_like_the_original()
     {
         var original = PriceBooks.Seeded(prices => prices[PriceCodes.Cat6] = 133.35m, PriceCodes.LooseTermination);
         var site = Site(SnapshotCatalogItem.Of(original));
 
-        var rebuilt = EdgeSnapshot.Read(new EdgeSnapshot(1, AsOf, site, Site()).ToJson()).Lan.ToPriceBook();
+        var rebuilt = EdgeSnapshot.Read(new EdgeSnapshot(1, AsOf, site, Site(kind: BookingKinds.CarConsult)).ToJson()).Lan.ToPriceBook();
 
         Assert.Equal(original.Entries.Count, rebuilt.Entries.Count);
         foreach (var entry in original.Entries)
@@ -287,7 +553,7 @@ public class EdgeSnapshotTests
     public void A_deposit_threshold_survives_the_round_trip()
     {
         var site = Site(SnapshotCatalogItem.Of(PriceBooks.Seeded()));
-        var read = EdgeSnapshot.Read(new EdgeSnapshot(1, AsOf, site, Site()).ToJson());
+        var read = EdgeSnapshot.Read(new EdgeSnapshot(1, AsOf, site, Site(kind: BookingKinds.CarConsult)).ToJson());
 
         var deposit = read.Lan.ToPriceBook().DropsDeposit!;
 
@@ -302,7 +568,7 @@ public class EdgeSnapshotTests
     public void Vehicle_entries_price_the_same_before_and_after_the_round_trip(bool active, bool partActive)
     {
         var services = CarOptions.Instance.Quote.Services;
-        var snapshot = new EdgeSnapshot(1, AsOf, Site(), Site(laborRate: 62.5m, vehiclePrices: [CivicPrice(active, partActive)]));
+        var snapshot = new EdgeSnapshot(1, AsOf, Site(), Site(laborRate: 62.5m, vehiclePrices: [CivicPrice(active, partActive)], kind: BookingKinds.CarConsult));
         var read = EdgeSnapshot.Read(snapshot.ToJson());
 
         var direct = VehiclePricing.Price(2020, ["car-audio"], "we-supply", snapshot.Car.EntriesFor("honda", "civic"), services, 62.5m);

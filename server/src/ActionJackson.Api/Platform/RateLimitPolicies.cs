@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using ActionJackson.Core.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -10,36 +11,20 @@ namespace ActionJackson.Api.Platform;
 // one of these: it counts failures only, which a fixed-window limiter cannot, so it is Admin/LoginThrottle.
 public static class RateLimitPolicies
 {
-    public const string ConsultationCreate = "consultation-create";
-    public const string QuoteCreate = "quote-create";
-    public const string QuoteCalculate = "quote-calculate";
-    public const string CatalogRead = "catalog-read";
-    public const string Booking = "booking";
-    public const string Upload = "upload";
-    public const string Download = "download";
-    public const string Admin = "admin";
-    public const string Beacon = "beacon";
+    public const string ConsultationCreate = RatePolicies.ConsultationCreate;
+    public const string QuoteCreate = RatePolicies.QuoteCreate;
+    public const string QuoteCalculate = RatePolicies.QuoteCalculate;
+    public const string CatalogRead = RatePolicies.CatalogRead;
+    public const string Booking = RatePolicies.Booking;
+    public const string Upload = RatePolicies.Upload;
+    public const string Download = RatePolicies.Download;
+    public const string Admin = RatePolicies.Admin;
+    public const string Beacon = RatePolicies.Beacon;
 
-    public sealed record Policy(string Name, int PermitLimit, TimeSpan Window, string Detail);
+    // The numbers and sentences are Core's (RatePolicies), which the edge's offline answers read too.
+    public static IReadOnlyList<RatePolicy> All => RatePolicies.All;
 
-    public static IReadOnlyList<Policy> All { get; } =
-    [
-        new(ConsultationCreate, 3, TimeSpan.FromMinutes(15), "Too many consultation requests from this IP, please try again in 15 minutes."),
-        new(QuoteCreate, 3, TimeSpan.FromMinutes(15), "Too many quote requests from this IP, please try again in 15 minutes."),
-        new(QuoteCalculate, 30, TimeSpan.FromMinutes(1), "Too many calculation requests, please slow down."),
-        new(CatalogRead, 30, TimeSpan.FromMinutes(1), "Too many requests, please slow down."),
-        new(Booking, 5, TimeSpan.FromMinutes(15), "Too many scheduling requests from this IP, please try again later."),
-        new(Upload, 20, TimeSpan.FromMinutes(15), "Too many file uploads. Please try again later."),
-        new(Download, 100, TimeSpan.FromMinutes(5), "Too many download requests. Please try again later."),
-        new(Admin, 100, TimeSpan.FromMinutes(15), "Too many admin requests. Please try again later."),
-        new(Beacon, 60, TimeSpan.FromMinutes(1), "Too many requests, please slow down."),
-    ];
-
-    private const string UnknownPolicyDetail = "Too many requests. Please try again later.";
-
-    public static Policy Get(string name) =>
-        All.FirstOrDefault(policy => policy.Name == name)
-        ?? throw new ArgumentException($"No rate-limit policy named '{name}'.", nameof(name));
+    public static RatePolicy Get(string name) => RatePolicies.Get(name);
 
     // The partition for one request under one policy: a fixed window per client IP. This is the function the
     // limiter calls, public so a test can drive the limiter with it directly.
@@ -74,7 +59,7 @@ public static class RateLimitPolicies
     {
         var http = rejected.HttpContext;
         var name = http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
-        var detail = All.FirstOrDefault(policy => policy.Name == name)?.Detail ?? UnknownPolicyDetail;
+        var detail = All.FirstOrDefault(policy => policy.Name == name)?.Detail ?? RatePolicies.UnknownPolicyDetail;
         TimeSpan? wait = rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter) ? retryAfter : null;
         return WriteTooManyRequestsAsync(http, detail, wait);
     }
@@ -85,8 +70,7 @@ public static class RateLimitPolicies
     {
         if (retryAfter is { } wait)
         {
-            var seconds = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds));
-            http.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            http.Response.Headers.RetryAfter = RatePolicies.RetryAfterSeconds(wait);
         }
 
         http.Response.StatusCode = StatusCodes.Status429TooManyRequests;

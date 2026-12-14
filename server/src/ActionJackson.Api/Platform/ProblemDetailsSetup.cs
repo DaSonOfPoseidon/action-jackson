@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ActionJackson.Core.Http;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
@@ -26,7 +27,7 @@ public static class ProblemDetailsSetup
     internal static void Customize(ProblemDetailsContext context)
     {
         var problem = context.ProblemDetails;
-        problem.Extensions["traceId"] = Activity.Current?.Id ?? context.HttpContext.TraceIdentifier;
+        problem.Extensions[ProblemTrace.Member] = ProblemTrace.Id(Activity.Current?.Id, context.HttpContext.TraceIdentifier);
 
         // Unhandled exception: a fixed sentence, and nothing about the exception.
         if (context.Exception is not null || problem.Status == StatusCodes.Status500InternalServerError)

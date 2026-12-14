@@ -18,6 +18,10 @@ services:
       # The tunnel listener: cloudflared's. Published to localhost only, so only cloudflared can reach it, and
       # only on this port is CF-Connecting-IP believed.
       - "127.0.0.1:${AJ_TUNNEL_PORT:-8181}:8081"
+    # The snapshot database (Edge:DataDir, the default /app/data): the last snapshot of the API's public reads, which the edge answers
+    # from while the PC is down, kept across a restart. `docker compose down` keeps the volume; never add -v.
+    volumes:
+      - edge_data:/app/data
     environment:
       Edge__Key: ${EDGE_KEY:?set EDGE_KEY in deploy/pi/.env}
       Edge__ApiUrl: ${AJ_API_URL:-http://192.168.1.195:8110}
@@ -32,3 +36,6 @@ services:
       wud.watch: "false"
       monitoring.http.path: "/healthz"
       monitoring.http.port: "8180"
+
+volumes:
+  edge_data:

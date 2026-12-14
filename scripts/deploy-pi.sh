@@ -1,7 +1,7 @@
 #!/bin/sh
 # The edge on the Raspberry Pi: scripts/deploy.sh pi runs this, from the PC (.195). Idempotent: run it again to
 # redeploy. The Pi never builds .NET: the edge is published here for linux-arm64, staged next to its sites, rsynced
-# to /srv/action-jackson-edge on the Pi, and built there by deploy/pi/Dockerfile, which only copies.
+# to /srv/action-jackson-edge on the Pi, and built there by deploy/pi/Dockerfile, which copies the published edge and makes its data folder.
 #
 # The edge key is read from deploy/pc/.env (EDGE_KEY), so the Pi and the API cannot drift. It travels to the Pi
 # only on ssh's stdin, into a mode-600 .env there. It is in no argument, log, or the staged folder.
@@ -104,7 +104,7 @@ rsync -a --no-owner --no-group --delete --exclude=/.env -e 'ssh -o BatchMode=yes
 	if [ -n "${AJ_TUNNEL_PORT:-}" ]; then printf 'AJ_TUNNEL_PORT=%s\n' "$AJ_TUNNEL_PORT"; fi
 } | ssh_pi "cd '$pi_dir' && umask 077 && cat >.env.new && mv .env.new .env"
 
-# 6. Build on the Pi (a COPY only) and start; --wait blocks until the edge's healthcheck passes. --pull fetches the
+# 6. Build on the Pi (no .NET build: copies and a data folder) and start; --wait blocks until the edge's healthcheck passes. --pull fetches the
 # current dotnet/aspnet:10.0 first: a build never pulls a base it already has, so a .NET patch release would be missed.
 ssh_pi "cd '$pi_dir' && docker compose build --pull && docker compose up -d --wait"
 
@@ -127,9 +127,13 @@ result=$(curl -sS -m 10 -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host:
 [ "$result" = '301 https://actionjacksoninstalls.com/x?y=1' ] || die "Host www.actionjacksoninstalls.com on /x?y=1 gave '$result', expected '301 https://actionjacksoninstalls.com/x?y=1'"
 echo "deploy.sh pi: Host www.actionjacksoninstalls.com /x?y=1 -> $result"
 
-result=$(curl -sS -m 10 -o "${TMPDIR:-/tmp}/aj-pi-pricing.$$" -w '%{http_code} %{content_type}' -H 'Host: lan.actionjacksoninstalls.com' "$base/api/lan/quotes/pricing") || die "the proxied pricing call did not answer"
+# The headers are kept too: with the API down the edge answers this read itself, from its snapshot (stored on its data volume), with
+# X-Data-As-Of, and that is not the API being reachable.
+result=$(curl -sS -m 10 -o "${TMPDIR:-/tmp}/aj-pi-pricing.$$" -D "${TMPDIR:-/tmp}/aj-pi-pricing-headers.$$" -w '%{http_code} %{content_type}' -H 'Host: lan.actionjacksoninstalls.com' "$base/api/lan/quotes/pricing") || die "the proxied pricing call did not answer"
 pricing=$(cat "${TMPDIR:-/tmp}/aj-pi-pricing.$$")
-rm -f "${TMPDIR:-/tmp}/aj-pi-pricing.$$"
+offline_answer=$(grep -i '^x-data-as-of:' "${TMPDIR:-/tmp}/aj-pi-pricing-headers.$$" || true)
+rm -f "${TMPDIR:-/tmp}/aj-pi-pricing.$$" "${TMPDIR:-/tmp}/aj-pi-pricing-headers.$$"
+[ -z "$offline_answer" ] || die "the pricing answer came from the edge's own snapshot (X-Data-As-Of), not from the API: is the API up at $api_url?"
 case $result in
 "200 application/json"*) ;;
 *) die "Host lan.actionjacksoninstalls.com on /api/lan/quotes/pricing gave '$result', expected 200 application/json (is the API up at $api_url?)" ;;

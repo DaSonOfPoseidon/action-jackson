@@ -5,7 +5,11 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using ActionJackson.Edge.Offline;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace ActionJackson.Edge.Tests;
@@ -22,13 +26,16 @@ internal sealed class EdgeHost : IAsyncDisposable
     public const int TunnelPort = 8081;
 
     private readonly WebApplication app;
+    private readonly bool ownsData;
 
-    private EdgeHost(WebApplication app, LogSink logs, string key, WebRoot root)
+    private EdgeHost(WebApplication app, LogSink logs, string key, WebRoot root, DataDir data, bool ownsData)
     {
         this.app = app;
         Logs = logs;
         Key = key;
         Root = root;
+        Data = data;
+        this.ownsData = ownsData;
         Client = app.GetTestClient();
         Server = app.GetTestServer();
     }
@@ -43,15 +50,31 @@ internal sealed class EdgeHost : IAsyncDisposable
 
     public WebRoot Root { get; }
 
+    // The edge's data folder (its snapshot database). Every host has a folder of its own unless the test passes one in.
+    public DataDir Data { get; }
+
+    public IServiceProvider Services => app.Services;
+
+    public SnapshotStore Snapshots => app.Services.GetRequiredService<SnapshotStore>();
+
+    public ApiHealth Health => app.Services.GetRequiredService<ApiHealth>();
+
+    public SnapshotRefresher Refresher => app.Services.GetRequiredService<SnapshotRefresher>();
+
     // A random key of a valid length. Tests never use a fixed secret.
     public static string NewKey() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     public static async Task<EdgeHost> StartAsync(
         WebRoot? root = null,
         string? apiUrl = "http://127.0.0.1:9",
-        IDictionary<string, string?>? settings = null)
+        IDictionary<string, string?>? settings = null,
+        TimeProvider? time = null,
+        DataDir? data = null,
+        bool background = false)
     {
         root ??= new WebRoot();
+        var ownsData = data is null;
+        data ??= new DataDir();
         var key = NewKey();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseTestServer();
@@ -61,6 +84,7 @@ internal sealed class EdgeHost : IAsyncDisposable
             ["Edge:ApiUrl"] = apiUrl,
             ["Edge:WebRoot"] = root.Path,
             ["Edge:TunnelPort"] = TunnelPort.ToString(),
+            ["Edge:DataDir"] = data.Path,
         };
         foreach (var (name, value) in settings ?? new Dictionary<string, string?>())
         {
@@ -72,6 +96,18 @@ internal sealed class EdgeHost : IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.Logging.AddProvider(logs);
         builder.AddEdge();
+        if (time is not null)
+        {
+            builder.Services.RemoveAll<TimeProvider>();
+            builder.Services.AddSingleton(time);
+        }
+
+        // The refresher and the breaker are driven by the test (Refresher.RefreshAsync, Health.ProbeAsync) unless it asks for the
+        // loops, so no request the edge makes on its own lands in the middle of a test.
+        if (!background)
+        {
+            RemoveWorker(builder.Services);
+        }
 
         var app = builder.Build();
         app.Use(async (context, next) =>
@@ -86,7 +122,16 @@ internal sealed class EdgeHost : IAsyncDisposable
         });
         app.UseEdge();
         await app.StartAsync();
-        return new EdgeHost(app, logs, key, root);
+        return new EdgeHost(app, logs, key, root, data, ownsData);
+    }
+
+    // Takes the loops of the refresher and the breaker out of a host that is being built.
+    public static void RemoveWorker(IServiceCollection services)
+    {
+        foreach (var worker in services.Where(d => d.ImplementationType == typeof(OfflineWorker)).ToList())
+        {
+            services.Remove(worker);
+        }
     }
 
     // host: the Host header ("" sends an empty one; null keeps TestServer's default). localPort picks the listener.
@@ -136,6 +181,34 @@ internal sealed class EdgeHost : IAsyncDisposable
         await app.StopAsync();
         await app.DisposeAsync();
         Root.Dispose();
+        if (ownsData)
+        {
+            Data.Dispose();
+        }
+    }
+}
+
+// A temporary data folder for the edge's snapshot database. Deleted on dispose.
+internal sealed class DataDir : IDisposable
+{
+    public DataDir()
+    {
+        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aj-edge-data-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path);
+    }
+
+    public string Path { get; }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(Path, true);
+        }
+        catch (IOException)
+        {
+            // A temp folder left behind is harmless.
+        }
     }
 }
 
