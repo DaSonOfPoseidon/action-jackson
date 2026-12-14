@@ -165,6 +165,12 @@ else:
             fail("edge: the tunnel port (container 8081) must be published on 127.0.0.1 only, so only cloudflared reaches it")
     if not re.fullmatch(r"\d+", edge.get("labels", {}).get("monitoring.http.port", "")):
         fail("edge: the monitoring.http.port label must be the published LAN port, as a number")
+    # The snapshot database (Edge:DataDir, /app/data) is on a named volume, so a replaced container keeps it.
+    data_mounts = [v for v in edge.get("volumes", []) if v.get("target") == "/app/data"]
+    if len(data_mounts) != 1 or data_mounts[0].get("type") != "volume" or data_mounts[0].get("source") != "edge_data":
+        fail("edge: /app/data (the snapshot database, Edge:DataDir) must be the named volume edge_data")
+    if "edge_data" not in config.get("volumes", {}):
+        fail("edge: the named volume edge_data is not declared")
 
 if failures:
     for message in failures:
@@ -213,6 +219,8 @@ must_fail pi "a LAN port published on every interface" 's/"192\.168\.1\.69:\${AJ
 must_fail pi "a service with no memswap_limit" '/memswap_limit/d' memswap_limit
 must_fail pi "a service that restarts never" 's/restart: unless-stopped/restart: "no"/' restart
 must_fail pi "a built image without wud.watch false" '/wud.watch/d' wud.watch
+must_fail pi "an edge data folder on a bind mount, not the volume" 's/- edge_data:\/app\/data/- \/tmp\/edge:\/app\/data/' edge_data
+must_fail pi "an edge data volume mounted over the wrong folder" 's/edge_data:\/app\/data/edge_data:\/app\/elsewhere/' /app/data
 must_fail pi "a healthcheck that uses curl" 's/\["CMD", "dotnet", "\/app\/ActionJackson.Edge.dll", "--healthcheck"\]/["CMD", "curl", "-f", "http:\/\/localhost:8080\/healthz"]/' curl
 echo "deploy-lint: variable checks ok"
 

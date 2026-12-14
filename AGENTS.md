@@ -208,7 +208,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   `TimeProvider`. The indexes it uses are `ix_page_views_site_at`, `ix_web_vitals_site_at`, `ix_request_metrics_at`,
   `ix_client_errors_last_seen`, `ix_server_errors_last_seen`, `ix_email_outbox_status_sent_at` and `ix_edge_receipts_created_at`.
 - Edge snapshot (`Offline/EdgeSnapshotEndpoint.cs`; the contract is Core's `Offline/EdgeSnapshot.cs`): `GET /internal/edge/snapshot` is what the
-  edge will answer the public reads from while the PC is down (unit 21b builds that; this is the API's half). **Who may ask:** only a request
+  edge answers the public reads from while the PC is down (the edge's half is in "Deploy (edge, Pi)": it fetches this and keeps it). **Who may ask:** only a request
   with exactly one valid `X-Edge-Key` (`context.IsFromEdge()`, the middleware's `FromEdge`). Anything else (no key, a wrong or empty one, two
   keys, a request when `Edge:Key` is unset, any method) is a **404 that reads nothing**, the same answer as a path that is not mapped, never a
   401, so the path is not advertised; a valid key on any method but GET is a 405. The admin's cookie authentication never runs for it (`NoCookieAuthentication`), so an unkeyed request
@@ -235,11 +235,16 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   (`ReadSnapshot`), by the same loaders the public endpoints use (`BookingData.LoadRuleRowsAsync`), never copies; `asOf` is the app's
   `TimeProvider` at the start. A database failure is the usual 500 problem. **The contract:** `EdgeSnapshotJson.Options` writes it and
   `EdgeSnapshot.Read(text)` reads it, strictly: another version, a missing site or member, a member the contract does not have, a member given twice, a different case, a
-  null where a type says none, an enum as a number or an unusable labor rate throws `EdgeSnapshotException`. **The rules the edge applies to it are
+  null where a type says none, an enum as a number or an unusable labor rate throws `EdgeSnapshotException`. **So does a value the admin's own validators would
+  have refused** (never echoed in the message; the limits are their constants): a held time whose `kind` is not one of that site's booking kinds or that does not end
+  after it starts; an opening rule whose day is not 0 to 6, that repeats a day, that does not close after it opens or whose step is outside 15 to 240; a price-book price
+  or threshold below 0 or above `Money.Max`; a vehicle price whose model years, labor hours, install time adjustment, number of parts or part quantities, or a part's price, are outside the
+  admin's ranges; an `installMinutes` key that is not a car service of the contract or a time outside `limits.booking.installMinutes`; lan with vehicle prices or install times, car
+  with a price book; an `asOf` with no explicit offset (`Z` or `+hh:mm`). **The rules the edge applies to it are
   Core's, never copies:** `Availability.Parse`/`Answer` (the availability query's rules and answer, moved out of the API so both use them; a missing
   `kind` is a 400 on `kind`, as it was), `SiteSnapshot.ToBookingRules` (`BookingRules`), `QuoteCalculator`, `VehiclePricing.Price` and
   `PricingResponse`, `CalculationResponse` and `CarCalculationResponse` (also moved to Core, unchanged in JSON). Tests compare the offline
-  answers with the endpoints' for the same data.
+  answers with the endpoints' for the same data (the edge's own tests also compare the 400, 413, 415 and 429 documents with the real API's).
 - Admin auth (`/api/admin/*`): ASP.NET Core Identity on the `core` tables, roles `admin` and `superadmin` (`AdminRoles`). The
   session is the cookie `__Host-aj-admin` (HttpOnly, Secure, SameSite=Strict, no Expires, 8 hours sliding). It is Secure only,
   so the admin works only over https, i.e. through the tunnel; the LAN edge on plain http cannot sign in, by design. Every
@@ -1060,6 +1065,32 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   the path and query, and proxies `/api/*` to the API with its own `X-Edge-Key`, `X-Client-IP`, `X-Client-Proto` and, on the tunnel listener, `X-Client-Country`. `/healthz` is the edge's own
   answer and never calls the API. With the API unreachable `/api/*` answers `503` (problem+json, `Retry-After: 30`).
   It needs `Edge__Key` (at least 32 characters, no default) and `Edge__ApiUrl` (no default); either missing stops startup.
+- **Offline reads** (`Offline/`; the edge references Core and `Microsoft.Data.Sqlite`, pinned, whose bundle ships the native SQLite for linux-arm64 and linux-x64).
+  While the PC is down the edge answers **five public reads itself**, from the snapshot of "Edge snapshot" above, and everything else under `/api` is the 503 it
+  always was: `GET /api/lan/availability`, `GET /api/car/availability`, `GET /api/lan/quotes/pricing`, `POST /api/lan/quotes/calculate` and `POST /api/car/quotes/calculate`
+  (exact paths and methods, matched ignoring case with one trailing slash allowed, as the API's routing does; a test compares the match with the API's). Each answer is the **API's own, from
+  the same Core code** (`Availability.Parse` and `Answer`, `PricingResponse`, `PublicCalculations`, `JsonBodyReader`, `CarQuotePricing`) over the snapshot and **the edge's
+  clock, never `asOf`** (today's date and a start's time are the edge's: a start of today that has passed is not offered, and a day that was past the window when the snapshot was made is answered by
+  its rules, blackout dates and held times). Status codes and JSON are the API's, the 400, 413, 415 and 503 problem documents included, and every offline answer has
+  **`X-Data-As-Of`** (the snapshot's instant in UTC, ISO 8601 with `Z`) and `Cache-Control: no-store`. **The edge never sends `X-Data-As-Of` on a proxied answer** (an upstream value is
+  removed). The API's own rate limits (Core's `RatePolicies`: `catalog-read` for availability and the price list, `quote-calculate` for both calculates, 30 a minute each, one bucket per
+  client address as the listener decides it) apply to the offline answers only, with the API's 429 document and `Retry-After`; a request the API answers is limited by the API. For the two POSTs the edge
+  reads the body first (at most 32 KB and one byte, then forwards the same bytes, whole, so an API that is up sees exactly what the client sent).
+  **When:** the breaker says the API is down, or the forward of one of the five fails before the response starts (refused, connect timeout, activity timeout), **and there is a snapshot
+  that is not older than `Edge:SnapshotMaxAge`**. With none, or an older one, the request is forwarded as before (the 503 when the API is unreachable), never answered from it.
+- The edge's state is `SnapshotStore`: the last snapshot in memory (one immutable object, swapped whole) and in SQLite at `Edge:DataDir/edge.db` (WAL, `PRAGMA user_version` 1, table `snapshot (id = 1, json, as_of,
+  fetched_at)`, never the key; later units add their tables as further `user_version` steps). It is read through `EdgeSnapshot.Read` at start (a row that no longer reads is logged and ignored; a database of a newer version stops startup; a damaged file
+  is logged and the edge keeps the snapshot in memory only), and a newer snapshot is written before it replaces the held one. A snapshot with an `asOf` not after the held one's is not taken (the API's clock decides, not the order of arrival).
+  `SnapshotRefresher` (a loop of `OfflineWorker`) fetches `GET {Edge:ApiUrl}/internal/edge/snapshot` with the edge's `X-Edge-Key` (that request only, never logged) at start and every `Edge:SnapshotInterval`, and **soon after a forwarded
+  write the API answered with a 2xx** (any method but GET, HEAD and OPTIONS under `/api/`, except `/api/{site}/beacon` and the POSTs that only read: the two calculates and `POST /api/car/appointments/length`),
+  at most one fetch in flight and one more waiting, so a burst of writes is two fetches. The answer must be 200 `application/json`, at most `Edge:SnapshotMaxBytes`, and pass `EdgeSnapshot.Read`; anything else is logged
+  (a status or an exception type, never the body or the key) and the held snapshot stays. `ApiHealth` (the breaker, the other loop) probes `GET {Edge:ApiUrl}/healthz` every `Edge:HealthInterval` and is **Up only on a 200 whose JSON has `"db":"ok"`**: a refusal, a
+  3-second timeout, any other status (the API's `503 {"db":"down"}` included) or other text is Down. It starts Up, so a fresh edge with a working API never answers offline; a forward that cannot connect marks it Down at once (a timeout of a request the API
+  was working on does not), and one good probe marks it Up and asks the refresher for a fresh snapshot. Neither loop can stop the edge: each failure is logged and the loop goes on. Neither is a hosted service of its own: `OfflineWorker` runs them.
+- The offline settings, all optional, any value outside its range stops startup naming the setting: `Edge:DataDir` (default `/app/data`, which must exist and take a new file), `Edge:SnapshotInterval` (5 minutes; 1 minute to 1 hour),
+  `Edge:SnapshotMaxBytes` (8 MiB; 64 KiB to 64 MiB), `Edge:SnapshotMaxAge` (7 days; 1 hour to 30 days) and `Edge:HealthInterval` (10 seconds; 2 seconds to 5 minutes). The Pi's compose file keeps `/app/data` on the named volume `edge_data`
+  (`docker compose down` keeps it; never add `-v`), and `deploy/pi/Dockerfile` makes the folder owned by the app's user before `USER`; `scripts/deploy-lint.sh` checks the mount. `scripts/web-e2e.sh` and CI's `web` job give each edge a data folder of its own, so the API-down edge has
+  no snapshot and keeps answering 503.
 - `scripts/deploy.sh pi` runs on the PC (.195) and is idempotent. It reads `EDGE_KEY` from `deploy/pc/.env`, so the Pi and
   the API cannot drift, publishes the edge for `linux-arm64` into `build/pi/` (git-ignored), stages one folder per site key of
   `sites.json` (from `apps/web/dist/<key>` when that exists, otherwise `deploy/pi/placeholder/`), rsyncs the stage to
