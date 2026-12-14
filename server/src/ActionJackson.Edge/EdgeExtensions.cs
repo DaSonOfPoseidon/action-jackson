@@ -1,8 +1,11 @@
+using ActionJackson.Core.Http;
+using ActionJackson.Edge.Offline;
 using ActionJackson.Edge.Platform;
 using ActionJackson.Edge.Proxy;
 using ActionJackson.Edge.Routing;
 using ActionJackson.Edge.Sites;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace ActionJackson.Edge;
 
@@ -22,6 +25,15 @@ internal static class EdgeExtensions
         builder.Services.AddSingleton(new RedirectRules(registry, settings.PublicScheme));
         builder.Services.AddSingleton<SiteFiles>();
         builder.Services.AddHttpForwarder();
+
+        // The snapshot of the public reads and what keeps it fresh (Offline/). The clock is replaceable by a test.
+        builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<SnapshotStore>();
+        builder.Services.AddSingleton<SnapshotRefresher>();
+        builder.Services.AddSingleton<ApiHealth>();
+        builder.Services.AddHostedService<OfflineWorker>();
+        builder.Services.AddSingleton(_ => new OfflineRateLimits(RatePolicies.CatalogRead, RatePolicies.QuoteCalculate));
+        builder.Services.AddSingleton<OfflineReads>();
         builder.Services.AddSingleton<ApiProxy>();
         return builder;
     }

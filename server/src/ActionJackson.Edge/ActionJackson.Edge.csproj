@@ -10,7 +10,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The rules the edge answers from while the PC is down are Core's (Availability, QuoteCalculator, VehiclePricing, ...), never copies. -->
+    <ProjectReference Include="..\ActionJackson.Core\ActionJackson.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Yarp.ReverseProxy" Version="2.3.0" />
+    <!-- The snapshot store (Offline/SnapshotStore). Its bundle ships the native SQLite for linux-arm64 (the Pi) and linux-x64. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
 
 </Project>

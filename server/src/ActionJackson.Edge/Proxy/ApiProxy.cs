@@ -1,4 +1,6 @@
 using System.Net;
+using ActionJackson.Core.Http;
+using ActionJackson.Edge.Offline;
 using ActionJackson.Edge.Platform;
 using Microsoft.AspNetCore.Mvc;
 using Yarp.ReverseProxy.Forwarder;
@@ -7,19 +9,39 @@ namespace ActionJackson.Edge.Proxy;
 
 // Forwards /api and /api/* to the PC's API (YARP's forwarder). The edge is the API's trust boundary (invariant 1):
 // every edge or forwarding header a client sent is dropped, and the edge sets its own X-Edge-Key and X-Client-IP.
+//
+// While the API is down, five public reads (OfflineReads) are answered from the snapshot instead of a 503, when there is a snapshot that
+// is not too old: when the breaker (ApiHealth) says Down, or when the forward of one of them fails before the response starts. Every
+// other request, and one of the five with no usable snapshot, gets the 503 it always had. The proxy also asks the refresher for a fresh
+// snapshot after a forwarded write the API answered with a 2xx.
 internal sealed class ApiProxy : IDisposable
 {
     private readonly IHttpForwarder forwarder;
     private readonly EdgeSettings settings;
+    private readonly SnapshotStore store;
+    private readonly ApiHealth health;
+    private readonly SnapshotRefresher refresher;
+    private readonly OfflineReads offline;
     private readonly ILogger<ApiProxy> logger;
     private readonly HttpMessageInvoker client;
     private readonly ForwarderRequestConfig requestConfig;
     private readonly EdgeTransformer transformer;
 
-    public ApiProxy(IHttpForwarder forwarder, EdgeSettings settings, ILogger<ApiProxy> logger)
+    public ApiProxy(
+        IHttpForwarder forwarder,
+        EdgeSettings settings,
+        SnapshotStore store,
+        ApiHealth health,
+        SnapshotRefresher refresher,
+        OfflineReads offline,
+        ILogger<ApiProxy> logger)
     {
         this.forwarder = forwarder;
         this.settings = settings;
+        this.store = store;
+        this.health = health;
+        this.refresher = refresher;
+        this.offline = offline;
         this.logger = logger;
         client = new HttpMessageInvoker(new SocketsHttpHandler
         {
@@ -35,9 +57,38 @@ internal sealed class ApiProxy : IDisposable
 
     public async Task HandleAsync(HttpContext context)
     {
+        var read = OfflineReads.Match(context.Request);
+        ReadOnlyMemory<byte> body = default;
+        if (read is { } needsBody && offline.NeedsBody(needsBody))
+        {
+            // A price check carries a small JSON body. It is read first (at most 32 KB and one byte) so that it can still be forwarded,
+            // whole, and still answered from the snapshot when the forward fails.
+            try
+            {
+                body = await BufferBodyAsync(context);
+            }
+            catch (Exception e) when (e is IOException or BadHttpRequestException or OperationCanceledException)
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+        }
+
+        if (read is { } known && health.IsDown && store.Usable() is { } held)
+        {
+            await offline.AnswerAsync(context, known, held, body);
+            return;
+        }
+
         var error = await forwarder.SendAsync(context, settings.ApiUrl, client, requestConfig, transformer);
         if (error == ForwarderError.None)
         {
+            // The API answered a write: the snapshot may be stale now, so fetch a fresh one soon (coalesced by the refresher).
+            if (context.Response.StatusCode is >= 200 and < 300 && OfflineReads.ChangesData(context.Request))
+            {
+                refresher.RequestRefresh();
+            }
+
             return;
         }
 
@@ -45,12 +96,48 @@ internal sealed class ApiProxy : IDisposable
         var feature = context.Features.Get<IForwarderErrorFeature>();
         logger.LogWarning("The API did not answer ({Error}, {Exception}).", error, feature?.Exception?.GetType().Name ?? "none");
 
+        // A request that could not be sent at all (refused, no route, reset): the breaker is Down now, without waiting for its probe.
+        // A request that timed out while the API was working on it is not a sign that it is down.
+        if (error == ForwarderError.Request)
+        {
+            health.MarkDown();
+        }
+
         // Every failure before the response started is one stable answer for the forms (unit 13/21 build on it).
         // YARP's own 502 and 504 are never relayed. A response already on its way cannot be replaced.
         if (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
         {
+            if (read is { } fallback && error is ForwarderError.Request or ForwarderError.RequestTimedOut && store.Usable() is { } snapshot)
+            {
+                await offline.AnswerAsync(context, fallback, snapshot, body);
+                return;
+            }
+
             await WriteOfflineAsync(context);
         }
+    }
+
+    // Reads the start of the body (at most JsonBodyReader.MaxBytes + 1 bytes: one more than the API allows is enough to know it is
+    // too large) and puts it back in front of the rest, so the forward sends exactly what the client sent.
+    private static async Task<ReadOnlyMemory<byte>> BufferBodyAsync(HttpContext context)
+    {
+        var original = context.Request.Body;
+        var buffer = new byte[JsonBodyReader.MaxBytes + 1];
+        var length = 0;
+        while (length < buffer.Length)
+        {
+            var read = await original.ReadAsync(buffer.AsMemory(length), context.RequestAborted);
+            if (read == 0)
+            {
+                break;
+            }
+
+            length += read;
+        }
+
+        var prefix = buffer.AsMemory(0, length);
+        context.Request.Body = new ReplayStream(prefix, original);
+        return prefix;
     }
 
     public void Dispose() => client.Dispose();
@@ -88,6 +175,18 @@ internal sealed class EdgeTransformer(EdgeSettings settings) : HttpTransformer
         EdgeHeaders.ClientCountry,
         "Forwarded",
     ];
+
+    // The edge's own answers carry X-Data-As-Of and a proxied one never does: an upstream value of it is dropped, so a page that reads
+    // the header knows the edge wrote it.
+    public override async ValueTask<bool> TransformResponseAsync(
+        HttpContext httpContext,
+        HttpResponseMessage? proxyResponse,
+        CancellationToken cancellationToken)
+    {
+        var result = await base.TransformResponseAsync(httpContext, proxyResponse, cancellationToken);
+        httpContext.Response.Headers.Remove(OfflineReads.AsOfHeader);
+        return result;
+    }
 
     public override async ValueTask TransformRequestAsync(
         HttpContext httpContext,
@@ -132,4 +231,53 @@ internal sealed class EdgeTransformer(EdgeSettings settings) : HttpTransformer
             proxyRequest.Headers.TryAddWithoutValidation(EdgeHeaders.ClientCountry, country);
         }
     }
+}
+
+// The bytes already read from a request body, followed by the rest of it, as one forward-only stream.
+internal sealed class ReplayStream(ReadOnlyMemory<byte> prefix, Stream rest) : Stream
+{
+    private int position;
+
+    public override bool CanRead => true;
+
+    public override bool CanSeek => false;
+
+    public override bool CanWrite => false;
+
+    public override long Length => throw new NotSupportedException();
+
+    public override long Position
+    {
+        get => throw new NotSupportedException();
+        set => throw new NotSupportedException();
+    }
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        if (position < prefix.Length)
+        {
+            var count = Math.Min(buffer.Length, prefix.Length - position);
+            prefix.Slice(position, count).CopyTo(buffer);
+            position += count;
+            return count;
+        }
+
+        return await rest.ReadAsync(buffer, cancellationToken);
+    }
+
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+    public override int Read(byte[] buffer, int offset, int count) =>
+        ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+
+    public override void Flush()
+    {
+    }
+
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+    public override void SetLength(long value) => throw new NotSupportedException();
+
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }

@@ -11,9 +11,24 @@ internal sealed record EdgeSettings(
     string PublicScheme,
     int TunnelPort,
     TimeSpan ApiConnectTimeout,
-    TimeSpan ApiActivityTimeout)
+    TimeSpan ApiActivityTimeout,
+    string DataDir,
+    TimeSpan SnapshotInterval,
+    long SnapshotMaxBytes,
+    TimeSpan SnapshotMaxAge,
+    TimeSpan HealthInterval)
 {
     public const string Section = "Edge";
+
+    // The ranges of the offline settings. A value outside one stops startup.
+    public static readonly TimeSpan MinSnapshotInterval = TimeSpan.FromMinutes(1);
+    public static readonly TimeSpan MaxSnapshotInterval = TimeSpan.FromHours(1);
+    public static readonly TimeSpan MinSnapshotMaxAge = TimeSpan.FromHours(1);
+    public static readonly TimeSpan MaxSnapshotMaxAge = TimeSpan.FromDays(30);
+    public static readonly TimeSpan MinHealthInterval = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan MaxHealthInterval = TimeSpan.FromMinutes(5);
+    public const long MinSnapshotMaxBytes = 64 * 1024;
+    public const long MaxSnapshotMaxBytes = 64L * 1024 * 1024;
 
     public static EdgeSettings Load(IConfiguration configuration)
     {
@@ -57,12 +72,31 @@ internal sealed record EdgeSettings(
         var connectTimeout = ParseDuration(configuration, "ApiConnectTimeout", TimeSpan.FromSeconds(3), problems);
         var activityTimeout = ParseDuration(configuration, "ApiActivityTimeout", TimeSpan.FromSeconds(30), problems);
 
+        var dataDir = configuration[Section + ":DataDir"] ?? "/app/data";
+        CheckDataDir(dataDir, problems);
+        var snapshotInterval = ParseDuration(configuration, "SnapshotInterval", TimeSpan.FromMinutes(5), problems, MinSnapshotInterval, MaxSnapshotInterval);
+        var snapshotMaxBytes = ParseBytes(configuration, "SnapshotMaxBytes", 8L * 1024 * 1024, problems);
+        var snapshotMaxAge = ParseDuration(configuration, "SnapshotMaxAge", TimeSpan.FromDays(7), problems, MinSnapshotMaxAge, MaxSnapshotMaxAge);
+        var healthInterval = ParseDuration(configuration, "HealthInterval", TimeSpan.FromSeconds(10), problems, MinHealthInterval, MaxHealthInterval);
+
         if (problems.Count > 0)
         {
             throw new InvalidOperationException("The edge is misconfigured: " + string.Join("; ", problems) + ".");
         }
 
-        return new EdgeSettings(key!, apiUrl!, webRoot, scheme, tunnelPort, connectTimeout, activityTimeout);
+        return new EdgeSettings(
+            key!,
+            apiUrl!,
+            webRoot,
+            scheme,
+            tunnelPort,
+            connectTimeout,
+            activityTimeout,
+            dataDir,
+            snapshotInterval,
+            snapshotMaxBytes,
+            snapshotMaxAge,
+            healthInterval);
     }
 
     // An absolute http(s) URL with a host and nothing else (no user info, path, query or fragment), without a
@@ -85,7 +119,13 @@ internal sealed record EdgeSettings(
         return uri.GetLeftPart(UriPartial.Authority);
     }
 
-    private static TimeSpan ParseDuration(IConfiguration configuration, string name, TimeSpan fallback, List<string> problems)
+    private static TimeSpan ParseDuration(
+        IConfiguration configuration,
+        string name,
+        TimeSpan fallback,
+        List<string> problems,
+        TimeSpan? min = null,
+        TimeSpan? max = null)
     {
         var text = configuration[Section + ":" + name];
         if (text is null)
@@ -99,7 +139,56 @@ internal sealed record EdgeSettings(
             return fallback;
         }
 
+        if (parsed < min || parsed > max)
+        {
+            problems.Add($"Edge:{name} must be from {min:c} to {max:c}");
+            return fallback;
+        }
+
         return parsed;
+    }
+
+    private static long ParseBytes(IConfiguration configuration, string name, long fallback, List<string> problems)
+    {
+        var text = configuration[Section + ":" + name];
+        if (text is null)
+        {
+            return fallback;
+        }
+
+        if (!long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) || parsed < MinSnapshotMaxBytes || parsed > MaxSnapshotMaxBytes)
+        {
+            problems.Add($"Edge:{name} must be a number of bytes from {MinSnapshotMaxBytes} to {MaxSnapshotMaxBytes}");
+            return fallback;
+        }
+
+        return parsed;
+    }
+
+    // The snapshot database lives here, and the folder must exist and take a new file (the compose volume, owned by the app's user).
+    // A problem names the setting and never the path's contents.
+    private static void CheckDataDir(string dataDir, List<string> problems)
+    {
+        const string Unusable = "Edge:DataDir must be an existing folder the edge can write to (the compose volume mounted at /app/data)";
+        if (string.IsNullOrWhiteSpace(dataDir) || !Directory.Exists(dataDir))
+        {
+            problems.Add(Unusable);
+            return;
+        }
+
+        var probe = Path.Combine(dataDir, ".write-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (File.Create(probe))
+            {
+            }
+
+            File.Delete(probe);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            problems.Add(Unusable);
+        }
     }
 }
 
