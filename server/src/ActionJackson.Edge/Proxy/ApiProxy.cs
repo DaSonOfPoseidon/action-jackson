@@ -222,6 +222,7 @@ internal sealed class EdgeTransformer(EdgeSettings settings) : HttpTransformer
         EdgeHeaders.CfConnectingIp,
         EdgeHeaders.CfIpCountry,
         EdgeHeaders.ClientCountry,
+        EdgeHeaders.Replay,
         "Forwarded",
     ];
 
