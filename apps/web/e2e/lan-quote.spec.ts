@@ -16,6 +16,9 @@ const API_QUOTES = pageUrl(HOST, '/api/lan/quotes');
 const API_CALCULATE = pageUrl(HOST, '/api/lan/quotes/calculate');
 const SUBMIT = 'Get My Quote';
 const OFFLINE = "We can't reach our booking system right now. You can still browse; please try again later.";
+// The page banner (OfflineBanner): true whether or not the edge holds a snapshot, with the address linked. The forms print the short sentence above in their own slots.
+const BANNER =
+  "We can't reach our booking system right now, so requests and bookings can't be sent. You can still browse. Please try again later, or email us at jackson@actionjacksoninstalls.com.";
 const UNAVAILABLE = "The price can't be shown right now.";
 
 // Money is written the way the page must write it, from a number of an API answer.
@@ -143,7 +146,7 @@ test.describe('the quote builder, before the API is needed', () => {
     await expect(price(page)).toContainText(UNAVAILABLE);
     await expect(price(page)).not.toContainText('$');
     await expect(page.locator('.qf-price-announce')).toHaveText(UNAVAILABLE);
-    await expect(page.locator('aj-offline-banner [role="status"]')).toHaveText(OFFLINE);
+    await expect(page.locator('aj-offline-banner [role="status"]')).toHaveText(BANNER);
     expect(api).toEqual(['POST /api/lan/quotes/calculate']);
     // Typing fast makes one request for the last value, not one per key.
     await page.getByRole('textbox', { name: 'Cat6 runs' }).fill('');
@@ -300,7 +303,7 @@ test.describe('the quote builder, before the API is needed', () => {
     const send = page.getByRole('button', { name: SUBMIT });
     await send.click();
     await expect(alertRegion(page)).toContainText(OFFLINE);
-    await expect(page.locator('aj-offline-banner [role="status"]')).toHaveText(OFFLINE);
+    await expect(page.locator('aj-offline-banner [role="status"]')).toHaveText(BANNER);
     await expect(page.getByRole('textbox', { name: 'Cat6 runs' })).toHaveValue('2');
     await expect(page.getByRole('textbox', { name: 'Street address' })).toHaveValue('12 Main St');
     await expect(page.getByRole('combobox', { name: 'Stories' })).toHaveValue('2');

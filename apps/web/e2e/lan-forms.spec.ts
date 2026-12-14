@@ -16,6 +16,9 @@ const FORM_URL = pageUrl(HOST, '/get-started');
 const API_URL = pageUrl(HOST, '/api/lan/consultations');
 const SUBMIT = 'Submit Consultation Request';
 const OFFLINE = "We can't reach our booking system right now. You can still browse; please try again later.";
+// The page banner (OfflineBanner): true whether or not the edge holds a snapshot, with the address linked. The forms print the short sentence above in their own slots.
+const BANNER =
+  "We can't reach our booking system right now, so requests and bookings can't be sent. You can still browse. Please try again later, or email us at jackson@actionjacksoninstalls.com.";
 
 // The calls the page makes to the API, as "METHOD /path".
 function trackApi(page: Page): string[] {
@@ -177,7 +180,7 @@ test.describe('the consultation form, before the API is needed', () => {
 
     await expect(alertRegion(page)).toContainText(OFFLINE);
     // The frame's banner (the shared offline banner) says it too: the API client noticed.
-    await expect(page.locator('aj-offline-banner [role="status"]')).toHaveText(OFFLINE);
+    await expect(page.locator('aj-offline-banner [role="status"]')).toHaveText(BANNER);
     // Nothing was lost, and the button is back.
     await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Ada Lovelace');
     await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toHaveValue('ada@example.com');

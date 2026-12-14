@@ -66,6 +66,12 @@ export function apiEdgeOrigin(): string | undefined {
   return process.env['EDGE_API_ORIGIN']?.replace(/\/+$/, '') || undefined;
 }
 
+// The third edge, which holds a snapshot of the real API's data and has lost the API (scripts/web-e2e.sh and the CI web job start it,
+// wait until it answers a read with X-Data-As-Of, then set this), when the run has it. e2e/offline-snapshot.spec.ts uses it.
+export function snapshotEdgeOrigin(): string | undefined {
+  return process.env['EDGE_SNAPSHOT_ORIGIN']?.replace(/\/+$/, '') || undefined;
+}
+
 // The tunnel listener of that second edge, which the admin specs use (only it passes the API the https that the admin's
 // Secure cookies need), when the run has it.
 export function apiEdgeTunnelOrigin(): string | undefined {

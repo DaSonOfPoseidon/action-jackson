@@ -6,7 +6,7 @@
 // request goes through it to the API: the price list, which the API reads from its database. A 200 means the proxy, the API
 // and the migrated, seeded database all answer, which neither edge's /healthz says.
 import { request } from 'node:http';
-import { SITES, apiEdgeOrigin, apiEdgeTunnelOrigin, edgeOrigin } from './sites';
+import { SITES, apiEdgeOrigin, apiEdgeTunnelOrigin, edgeOrigin, snapshotEdgeOrigin } from './sites';
 
 const DEADLINE_MS = 60_000;
 
@@ -18,6 +18,18 @@ function get(origin: string, path: string, host: string): Promise<{ status: numb
       const chunks: Buffer[] = [];
       response.on('data', (chunk: Buffer) => chunks.push(chunk));
       response.on('end', () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+function head(origin: string, path: string, host: string): Promise<{ status: number; headers: Record<string, string | string[] | undefined> }> {
+  return new Promise((resolve, reject) => {
+    const req = request(origin + path, { headers: { Host: host }, timeout: 3_000 }, (response) => {
+      response.resume();
+      response.on('end', () => resolve({ status: response.statusCode ?? 0, headers: response.headers }));
     });
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', reject);
@@ -46,6 +58,25 @@ async function waitFor(origin: string, probes: [string, string, RegExp][]): Prom
   }
 }
 
+// The lan price list through the edge that holds a snapshot: a 200 with X-Data-As-Of. (One read of its catalog-read budget.)
+async function waitForSnapshotAnswer(origin: string): Promise<void> {
+  const started = Date.now();
+  for (;;) {
+    try {
+      const { status, headers } = await head(origin, '/api/lan/quotes/pricing', 'lan.localhost');
+      if (status === 200 && headers['x-data-as-of']) {
+        return;
+      }
+    } catch {
+      // Not yet.
+    }
+    if (Date.now() - started > DEADLINE_MS) {
+      throw new Error(`the edge at ${origin} did not answer /api/lan/quotes/pricing from its snapshot (X-Data-As-Of) within ${DEADLINE_MS / 1000}s`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+}
+
 export default async function globalSetup(): Promise<void> {
   const probes: [string, string, RegExp][] = [['/healthz', 'localhost', /"status":"ok"/]];
   for (const site of SITES) {
@@ -66,6 +97,14 @@ export default async function globalSetup(): Promise<void> {
   if (api) {
     // The price list is JSON with the list of items: any body will do, the status is the proof.
     await waitFor(api, [...probes, ['/api/lan/quotes/pricing', 'lan.localhost', /./]]);
+  }
+
+  // The edge that holds a snapshot and has lost its API: it serves the pages, and a read must come from the snapshot (X-Data-As-Of),
+  // which proves the whole chain (the edge took a snapshot, the API is cut, its breaker is Down) before any spec relies on it.
+  const snapshot = snapshotEdgeOrigin();
+  if (snapshot) {
+    await waitFor(snapshot, probes);
+    await waitForSnapshotAnswer(snapshot);
   }
 
   // The same edge's tunnel listener, which the admin specs use: it serves the admin app, and passes the API through.
