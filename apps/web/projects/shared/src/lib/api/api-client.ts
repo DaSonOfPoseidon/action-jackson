@@ -9,6 +9,9 @@ import { type ApiProblem, isOffline, toApiProblem } from './api-problem';
 // only ever reach /api/<site>/<path> on this origin.
 const PATH = /^(?!\.{1,2}(?:\/|$))[A-Za-z0-9_~-][A-Za-z0-9._~-]*(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$/;
 
+// The edge's header on an answer it wrote itself from its snapshot while the PC is down. The edge never sends it on a proxied answer.
+const DATA_AS_OF = 'X-Data-As-Of';
+
 // Extra options of a call. Headers are added to the ones the client sets itself: Content-Type is never replaced.
 export interface ApiRequestOptions {
   readonly headers?: Readonly<Record<string, string>>;
@@ -20,8 +23,8 @@ export type ApiUploadEvent<T> =
   | { readonly kind: 'done'; readonly body: T };
 
 // A thin client for the same-origin API: /api/<site>/<path>. The edge proxies it to the PC, and answers a 503 problem
-// when the PC is off. Failures are ApiProblems. `online` is the offline banner's input: a 503 or a network failure
-// makes it false, and the next success makes it true again. Other failures (a 409, a validation error) leave it as it
+// when the PC is off. Failures are ApiProblems. `online` is the offline banner's input: a 503, a network failure or an answer the
+// edge wrote from its snapshot (X-Data-As-Of) makes it false, and the next success from the PC makes it true again. Other failures (a 409, a validation error) leave it as it
 // was, because the API did answer.
 //
 // It never calls the API while a page is prerendered (invariant 6): on the server every call fails at once, with no
@@ -111,9 +114,13 @@ export class ApiClient {
         body,
         params: params ? new HttpParams({ fromObject: params }) : undefined,
         headers: headersOf(body, options),
+        observe: 'response',
       })
       .pipe(
-        tap(() => this.onlineState.set(true)),
+        // An answer the edge wrote from its snapshot (it says how old the data is in X-Data-As-Of) is data, but the PC did not give it:
+        // the banner stays on. Only an answer without that header is the PC's own.
+        tap((response) => this.onlineState.set(!response.headers.has(DATA_AS_OF))),
+        map((response) => response.body as T),
         catchError((error: unknown) => {
           const problem = toApiProblem(error);
           if (isOffline(problem)) {

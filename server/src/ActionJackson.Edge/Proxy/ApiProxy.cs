@@ -96,9 +96,11 @@ internal sealed class ApiProxy : IDisposable
         var feature = context.Features.Get<IForwarderErrorFeature>();
         logger.LogWarning("The API did not answer ({Error}, {Exception}).", error, feature?.Exception?.GetType().Name ?? "none");
 
-        // A request that could not be sent at all (refused, no route, reset): the breaker is Down now, without waiting for its probe.
-        // A request that timed out while the API was working on it is not a sign that it is down.
-        if (error == ForwarderError.Request)
+        // A connection that could not be made (refused, no route, an address that does not resolve): the breaker is Down now, without
+        // waiting for its probe. Nothing else is taken for it: a request that failed for what the client sent (a header the outgoing
+        // request refuses), a reset, or one that timed out while the API was working on it says nothing about the API for the next
+        // visitor, and a connect that timed out is left to the probe (at most Edge:HealthInterval).
+        if (error == ForwarderError.Request && CouldNotConnect(feature?.Exception))
         {
             health.MarkDown();
         }
@@ -115,6 +117,20 @@ internal sealed class ApiProxy : IDisposable
 
             await WriteOfflineAsync(context);
         }
+    }
+
+    private static bool CouldNotConnect(Exception? exception)
+    {
+        for (; exception is not null; exception = exception.InnerException)
+        {
+            if (exception is System.Net.Sockets.SocketException
+                or HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Reads the start of the body (at most JsonBodyReader.MaxBytes + 1 bytes: one more than the API allows is enough to know it is

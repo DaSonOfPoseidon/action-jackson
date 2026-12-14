@@ -5,6 +5,13 @@ using Microsoft.Data.Sqlite;
 
 namespace ActionJackson.Edge.Offline;
 
+internal enum OfferResult
+{
+    Taken,
+    NotNewer,
+    FromTheFuture,
+}
+
 // The edge's one piece of state: the last snapshot the API gave it (Core's EdgeSnapshot), kept in memory for the offline answers and in
 // SQLite (Edge:DataDir/edge.db) so a restart while the PC is down still has it. The snapshot in memory is one immutable object that
 // is swapped whole, so a reader never sees half of a new one; a refresh writes the row first and swaps afterwards.
@@ -14,6 +21,9 @@ namespace ActionJackson.Edge.Offline;
 internal sealed class SnapshotStore
 {
     internal const string FileName = "edge.db";
+
+    // How far ahead of the edge's own clock a snapshot's asOf may be (two machines' clocks never agree to the second).
+    internal static readonly TimeSpan MaxClockSkew = TimeSpan.FromHours(1);
 
     // Step n takes the database from user_version n to n + 1. Never edit a step that has shipped: add one.
     private static readonly Action<SqliteConnection>[] Steps =
@@ -70,15 +80,22 @@ internal sealed class SnapshotStore
 
     // Takes a snapshot the refresher fetched, when it is newer than the one held (by the API's clock, not by arrival order: a slow
     // answer must not replace a newer one). The row is written first; when the write fails the snapshot is still used from memory.
-    public bool Offer(EdgeSnapshot snapshot, string json)
+    // A snapshot from the future (the PC's clock was wrong when it was made) is never taken: it would be "newer" than every correct
+    // one after it until the real time caught up, and its age would be negative, so it would never age out.
+    public OfferResult Offer(EdgeSnapshot snapshot, string json)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(json);
         lock (writer)
         {
+            if (snapshot.AsOf - clock.GetUtcNow() > MaxClockSkew)
+            {
+                return OfferResult.FromTheFuture;
+            }
+
             if (current is { } held && snapshot.AsOf <= held.AsOf)
             {
-                return false;
+                return OfferResult.NotNewer;
             }
 
             if (persistent)
@@ -94,7 +111,7 @@ internal sealed class SnapshotStore
             }
 
             current = snapshot;
-            return true;
+            return OfferResult.Taken;
         }
     }
 
@@ -133,7 +150,14 @@ internal sealed class SnapshotStore
 
         try
         {
-            return EdgeSnapshot.Read(json);
+            var stored = EdgeSnapshot.Read(json);
+            if (stored.AsOf - clock.GetUtcNow() > MaxClockSkew)
+            {
+                logger.LogWarning("The stored snapshot is from the future by the edge's clock and is ignored.");
+                return null;
+            }
+
+            return stored;
         }
         catch (EdgeSnapshotException)
         {

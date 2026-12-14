@@ -211,6 +211,25 @@ describe('ApiClient', () => {
     expect(api.online()).toBe(true);
   });
 
+  it('stays offline for an answer the edge wrote from its snapshot, and the body is still delivered', async () => {
+    const { api, http } = setup();
+    const down = failure(firstValueFrom(api.get('x')));
+    http.expectOne('/api/lan/x').flush('', { status: 503, statusText: 'Service Unavailable' });
+    await down;
+    const result = firstValueFrom(api.get<{ days: number[] }>('availability'));
+    http.expectOne('/api/lan/availability').flush({ days: [1] }, { headers: { 'X-Data-As-Of': '2026-11-23T18:00:00.0000000Z' } });
+    expect((await result).days).toEqual([1]);
+    expect(api.online()).toBe(false);
+  });
+
+  it('goes offline for an answer from the snapshot even when nothing failed before', async () => {
+    const { api, http } = setup();
+    const result = firstValueFrom(api.post('quotes/calculate', {}));
+    http.expectOne('/api/lan/quotes/calculate').flush({}, { headers: { 'x-data-as-of': '2026-11-23T18:00:00.0000000Z' } });
+    await result;
+    expect(api.online()).toBe(false);
+  });
+
   it('still gives an ApiProblem, with a generic title, for a non-json 500', async () => {
     const { api, http } = setup();
     const result = failure(firstValueFrom(api.get('x')));

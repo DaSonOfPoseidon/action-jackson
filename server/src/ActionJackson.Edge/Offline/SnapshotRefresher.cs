@@ -106,9 +106,13 @@ internal sealed class SnapshotRefresher : IDisposable
             }
 
             var snapshot = EdgeSnapshot.Read(json);
-            if (!store.Offer(snapshot, json))
+            switch (store.Offer(snapshot, json))
             {
-                return RefreshResult.Kept;
+                case OfferResult.NotNewer:
+                    return RefreshResult.Kept;
+                case OfferResult.FromTheFuture:
+                    logger.LogWarning("The snapshot was refused: it is from the future by the edge's clock (the API's clock is ahead).");
+                    return RefreshResult.Failed;
             }
 
             logger.LogInformation("The snapshot as of {AsOf:O} was taken.", snapshot.AsOf);

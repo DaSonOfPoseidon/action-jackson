@@ -127,9 +127,13 @@ result=$(curl -sS -m 10 -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host:
 [ "$result" = '301 https://actionjacksoninstalls.com/x?y=1' ] || die "Host www.actionjacksoninstalls.com on /x?y=1 gave '$result', expected '301 https://actionjacksoninstalls.com/x?y=1'"
 echo "deploy.sh pi: Host www.actionjacksoninstalls.com /x?y=1 -> $result"
 
-result=$(curl -sS -m 10 -o "${TMPDIR:-/tmp}/aj-pi-pricing.$$" -w '%{http_code} %{content_type}' -H 'Host: lan.actionjacksoninstalls.com' "$base/api/lan/quotes/pricing") || die "the proxied pricing call did not answer"
+# The headers are kept too: with the API down the edge answers this read itself, from its snapshot (stored on its data volume), with
+# X-Data-As-Of, and that is not the API being reachable.
+result=$(curl -sS -m 10 -o "${TMPDIR:-/tmp}/aj-pi-pricing.$$" -D "${TMPDIR:-/tmp}/aj-pi-pricing-headers.$$" -w '%{http_code} %{content_type}' -H 'Host: lan.actionjacksoninstalls.com' "$base/api/lan/quotes/pricing") || die "the proxied pricing call did not answer"
 pricing=$(cat "${TMPDIR:-/tmp}/aj-pi-pricing.$$")
-rm -f "${TMPDIR:-/tmp}/aj-pi-pricing.$$"
+offline_answer=$(grep -i '^x-data-as-of:' "${TMPDIR:-/tmp}/aj-pi-pricing-headers.$$" || true)
+rm -f "${TMPDIR:-/tmp}/aj-pi-pricing.$$" "${TMPDIR:-/tmp}/aj-pi-pricing-headers.$$"
+[ -z "$offline_answer" ] || die "the pricing answer came from the edge's own snapshot (X-Data-As-Of), not from the API: is the API up at $api_url?"
 case $result in
 "200 application/json"*) ;;
 *) die "Host lan.actionjacksoninstalls.com on /api/lan/quotes/pricing gave '$result', expected 200 application/json (is the API up at $api_url?)" ;;

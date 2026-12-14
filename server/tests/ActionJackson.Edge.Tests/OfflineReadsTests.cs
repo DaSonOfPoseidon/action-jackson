@@ -352,6 +352,21 @@ public class OfflineReadsTests
     }
 
     [Fact]
+    public async Task A_forward_that_fails_for_what_the_client_sent_does_not_mark_the_api_down()
+    {
+        await using var rig = await Rig.StartAsync(down: false);
+        // A header value the outgoing request refuses (the proxy's request headers are ASCII only): the API was never asked.
+        var request = rig.Host.Request(HttpMethod.Get, "/api/lan/consultations", Lan);
+        request.Headers.TryAddWithoutValidation("X-Note", "caf\u00e9");
+
+        using var response = await rig.Host.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Empty(rig.Api.Forwarded);
+        Assert.False(rig.Host.Health.IsDown);
+    }
+
+    [Fact]
     public async Task A_calculate_whose_forward_fails_is_computed_from_the_body_that_was_buffered()
     {
         await using var rig = await Rig.StartAsync(down: false);

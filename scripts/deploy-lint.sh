@@ -359,12 +359,13 @@ cat >"$tmp/pibin/curl" <<'SHIM'
 #!/bin/sh
 # Answers like a healthy edge. Only the arguments deploy.sh pi uses are understood.
 { echo "curl:"; for a in "$@"; do printf 'arg:%s\n' "$a"; done; } >>"$PI_CALLS"
-out= host= url=
+out= host= url= dump=
 while [ "$#" -gt 0 ]; do
 	case $1 in
 	-o) out=$2; shift ;;
 	-H) host=$2; shift ;;
 	-w | -m) shift ;;
+	-D) dump=$2; shift ;;
 	-*) ;;
 	*) url=$1 ;;
 	esac
@@ -372,7 +373,11 @@ while [ "$#" -gt 0 ]; do
 done
 case $url in
 */healthz) printf '{"status":"ok"}' ;;
-*/api/*) [ -z "$out" ] || printf '{"runs":{}}' >"$out"; printf '200 application/json; charset=utf-8' ;;
+*/api/*)
+	[ -z "$out" ] || printf '{"runs":{}}' >"$out"
+	# PI_CURL_OFFLINE: the edge answered from its own snapshot.
+	[ -z "$dump" ] || { printf 'HTTP/1.1 200 OK\r\n'; [ -z "${PI_CURL_OFFLINE:-}" ] || printf 'X-Data-As-Of: 2026-11-23T18:00:00.0000000Z\r\n'; } >"$dump"
+	printf '200 application/json; charset=utf-8' ;;
 *)
 	case $host in
 	"Host: www."*) printf '301 https://actionjacksoninstalls.com/x?y=1' ;;
@@ -456,4 +461,10 @@ pi_must_refuse "a host with a space" AJ_PI_HOST "$tmp/quoted.env" "AJ_PI_HOST=cl
 pi_must_refuse "a stage folder outside build/" AJ_PI_STAGE "$tmp/quoted.env" AJ_PI_STAGE=server
 pi_must_refuse "a stage folder with .." AJ_PI_STAGE "$tmp/quoted.env" AJ_PI_STAGE=build/../server
 pi_must_refuse "an API URL with a path" AJ_API_URL "$tmp/quoted.env" AJ_API_URL=http://192.168.1.195:8110/x
+# An answer the edge wrote from its snapshot is not the API being reachable: the final check must fail.
+if pi_deploy "$tmp/quoted.env" PI_CURL_OFFLINE=1; then
+	echo "deploy-lint: deploy.sh pi accepted a pricing answer from the edge's snapshot" >&2
+	exit 1
+fi
+grep -q 'X-Data-As-Of' "$tmp/pi-out" || { echo "deploy-lint: deploy.sh pi did not name X-Data-As-Of for a pricing answer from the snapshot:" >&2; cat "$tmp/pi-out" >&2; exit 1; }
 echo "deploy-lint: deploy.sh pi ok"

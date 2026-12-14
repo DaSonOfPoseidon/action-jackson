@@ -76,7 +76,7 @@ public sealed class SnapshotStoreTests : IDisposable
         var first = Open();
         var snapshot = Snaps.Sample();
 
-        Assert.True(first.Offer(snapshot, snapshot.ToJson()));
+        Assert.Equal(OfferResult.Taken, first.Offer(snapshot, snapshot.ToJson()));
 
         Assert.Equal(snapshot.AsOf, first.Current!.AsOf);
         var second = Open();
@@ -93,14 +93,40 @@ public sealed class SnapshotStoreTests : IDisposable
         var older = Snaps.Sample(asOf: Snaps.AsOf.AddMinutes(-1));
         var same = Snaps.Sample();
 
-        Assert.False(store.Offer(older, older.ToJson()));
-        Assert.False(store.Offer(same, same.ToJson()));
+        Assert.Equal(OfferResult.NotNewer, store.Offer(older, older.ToJson()));
+        Assert.Equal(OfferResult.NotNewer, store.Offer(same, same.ToJson()));
         Assert.Equal(Snaps.AsOf, store.Current!.AsOf);
         Assert.Equal(Snaps.AsOf, Open().Current!.AsOf);
 
         var newer = Snaps.Sample(asOf: Snaps.AsOf.AddMinutes(5));
-        Assert.True(store.Offer(newer, newer.ToJson()));
+        Assert.Equal(OfferResult.Taken, store.Offer(newer, newer.ToJson()));
         Assert.Equal(newer.AsOf, Open().Current!.AsOf);
+    }
+
+    [Fact]
+    public void A_snapshot_from_the_future_by_the_edges_clock_is_never_taken_so_it_cannot_shut_out_the_correct_ones()
+    {
+        var store = Open();
+        var wrong = Snaps.Sample(asOf: time.GetUtcNow().AddDays(30));
+        var right = Snaps.Sample();
+
+        Assert.Equal(OfferResult.FromTheFuture, store.Offer(wrong, wrong.ToJson()));
+        Assert.Null(store.Current);
+        Assert.Equal(OfferResult.Taken, store.Offer(right, right.ToJson()));
+        Assert.Equal(OfferResult.Taken, store.Offer(Snaps.Sample(asOf: time.GetUtcNow().AddMinutes(30)), Snaps.Sample(asOf: time.GetUtcNow().AddMinutes(30)).ToJson()));
+    }
+
+    [Fact]
+    public void A_stored_snapshot_from_the_future_is_ignored_at_start()
+    {
+        Open();
+        var wrong = Snaps.Sample(asOf: time.GetUtcNow().AddDays(30));
+        Run(Path(data), $"INSERT INTO snapshot (id, json, as_of, fetched_at) VALUES (1, '{wrong.ToJson()}', 'x', 'y')");
+
+        var store = Open();
+
+        Assert.Null(store.Current);
+        Assert.Contains(logs.Lines, line => line.Message.Contains("from the future"));
     }
 
     [Fact]
@@ -135,7 +161,7 @@ public sealed class SnapshotStoreTests : IDisposable
         Assert.Null(store.Current);
         Assert.Contains(logs.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("no longer readable"));
         var fresh = Snaps.Sample();
-        Assert.True(store.Offer(fresh, fresh.ToJson()));
+        Assert.Equal(OfferResult.Taken, store.Offer(fresh, fresh.ToJson()));
         Assert.Equal(fresh.AsOf, Open().Current!.AsOf);
     }
 
@@ -176,7 +202,7 @@ public sealed class SnapshotStoreTests : IDisposable
         Assert.Null(store.Current);
         Assert.Contains(logs.Lines, line => line.Level == LogLevel.Error);
         var snapshot = Snaps.Sample();
-        Assert.True(store.Offer(snapshot, snapshot.ToJson()));
+        Assert.Equal(OfferResult.Taken, store.Offer(snapshot, snapshot.ToJson()));
         Assert.Equal(snapshot.AsOf, store.Current!.AsOf);
     }
 }

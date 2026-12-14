@@ -190,6 +190,20 @@ public class SnapshotRefresherTests
     }
 
     [Fact]
+    public async Task A_snapshot_from_the_apis_future_is_refused_and_logged()
+    {
+        var time = new FakeTimeProvider(Snaps.AsOf);
+        var api = await Snaps.Backend.StartAsync(Snaps.Sample(asOf: Snaps.AsOf.AddDays(30)));
+        await using var _ = api;
+        await using var host = await EdgeHost.StartAsync(new WebRoot().WithSites("lan"), api.Url, time: time);
+
+        Assert.Equal(RefreshResult.Failed, await host.Refresher.RefreshAsync(None));
+
+        Assert.Null(host.Snapshots.Current);
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("from the future"));
+    }
+
+    [Fact]
     public async Task A_new_host_on_the_same_folder_answers_from_the_stored_snapshot_with_the_api_down_from_the_start()
     {
         using var data = new DataDir();
