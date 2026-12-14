@@ -1063,7 +1063,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
 - The edge (`server/src/ActionJackson.Edge`) is the web tier: it picks the site from the `Host` header (`contracts/sites.json`),
   serves that site's prerendered files from `Edge:WebRoot`, answers the `www` and legacy-path redirects with a 301 that keeps
   the path and query, and proxies `/api/*` to the API with its own `X-Edge-Key`, `X-Client-IP`, `X-Client-Proto` and, on the tunnel listener, `X-Client-Country`. `/healthz` is the edge's own
-  answer and never calls the API. With the API unreachable `/api/*` answers `503` (problem+json, `Retry-After: 30`).
+  answer and never calls the API. With the API unreachable `/api/*` answers `503` (problem+json, `Retry-After: 30`), except the five offline reads below, which are answered from the snapshot (a 200 with `X-Data-As-Of`) while a usable one is held; to check that the API itself is down, ask the PC's `/healthz`, never the edge's `/api/*`.
   It needs `Edge__Key` (at least 32 characters, no default) and `Edge__ApiUrl` (no default); either missing stops startup.
 - **Offline reads** (`Offline/`; the edge references Core and `Microsoft.Data.Sqlite`, pinned, whose bundle ships the native SQLite for linux-arm64 and linux-x64).
   While the PC is down the edge answers **five public reads itself**, from the snapshot of "Edge snapshot" above, and everything else under `/api` is the 503 it
@@ -1071,7 +1071,7 @@ deploy/                — pc/ (api, postgres, redis, garage), pi/ (the edge)
   (exact paths and methods, matched ignoring case with one trailing slash allowed, as the API's routing does; a test compares the match with the API's). Each answer is the **API's own, from
   the same Core code** (`Availability.Parse` and `Answer`, `PricingResponse`, `PublicCalculations`, `JsonBodyReader`, `CarQuotePricing`) over the snapshot and **the edge's
   clock, never `asOf`** (today's date and a start's time are the edge's: a start of today that has passed is not offered, and a day that was past the window when the snapshot was made is answered by
-  its rules, blackout dates and held times). Status codes and JSON are the API's, the 400, 413, 415 and 503 problem documents included, and every offline answer has
+  its rules, blackout dates and held times). Status codes and JSON are the API's, the 400, 413, 415 and 503 problem documents included (with their `traceId`), and every offline answer has
   **`X-Data-As-Of`** (the snapshot's instant in UTC, ISO 8601 with `Z`) and `Cache-Control: no-store`. **The edge never sends `X-Data-As-Of` on a proxied answer** (an upstream value is
   removed). The API's own rate limits (Core's `RatePolicies`: `catalog-read` for availability and the price list, `quote-calculate` for both calculates, 30 a minute each, one bucket per
   client address as the listener decides it) apply to the offline answers only, with the API's 429 document and `Retry-After`; a request the API answers is limited by the API. For the two POSTs the edge
