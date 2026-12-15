@@ -1,5 +1,5 @@
 // The events of the telemetry beacon and the rules that make them acceptable to POST /api/{site}/beacon (Core's
-// BeaconValidator, documented in AGENTS.md). A bad event makes the API refuse its whole batch, so the browser builds
+// BeaconValidator, documented in docs/reference/telemetry.md). A bad event makes the API refuse its whole batch, so the browser builds
 // only events the API accepts: every builder here returns null instead of an event the API would refuse, and cuts
 // text the way the API does.
 

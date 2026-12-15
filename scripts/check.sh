@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs every check for the stacks present in this checkout.
-# The PR loop, CI and humans all run this one command.
+# The PR loop and humans run this one command; CI runs the same checks as separate jobs.
 set -e
 
 # Always work from the repo root, wherever the script is called from.
