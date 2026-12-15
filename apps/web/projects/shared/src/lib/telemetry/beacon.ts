@@ -5,7 +5,7 @@ import { SITE_KEY } from '../sites/site-key';
 import { type BeaconEvent, MAX_BODY_BYTES, MAX_EVENTS, errorEvent, referrerOrigin, toPath, viewEvent, vitalEvent } from './beacon-events';
 import { type Vitals, startVitals } from './vitals';
 
-// The telemetry beacon of the public sites (the API side is POST /api/{site}/beacon, in AGENTS.md): page views, web
+// The telemetry beacon of the public sites (the API side is POST /api/{site}/beacon, in docs/reference/telemetry.md): page views, web
 // vitals and uncaught errors, with no cookie, no storage and no identifier. It sends the path (never the query or the
 // fragment), the referrer's origin with the first view, the five web vitals, and error text cut to the API's limits.
 //

@@ -1,0 +1,84 @@
+# Offline reads
+
+Read before working on what the edge answers while the PC is down, or how a page shows it.
+
+## The snapshot (API)
+
+- Edge snapshot (`Offline/EdgeSnapshotEndpoint.cs`; the contract is Core's `Offline/EdgeSnapshot.cs`): `GET /internal/edge/snapshot` is what the
+  edge answers the public reads from while the PC is down (the edge's half is in "The edge" below: it fetches this and keeps it). **Who may ask:** only a request
+  with exactly one valid `X-Edge-Key` (`context.IsFromEdge()`, the middleware's `FromEdge`). Anything else (no key, a wrong or empty one, two
+  keys, a request when `Edge:Key` is unset, any method) is a **404 that reads nothing**, the same answer as a path that is not mapped, never a
+  401, so the path is not advertised; a valid key on any method but GET is a 405. The admin's cookie authentication never runs for it (`NoCookieAuthentication`), so an unkeyed request
+  that carries the admin cookie reads no account and renews or clears no cookie. **The path is outside `/api` on purpose:** the edge proxies
+  only `/api` and `/api/*` and adds its own key to every request it forwards, so a route under `/api` that trusted the key would be open to
+  anyone through the edge; `ProxyTests` sends every spelling of the path (dot segments, encoded dots and slashes) through a real Kestrel edge
+  and checks the API never receives a path outside `/api`. The only routes outside `/api` are `/healthz` and this one (a test lists them).
+  **What is in it** (200, `application/json`, `Cache-Control: no-store`, no rate limit policy, no audit row; like every request it is counted in `core.request_metrics`
+  by its route template, status and time, which holds no address):
+  `{ version (1), asOf, lan, car }`, each site `{ rules, blackouts, booked, priceBook, laborRate, vehiclePrices, installMinutes }`. `rules` are
+  the weekday opening rules; `blackouts` every blackout date from Chicago's today on and `booked` every blocking appointment
+  (`AppointmentStatuses.Blocking`) that **ends after Chicago's midnight of today**, as exactly `{ startsAt, endsAt, kind }`, **both with no
+  upper bound**: the snapshot is used after it was made, while the PC is down, when the booking window has moved on and reaches days that were past
+  its edge at `asOf`, so the edge asks `BookingRules` with the clock of the day it answers on and finds those days' blackouts and held times there
+  (the data is bounded by what can be booked and by the admin's blackout dates; one that ended before today's midnight overlaps no bookable start). Lan has the `priceBook` (the active items of
+  `PriceCodes` by code, name, price and deposit threshold, from `PublicForms.LoadPriceBookAsync`, rebuilt by `SiteSnapshot.ToPriceBook()`);
+  car has `vehiclePrices` (**every** entry, a turned-off one too, with the keys of its make and model, its parts by code, and its install time
+  adjustment: `CarPricing.LoadKeyedEntriesAsync`, the one projection the price also uses, rebuilt by `SiteSnapshot.EntriesFor(makeKey, modelKey)`),
+  `laborRate` (`LaborRate.FromSettings`, null when missing or unusable) and `installMinutes` (**every contract service's time as
+  `CarInstallLength.BaseMinutes` reads it**: a missing or unusable stored value is already the contract's default). The other site's parts are
+  empty or null (lan's `laborRate` is null: no public lan answer reads it). **Never in it:** an id (catalog, vehicle price, appointment,
+  customer), a customer, email, phone, name, note, quote, request or invoice number, an address, a blackout reason, or anything of an appointment
+  but its start, end and kind. **How it is read:** each site through its own `BusinessDbContext` in **one repeatable-read snapshot**
+  (`ReadSnapshot`), by the same loaders the public endpoints use (`BookingData.LoadRuleRowsAsync`), never copies; `asOf` is the app's
+  `TimeProvider` at the start. A database failure is the usual 500 problem. **The contract:** `EdgeSnapshotJson.Options` writes it and
+  `EdgeSnapshot.Read(text)` reads it, strictly: another version, a missing site or member, a member the contract does not have, a member given twice, a different case, a
+  null where a type says none, an enum as a number or an unusable labor rate throws `EdgeSnapshotException`. **So does a value the admin's own validators would
+  have refused** (never echoed in the message; the limits are their constants): a held time that does not end
+  after it starts; an opening rule whose day is not 0 to 6, that repeats a day, that does not close after it opens or whose step is outside 15 to 240; a price-book price
+  or threshold below 0 or above `Money.Max`; a vehicle price whose model years, labor hours, install time adjustment, number of parts or part quantities, or a part's price, are outside the
+  admin's ranges; a time of a car service outside `limits.booking.installMinutes`; lan with vehicle prices or install times, car
+  with a price book; an `asOf` with no explicit offset (`Z` or `+hh:mm`). **What a later contract can leave in the data is read, not refused** (one refused row would
+  take the offline reads away for both sites): a vehicle price (or an `installMinutes` key) for a service the contract does not list is skipped (`SiteSnapshot.EntriesFor` never returns it, so
+  such a vehicle is a request, as with no entry), and a held time of a kind the contract does not list still holds its time (only `whole-home-install` blocks a day, as on the API). **The rules the edge applies to it are
+  Core's, never copies:** `Availability.Parse`/`Answer` (the availability query's rules and answer, moved out of the API so both use them; a missing
+  `kind` is a 400 on `kind`, as it was), `SiteSnapshot.ToBookingRules` (`BookingRules`), `QuoteCalculator`, `VehiclePricing.Price` and
+  `PricingResponse`, `CalculationResponse` and `CarCalculationResponse` (also moved to Core, unchanged in JSON). Tests compare the offline
+  answers with the endpoints' for the same data (the edge's own tests also compare the 400, 413, 415 and 429 documents with the real API's).
+
+## The edge
+
+- **Offline reads** (`Offline/`; the edge references Core and `Microsoft.Data.Sqlite`, pinned, whose bundle ships the native SQLite for linux-arm64 and linux-x64).
+  While the PC is down the edge answers **five public reads itself**, from the snapshot of "The snapshot (API)" above, and everything else under `/api` is the 503 it
+  always was: `GET /api/lan/availability`, `GET /api/car/availability`, `GET /api/lan/quotes/pricing`, `POST /api/lan/quotes/calculate` and `POST /api/car/quotes/calculate`
+  (exact paths and methods, matched ignoring case with one trailing slash allowed, as the API's routing does; a test compares the match with the API's). Each answer is the **API's own, from
+  the same Core code** (`Availability.Parse` and `Answer`, `PricingResponse`, `PublicCalculations`, `JsonBodyReader`, `CarQuotePricing`) over the snapshot and **the edge's
+  clock, never `asOf`** (today's date and a start's time are the edge's: a start of today that has passed is not offered, and a day that was past the window when the snapshot was made is answered by
+  its rules, blackout dates and held times). Status codes and JSON are the API's, the 400, 413, 415 and 503 problem documents included (with their `traceId`), and every offline answer has
+  **`X-Data-As-Of`** (the snapshot's instant in UTC, ISO 8601 with `Z`) and `Cache-Control: no-store`. **The edge never sends `X-Data-As-Of` on a proxied answer** (an upstream value is
+  removed). The API's own rate limits (Core's `RatePolicies`: `catalog-read` for availability and the price list, `quote-calculate` for both calculates, 30 a minute each, one bucket per
+  client address as the listener decides it) apply to the offline answers only, with the API's 429 document and `Retry-After`; a request the API answers is limited by the API. For the two POSTs the edge
+  reads the body first (at most 32 KB and one byte, then forwards the same bytes, whole, so an API that is up sees exactly what the client sent).
+  **When:** the breaker says the API is down, or the forward of one of the five fails before the response starts (refused, connect timeout, activity timeout), **and there is a snapshot
+  that is not older than `Edge:SnapshotMaxAge`**. With none, or an older one, the request is forwarded as before (the 503 when the API is unreachable), never answered from it.
+- The edge's state is `SnapshotStore`: the last snapshot in memory (one immutable object, swapped whole) and in SQLite at `Edge:DataDir/edge.db` (WAL, `PRAGMA user_version` 1, table `snapshot (id = 1, json, as_of,
+  fetched_at)`, never the key; later units add their tables as further `user_version` steps). It is read through `EdgeSnapshot.Read` at start (a row that no longer reads is logged and ignored; a database of a newer version stops startup; a damaged file
+  is logged and the edge keeps the snapshot in memory only), and a newer snapshot is written before it replaces the held one. A snapshot with an `asOf` not after the held one's is not taken (the API's clock decides, not the order of arrival), and one more than an hour ahead of the edge's own clock is refused and logged (the PC's clock was wrong: it would shut out every correct one after it, and never age out); a stored one that far ahead is ignored at start.
+  `SnapshotRefresher` (a loop of `OfflineWorker`) fetches `GET {Edge:ApiUrl}/internal/edge/snapshot` with the edge's `X-Edge-Key` (that request only, never logged) at start and every `Edge:SnapshotInterval`, and **soon after a forwarded
+  write the API answered with a 2xx** (any method but GET, HEAD and OPTIONS under `/api/`, except `/api/{site}/beacon` and the POSTs that only read: the two calculates and `POST /api/car/appointments/length`),
+  at most one fetch in flight and one more waiting, so a burst of writes is two fetches. The answer must be 200 `application/json`, at most `Edge:SnapshotMaxBytes`, and pass `EdgeSnapshot.Read`; anything else is logged
+  (a status or an exception type, never the body or the key) and the held snapshot stays. `ApiHealth` (the breaker, the other loop) probes `GET {Edge:ApiUrl}/healthz` every `Edge:HealthInterval` and is **Up only on a 200 whose JSON has `"db":"ok"`**: a refusal, a
+  3-second timeout, any other status (the API's `503 {"db":"down"}` included) or other text is Down. It starts Up, so a fresh edge with a working API never answers offline; a forward whose connection cannot be made (refused, no route, an address that does not resolve) marks it Down at once (a connect that timed
+  out, a request that failed for what the client sent, and a timeout of a request the API was working on do not: the next probe decides, within `Edge:HealthInterval`), and one good probe marks it Up and asks the refresher for a fresh snapshot. Neither loop can stop the edge: each failure is logged and the loop goes on. Neither is a hosted service of its own: `OfflineWorker` runs them.
+
+## The web apps
+
+- The web app's `ApiClient` (`@aj/shared`) treats an answer with `X-Data-As-Of` as offline (`online` is false), so the offline banner stays on while the PC is down even when the edge answered a read, and `getRead` and `postRead` (the same calls, for the five reads the edge can answer from its snapshot) give the body together with `{ fromSnapshot, asOf }` for that one answer. The header is untrusted: `asOf` is a date only for exactly one value of the form `YYYY-MM-DDTHH:mm:ss` with up to 7 fraction digits and `Z` that is a real instant (`parseAsOf`); any other value is still `fromSnapshot: true` with `asOf: null`, and no time is shown. `formatAsOf` writes the time in Chicago (`Intl.DateTimeFormat` with the zone, never `toISOString()`), "Monday, November 23, 2026 at 12:00 PM Central Time". **The banner** (`OfflineBanner`) says, with or without a snapshot: "We can't reach our booking system right now, so requests and bookings can't be sent. You can still browse. Please try again later, or email us at" and the address, a `mailto:` link built from the email entry of `lib/sites/socials.ts`. The sites publish no phone number, so none is shown and nothing stands in for one. The forms keep the shorter `OFFLINE_COPY` in their own slots (a failed submit, an unreachable list).
+- **Data from the edge's snapshot.** While the PC is down the edge answers `quotes/calculate` and `availability` (and, for lan, `quotes/pricing`) from its snapshot, and a form that shows
+  such an answer says so in one plain sentence next to the data, with the snapshot's time in Central Time (`ApiClient.getRead` and `postRead`, above): lan's quote and car's quote say "These prices are from our
+  last update, <time>, because our booking system isn't answering right now." (car: "This answer is ...", under a priced answer or a request alike), and both booking pages say "These open times are from our last update, ...".
+  With no usable time it reads "from our last update because ..." with none. The note lives in the same state object as the price or the days it came with (lan quote `PriceResult`, car quote
+  `PriceResult`, lan and car booking `Slots`), so it is never next to the answer of another request, a live answer carries none, an answer being waited for shows none, and a failed
+  reload drops it. It is a paragraph of text (never colour alone), in the notes' own pair, and the quote pages also read it out with the total. It promises nothing: a quote or a booking
+  is still the edge's 503 while the PC is down (the offline submit status is as it was), so it says nothing is saved, queued or emailed; that is unit 22. A car install's length is not an offline
+  read (`POST /api/car/appointments/length`): offline an install shows its length-unavailable state and asks for no days. Car's words are `QUOTE.snapshotNote` (`data/form-copy.ts`) and
+  `BOOKING.snapshotNote` (`data/booking-copy.ts`).
