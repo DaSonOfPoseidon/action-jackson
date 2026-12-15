@@ -313,9 +313,9 @@ public class Testimonial
 // API answered with a 4xx: the quote does not exist, the 24-hour rule, a validation error. Nothing a customer sent is dropped, so the
 // refusal is kept for an admin to answer (Core's OfflineRefusalKinds). Kept only for a request that carried a trusted
 // X-Edge-Replay, never for an ordinary one. IdempotencyKey is the request's own key, unique: a refused replay that is sent again is the
-// same row. Body is the request as it was received, JSON text (a body that is not JSON is kept as one JSON string), cut at the 32 KB
-// the public endpoints read; it holds personal data, and only the admin API reads it. Name, Email and Phone are what the body said, for
-// the list.
+// same row. Body is the request as it was received, JSON text (a body that is not JSON is kept as one JSON string), and null when it
+// could not be read (over the public endpoints' 32 KB, or not sent as JSON); it holds personal data, and only the admin API reads it.
+// Name, Email and Phone are what the body said, for the list.
 public class OfflineRefusal
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
