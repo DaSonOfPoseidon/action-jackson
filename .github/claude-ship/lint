@@ -23,3 +23,4 @@ ban pitfall-folded-cache-validator warn *.cs,*.ts,*.js,*.go,*.py,*.java,*.kt,*.r
 # pitfall: A receipt checked under some locks but not the one that orders its requests -> none: lock ordering spans statements, no line signature
 # pitfall: A cache validator or key folded from several parts into one number -> pitfall-folded-cache-validator
 # pitfall: A signed number typed into a field with a keypad that has no minus key -> none: numeric is correct on non-negative fields, the most; range is per-field
+# pitfall: Text moved between files by line number -> none: a cut sentence or a lost "below" needs the whole doc, no line signature
