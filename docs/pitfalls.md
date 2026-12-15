@@ -1,6 +1,7 @@
 # Pitfalls
 
 Classes of bug that reviews have caught here. Check every change against them, and add an entry when a review finds a new class.
+Keep an entry to about 450 bytes: the class, what to check, and one "Bit:" reference.
 
 ## Read-max-then-insert numbering
 
@@ -8,7 +9,7 @@ The next number comes from the highest existing one, so two concurrent requests 
 
 ## Status lists that disagree
 
-The model enum and the admin update use different spellings or case, and the update skips validation, so invalid values get stored. Check one enum per entity and a validated write. Bit: `models/Schedule.js:86-90` vs `routes/admin-api.js:380`; `models/Invoice.js:29-33` vs `routes/admin-api.js:513`.
+The model enum and the admin update use different spellings or case, and the update skips validation, so invalid values get stored. Check one enum per entity and a validated write. Bit: `models/Schedule.js:86-90` vs `routes/admin-api.js:380`.
 
 ## Duplicated business calculations
 
@@ -28,92 +29,96 @@ The form says "check your inbox for a confirmation", but no customer email is se
 
 ## Derived amounts that default to zero
 
-Converting a whole-home quote makes a $0 invoice, and the description reads "undefined Package Installation", because the source fields don't exist for that type. Check every branch of a conversion with each source variant. Bit: `models/Invoice.js:131-156`.
+Converting a whole-home quote makes a $0 invoice, because the source fields don't exist for that type. Check every branch of a conversion with each source variant. Bit: `models/Invoice.js:131-156`.
 
 ## A readiness probe that passes before the real service is up
 
-A wait loop or healthcheck asks the service in a way that a start-up phase also answers, so it reports ready too early and the next step fails. The postgres image runs a temporary init server that listens only on its unix socket, so `pg_isready` over the socket passes before the real server accepts TCP connections. Check that the probe uses the same path the clients use (TCP, the published port, a real query or request), and that nothing else can answer it earlier. Compose healthchecks and CI service `--health-cmd` options are the usual places. Bit: `scripts/test-db.sh:19` and the CI postgres service in `.github/workflows/ci.yml` (PR #8).
+A start-up phase answers the probe too: the postgres image's temporary init server listens on the unix socket, so `pg_isready` passes before TCP is up. Check that a wait loop, compose healthcheck or CI `--health-cmd` uses the path clients use (TCP, the published port, a real query), and that nothing else can answer it earlier. Bit: `scripts/test-db.sh` (PR #8).
 
 ## Reading an .env file with a hand-written parser
 
-A script reads `.env` with `sed`/`grep`, so quotes, `export`, spaces and trailing comments stay in the value, while Docker Compose strips them. The script then checks or imports a value (`"abc"`) that differs from the one the containers get (`abc`), and a quoted empty value (`""`) passes an emptiness check. Check that scripts read variables through Compose (`deploy/pc/env-lib.sh`), not their own parser. Bit: `deploy/pc/garage-init.sh` and `scripts/deploy.sh` (PR #11).
+`sed`/`grep` keep quotes, `export`, spaces and trailing comments that Docker Compose strips, so the script checks a different value than the containers get, and `""` passes an emptiness check. Check that scripts read variables through Compose (`deploy/pc/env-lib.sh`). Bit: `deploy/pc/garage-init.sh` (PR #11).
 
 ## A shared failure charged to one queued item
 
-A background worker counts a retry against whichever queued item it was handling when the shared dependency failed (the SMTP login, the sender address, the database), and gives up on the item after N tries. A long outage or one wrong setting then permanently fails the oldest items, which depends only on queue position, and fixing the setting cannot bring them back. Check that a failure true of every item (connection, login, sender, configuration) stops the batch, never moves an item to its terminal failed state and never counts against its retry budget (an outage that burns the oldest item's tries leaves it one ordinary error from failing), and that only item-specific failures (a refused recipient, an unbuildable message) do. Bit: `server/src/ActionJackson.Api/Email/EmailSenderService.cs` (PR for unit 6, found by the review gate).
+A worker counts an outage (connection, login, sender, configuration) as a retry of the item it was handling, so a long outage permanently fails the oldest items. Check that a failure true of every item stops the batch and never uses an item's retry budget, and that only item-specific failures do. Bit: `server/src/ActionJackson.Api/Email/EmailSenderService.cs`.
 
 ## A time bound that is assumed, not enforced
 
-Code or a setting is validated against "the longest one operation can take" (a claim lease against a send), but that figure comes from a library's per-step timeout (MailKit's 30 s applies to each network operation, not to connect, login and send together), so the real duration is unbounded. A slow dependency then outlives the lease or lock, and a second worker repeats the work (a duplicate customer email). Check that every bound another setting relies on is enforced by a deadline of its own (a linked `CancellationTokenSource` with `CancelAfter`), that the setting is validated against that deadline plus the time to record the result, that a test cuts off a send that never returns, and that a deadline expiring in the connect phase is classified like any other connect failure (not as a slow row). Bit: `server/src/ActionJackson.Api/Email/EmailSenderService.cs` (PR #18, found by Codex and the review gate).
+A lease is validated against a library's per-step timeout, so the whole operation can outlive it and a second worker repeats the work. Check that the bound has its own deadline (`CancelAfter`), that the setting is validated against it plus the time to record the result, and that a test cuts off a call that never returns. Bit: `server/src/ActionJackson.Api/Email/EmailSenderService.cs` (PR #18).
 
 ## Tests that share a database and depend on their order
 
-Tests of one class share one test database (`IClassFixture<TestDatabase>`), and xUnit does not fix the order of the tests in a class. One test edits or deletes seeded rows while another asserts they are as seeded, so each passes alone and one fails depending on the order. Check that a test which changes rows the other tests of its class read (seeded rules, a catalog item, a shared date) lives in a class of its own, or in a database of its own, and that tests which book or insert use a date or key nothing else in the class uses. Bit: `server/tests/ActionJackson.Data.Tests/AvailabilitySeedTests.cs` (unit 8, found by the review gate).
+Tests of one class share a database (`IClassFixture<TestDatabase>`) and xUnit doesn't fix their order, so one that edits seeded rows breaks another. Check that a test which changes rows others read has its own class or database, and that inserts use a date or key nothing else uses. Bit: `server/tests/ActionJackson.Data.Tests/AvailabilitySeedTests.cs`.
 
 ## A query window built from a date before the date is checked
 
-A handler adds days around a request date to build a query window (`date.AddDays(-1)`, the next day plus one) and only then asks the rules whether the date is allowed. A date at the end of the calendar (`0001-01-01`, `9999-12-31`) passes the shape check, overflows the arithmetic and answers 500 instead of 400. Check that every date from the request is compared with its allowed range, with the injected clock, before any arithmetic, lock or query is built from it. Bit: `server/src/ActionJackson.Api/Business/AppointmentBooking.cs` (unit 8, found by Codex).
+`date.AddDays(-1)` runs before the rules check the date, so `0001-01-01` or `9999-12-31` overflows and answers 500 instead of 400. Check that every request date is compared with its allowed range before any arithmetic, lock or query uses it. Bit: `server/src/ActionJackson.Api/Business/AppointmentBooking.cs`.
 
 ## A receipt checked under some locks but not the one that orders its requests
 
-Two requests with one idempotency key but different emails take different email locks, so the second is decided on the first one's uncommitted rows (a taken slot: 409) instead of finding its receipt (replay or 422). Check that the key has a lock of its own, taken in the one agreed order (email, key, day) so no two requests wait on each other in opposite orders, and that the receipt is looked up again after it. Bit: `server/src/ActionJackson.Api/Business/AppointmentBooking.cs` (unit 8, found by Codex).
+Two requests with one idempotency key but different emails take different locks, so the second gets a 409 from the first's rows instead of its receipt. Check that the key has its own lock, that all locks are taken in one order (email, key, day), and that the receipt is looked up again after it. Bit: `server/src/ActionJackson.Api/Business/AppointmentBooking.cs`.
 
 ## A cache validator or key folded from several parts into one number
 
-An ETag, cache key or lookup key is built by combining fields with xor or addition (`mtime ^ length`). Different inputs then give the same value: a 1000-byte file at 1700000000 and a 980-byte file at 1700000060 both give the same tag, so a changed file answers a conditional request with a 304 and the browser keeps the old copy. Check that every validator or key keeps its parts separate (`<mtime ticks>-<length>`, a tuple, a delimited string) and that a test feeds it a pair that collides under the naive combination. Bit: `server/src/ActionJackson.Edge/Sites/SiteFiles.cs` (PR #25, found by Codex).
+Combining fields with xor or addition (`mtime ^ length`) gives two different files the same ETag, so a changed file answers 304. Check that a validator or key keeps its parts separate (`<mtime ticks>-<length>`), and that a test feeds it a pair that collides under the naive form. Bit: `server/src/ActionJackson.Edge/Sites/SiteFiles.cs` (PR #25).
 
 ## A test host that is on https when the deployed hop is plain http
 
-TLS ends at Cloudflare and at the edge, so the API sees plain http, and a framework check on `Request.IsHttps` (the antiforgery service refuses to issue a Secure cookie on an http request) fails there although it passes in a test host whose base address is `https://`. Check that an integration test of anything that depends on the scheme (Secure cookies, antiforgery, redirects, absolute URLs) reaches the real host the way the deployed hop does, over http with the edge's headers, and that a scheme told by a header is trusted only on a request with a valid `X-Edge-Key`, with exactly the one value the edge sends. Bit: `server/src/ActionJackson.Api/Admin/AdminAuthExtensions.cs` (PR #45, found by Codex).
+TLS ends before the API, so a check on `Request.IsHttps` (antiforgery, Secure cookies) passes on an `https://` test host and fails deployed. Check that such tests use http with the edge's headers, and that a scheme header is trusted only with a valid `X-Edge-Key` and exactly the value the edge sends. Bit: `server/src/ActionJackson.Api/Admin/AdminAuthExtensions.cs` (PR #45).
 
 ## A page built from several queries with no snapshot
 
-A detail or list handler reads a row, then its children, then a sum, as separate queries under the default read-committed isolation, so each sees the rows as they are when it runs. A writer that commits between two of them gives a page that never existed: a Paid invoice with a positive balance and `canRecordPayment: false`, or a ledger that does not add up to the paid amount. Check that a read assembled from more than one query runs in one snapshot (`ReadSnapshot.ExecuteAsync` in Data, a repeatable-read transaction), and that a test commits a change from a second connection between two reads. Bit: `server/src/ActionJackson.Api/Admin/InvoiceAdmin.cs` (PR #57, found by Codex).
+Separate queries under read-committed each see a different moment, so a page can show a Paid invoice with a balance. Check that a read made of several queries runs in one snapshot (`ReadSnapshot.ExecuteAsync`), and that a test commits a change from a second connection between two of them. Bit: `server/src/ActionJackson.Api/Admin/InvoiceAdmin.cs` (PR #57).
 
 ## A foreign-key refusal caught by the wrong SQLSTATE
 
-A handler maps "the database refused this row" to a 409 by testing for `23503` (foreign_key_violation). A delete of a row that another table still points at, through a key declared `ON DELETE RESTRICT`, is reported by Postgres as `23001` (restrict_violation) instead, so the catch misses it and the request ends as a 500 whenever a concurrent writer adds the reference between the check and the delete. The error may also arrive wrapped, so a test of only the first inner exception can miss it too. Check that a mapper for a constraint refusal knows every code the constraint's action can raise (`23503`, `23001`) and walks the whole `InnerException` chain, and better, that the two writers take one lock in the same order so the refusal cannot happen. A repeated race test must also check that no `core.server_errors` row was written. Bit: `server/src/ActionJackson.Api/Admin/CatalogAdmin.cs` (`RemoveAsync` against `ReplaceComponentsAsync`, issue #63).
+`ON DELETE RESTRICT` raises `23001`, not `23503`, so a 409 mapper that tests one code answers 500 in a race. Check that it knows both codes and walks the whole `InnerException` chain, or better, that both writers take one lock in the same order. A race test also asserts no `core.server_errors` row. Bit: `server/src/ActionJackson.Api/Admin/CatalogAdmin.cs` (issue #63).
 
 ## A sanitiser that overrides one renderer of a library that has several paths to the output
 
-A Markdown or template pipeline escapes raw HTML by overriding the one renderer that handles an HTML token, and the library prints some other token raw. marked 18 keeps the text after an inline `<code>`, `<kbd>`, `<pre>` or `<script>` tag as typed (`escaped: true`) and its default `text` renderer then emits it unescaped, so `<code>a <img src=x onerror=1 </code>` comes out with a live tag. Check that a content pipeline's escaping is tested with raw HTML placed after each of the library's special tags, and that the text, code, link and image renderers all escape, not only `html`. Bit: `apps/web/scripts/blog.mjs` (PR for the main site's blog).
+Escaping only the `html` renderer misses others: marked 18 emits the text after an inline `<code>`, `<kbd>`, `<pre>` or `<script>` tag unescaped. Check that the text, code, link and image renderers all escape, with a test that puts raw HTML after each special tag. Bit: `apps/web/scripts/blog.mjs`.
 
 ## A "this chunk holds none of the lazy page" claim that is not tested
 
-A route table imports a constant from the module that also holds a lazy page's text, so the bundler puts the whole module, the page's prose included, in the initial script, and a comment or AGENTS.md says the opposite. Check that a promise about what an initial bundle holds is a test of the build output (the entry script and its static imports, not `import()`), and that the route table imports only small modules. Bit: `apps/web/projects/main/src/app/app.routes.ts` and `data/copy.ts`.
+A route table imports a constant from a lazy page's module, so the bundler puts the whole page in the initial script. Check that a promise about the initial bundle is a test of the build output (the entry script and its static imports), and that the route table imports only small modules. Bit: `apps/web/projects/main/src/app/app.routes.ts`.
 
 ## An e2e test that counts the content the documented workflow adds
 
-A spec asserts exactly one post, one article or a sitemap of fixed routes, while the contributor guide says to add a post by writing a file, so the first real post turns CI red, and a substring assertion on the whole page's markup passes on an unrelated `22` in a class name. Check that a test of content-driven pages derives its expected counts from the same listing the page uses (or asserts at least the known item), and that a fact is looked for in the text a reader sees, in a sentence that only the fact can satisfy. Bit: `apps/web/e2e/main.spec.ts`.
+A spec asserts exactly one post, so the first real post turns CI red; a substring match on the markup passes on a `22` in a class name. Check that expected counts come from the listing the page uses, and that a fact is looked for in visible text only it can satisfy. Bit: `apps/web/e2e/main.spec.ts`.
 
 ## A content pipeline that accepts what the build or the policy does not deliver
 
-A pipeline lets an author write something the rest of the system cannot serve: an image path the build never copies (angular.json lists one file), a remote picture the CSP blocks, a task list whose checkbox the sanitizer strips, a table with no style, a fragment link that the page's base turns into the hub. The author sees it build, and the reader sees a broken page. Check that each construct the pipeline lets through has a test that follows it to the output (the file exists in the build, the element survives the sanitizer, the page does not scroll), and that the rest is refused or turned into text at build time, naming the file. Bit: `apps/web/scripts/blog.mjs`, `apps/web/angular.json`.
+An author can write what the site can't serve: an image the build never copies, a remote picture the CSP blocks, a stripped checkbox, a fragment link the base turns into the hub. Check that each allowed construct has a test that follows it to the output, and that the rest is refused at build time, naming the file. Bit: `apps/web/scripts/blog.mjs`.
 
 ## Published copy that describes the data collected with less than the code stores
 
-A page or post summarises what a feature keeps ("the page, a device class and the country") while the endpoint also stores a referrer host and, for errors, a user-agent string, so the public statement understates it. Check that every sentence about stored data is compared with the endpoint's rules in `docs/reference/telemetry.md` (what is stored, and what never is), and lists every kind of record. Bit: `apps/web/projects/main/content/blog/rebuilding-actionjacksoninstalls.md`.
+A post says what a feature keeps but leaves out a referrer host or a user-agent string. Check every sentence about stored data against `docs/reference/telemetry.md`, and that it lists every kind of record. Bit: `apps/web/projects/main/content/blog/rebuilding-actionjacksoninstalls.md`.
 
 ## A process doc that promises a step its configuration does not run
 
-A rules doc said the PR loop re-checked a fallback label at Pick, triaged first and ordered work around the plan's units, while AGENTS.md › `## PR loop` (what the loop actually reads) had no such setting yet, and its skip labels hid the very issues the doc said were re-checked. Check that every step a process doc promises is a setting or instruction the loop reads, that each set of "exactly one of" rules has a precedence order, and that a "first match wins" or "every issue" claim holds for every label family and every filer (the issue forms, the gate's and Codex's P3 filers). Bit: `docs/labels.md` (PR #81, three gate rounds).
+A rules doc described steps that `AGENTS.md` › `## PR loop`, what the loop reads, had no setting for. Check that every promised step is a setting or instruction the loop reads, that "exactly one of" rules have a precedence order, and that "first match wins" and "every issue" hold for every label family and filer. Bit: `docs/labels.md` (PR #81).
 
 ## A check on the latest item of a list that the API caps
 
-A command took an issue's "latest" comment from `gh issue list --json comments`, which fetches only the first 100 comments and does not page them, so on a longer issue it judged comment 100. Check that a "latest" or "every" read of a nested list asks for the end directly (GraphQL `last: 1`) or pages through it, and that a fixed `first: N` is either guarded by its `totalCount` or cannot be reached. Bit: `docs/labels.md` › Triage (PR #81).
+`gh issue list --json comments` returns only the first 100 comments, so "the latest" is comment 100 on a longer issue. Check that a "latest" or "every" read asks for the end (GraphQL `last: 1`) or pages, and that a fixed `first: N` is guarded by `totalCount`. Bit: `docs/labels.md` › Triage (PR #81).
 
 ## An in-flight write that navigates after its page is gone
 
-An admin page guards a save, a delete or a create with a run counter that only a newer load bumps, and does not bump it when the component is destroyed. An admin who presses Save or Delete and then follows a link before the answer comes still gets the page's `router.navigate` when the answer arrives: a create redirects them to the new entry, a delete sends them back to the list, from whatever page they went to. Check that a page whose handler awaits a write and then navigates, or sets state, invalidates its pending calls in `DestroyRef.onDestroy` (as `vehicle-prices/vehicle-price-page.ts` does), and that a spec destroys the fixture with the request still open and asserts the navigation does not happen. Bit: `apps/web/projects/admin/src/app/vehicle-prices/vehicle-price-page.ts` (PR #92, found by Codex); the same pattern is still in the other admin pages (`catalog/catalog-item.ts` and others).
+An admin saves, then follows a link before the answer comes, and the old page's `router.navigate` still pulls them away. Check that a page that awaits a write and then navigates or sets state invalidates pending calls in `DestroyRef.onDestroy`, and that a spec destroys the fixture with the request open. Bit: `apps/web/projects/admin/src/app/vehicle-prices/vehicle-price-page.ts` (PR #92).
 
 ## A signed number typed into a field with a keypad that has no minus key
 
-A field that takes a negative number (an adjustment of -30 minutes) is given `inputmode="numeric"` or `type="number"`-style hints, which on iOS show a digit pad with no minus key, so a phone user cannot type the sign and the form is half unusable. Check that every field whose valid range includes negative numbers uses `inputmode="text"` (or none) and that a spec asserts it, and that a field that cannot be negative may keep `numeric` or `decimal`. Bit: `apps/web/projects/admin/src/app/vehicle-prices/vehicle-price-page.ts` (the install time adjustment, found by the review gate).
+`inputmode="numeric"` shows an iOS digit pad with no minus key, so a phone user can't type -30. Check that every field whose range includes negatives uses `inputmode="text"` (or none), with a spec; others may keep `numeric` or `decimal`. Bit: `apps/web/projects/admin/src/app/vehicle-prices/vehicle-price-page.ts`.
 
 ## A value the page cached that the server recomputes at write time
 
-A page asks the API for a derived value once (a car install's length for a quote, the open times that follow from it), caches the answer for the inputs that asked, and never asks again, while the API reads the value again inside every write. When the underlying data changes between the two (an admin edits the install times, a vehicle entry), the write is refused or books something other than what the page showed, and a retry with the same cached value is refused again. Check that a page which shows a derived value the server recomputes asks for it again after any refusal of the write that depends on it (a taken time, a 409, a 400 on the time), that a changed answer drops the choices made from the old one, and that a spec answers the second call with a different value. Bit: `apps/web/projects/car/src/app/forms/booking-form.ts` (the install length, found by the review gate).
+A page caches a derived value (an install's length) that the API reads again in every write, so after an admin edit each retry is refused. Check that the page asks again after any refusal that depends on it, that a changed answer drops the choices made from the old one, and that a spec gives a different second answer. Bit: `apps/web/projects/car/src/app/forms/booking-form.ts`.
 
 ## A snapshot cut at the window of the day it was made, used after the window has moved
 
-An export for a fallback (the offline snapshot for the edge) holds the blackout dates and booked times only up to today plus the booking window, as read when it was made. It is used later, while the PC is down, when the window has moved on and reaches days that were past its edge: those days look open (a blackout date and a booking that exist are not in it), and the edge offers a start that the API would refuse. Check that a snapshot read for later use has no upper bound on data that a later "now" will reach (or carries the date it covers and the reader treats later dates as unavailable), and that a test sets the clock a day or two after the export and compares the offline answer with the live endpoint's for the days that were outside the window when it was made. Bit: `server/src/ActionJackson.Api/Offline/EdgeSnapshotEndpoint.cs` (the edge snapshot, found by the review gate).
+The offline export held blackout dates and bookings only up to that day's window, so days reached later looked open. Check that a snapshot read later has no upper bound on data a later "now" reaches (or that the reader treats uncovered dates as unavailable), with a test that moves the clock past the export. Bit: `server/src/ActionJackson.Api/Offline/EdgeSnapshotEndpoint.cs`.
+
+## Text moved between files by line number
+
+A script cuts a doc at line numbers, so a heading lands in the middle of a bullet, and a "below" or "above" points at text that is now in another file. Check that no section starts or ends inside a sentence or bullet, and that every "above" and "below" still has its target in the same file. Bit: `server/AGENTS.md` (PR #127).

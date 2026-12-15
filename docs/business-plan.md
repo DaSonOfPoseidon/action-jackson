@@ -108,117 +108,7 @@ Recurring revenue recommended.
 
 ---
 
-# 2. Website Strategy (Next.js Refresh)
-
-## Technical Direction
-
-- Move to Next.js
-- Dark modern theme
-- Clean, professional, minimal language
-- Avoid cheesy marketing phrases
-
-### Brand Tone
-- Confident
-- Technical
-- Structured
-- Calm
-
-Replace phrases like:
-“No dead spots!”
-
-With:
-- “Engineered WiFi coverage.”
-- “Low-latency performance for gaming and remote work.”
-- “Secure, subscription-free camera systems.”
-
----
-
-# Website Layout Structure
-
-## Home Page
-
-### Hero Section
-Headline:
-**Upgrade Your Home Network.**
-
-Subheadline:
-Smart networking and automation for builder-grade homes.
-
-CTA Buttons:
-- Schedule Consultation
-- View Packages
-
----
-
-### Problem Section
-- ISP router in a closet
-- Smart devices competing
-- Weak WiFi coverage
-- Subscription camera overload
-
----
-
-### Solution Section
-Visual system diagram:
-
-Internet → Firewall → PoE Switch → APs → Cameras → Smart Devices
-
----
-
-### Packages Section
-Three-card layout:
-- Foundation Network
-- Smart Backbone
-- Performance + Protection
-
----
-
-### Why Action Jackson?
-- Clean professional installs
-- Proper VLAN segmentation
-- No subscription camera systems
-- Documentation provided
-
----
-
-### Final CTA
-Schedule Consultation
-
----
-
-# Services Page Structure
-
-Separate pages for:
-
-- Networking
-- Smart Home Automation
-- PoE Camera Systems
-- Structured Wiring
-
-Each page includes:
-- Problem it solves
-- What’s included
-- Starting price
-- CTA button
-
----
-
-# CTA Flow Strategy
-
-Do not allow open calendar booking immediately.
-
-**Step 1:** Short intake form  
-- Square footage
-- ISP
-- Current issues
-- Services interested in
-
-**Step 2:** Auto-response + booking link  
-Control availability via calendar blocks.
-
----
-
-# 3. Scheduling Strategy (Side Hustle Model)
+# 2. Scheduling Strategy (Side Hustle Model)
 
 ## Install Capacity Model
 
@@ -241,7 +131,7 @@ If consistently overbooked → raise pricing.
 
 ---
 
-# 4. Licensing & Insurance
+# 3. Licensing & Insurance
 
 ## Business Structure
 - Form LLC

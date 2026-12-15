@@ -13,7 +13,7 @@ Commands and traps for `apps/web/`. What each site and page does is in `docs/ref
   and Outfit are lan's, Bricolage Grotesque and Instrument Sans are dev's, Archivo is car's; they live in `apps/web/projects/shared/src/fonts/` as woff2 with their OFL licences, wired in by
   `shared/src/styles/fonts.css`, `fonts-lan.css`, `fonts-dev.css` and `fonts-car.css`, and served from the site's own origin; lan sets no monospace type at all).
 - npm scripts: `npm test` (Vitest for `shared`, `main`, `lan`, `car`, `dev` and `admin`, then `node --test` for the build scripts), `npm run build` (every app, then
-  `scripts/csp.mjs`, `scripts/seo.mjs` and `scripts/feed.mjs`), `npm run blog` (the blog's Markdown, below), `npm run test:dist` (checks the build output). The output is
+  `scripts/csp.mjs`, `scripts/seo.mjs` and `scripts/feed.mjs`), `npm run blog` (the blog's Markdown; see `docs/reference/sites.md`), `npm run test:dist` (checks the build output). The output is
   `apps/web/dist/<key>/browser`, which `scripts/stage-sites.sh` stages for the edge (the Pi deploy and the e2e run use it). The admin's
   unit tests run six files at a time (`projects/admin/vitest.config.mts`): vitest starts a jsdom worker per core, and with the
   admin's 35 spec files on 24 cores they went over the 4 GiB of `scripts/node.sh`.
