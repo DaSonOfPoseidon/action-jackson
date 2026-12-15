@@ -131,3 +131,5 @@ They are frozen (rule 10).
 - Tests: `npm test` and `cd frontend && npm test`. Run: `docker compose up --build -d`.
 - `frontend/middleware.ts` rewrites the `dev.` subdomain to `/portfolio`; every other host gets the business site. The
   Express API returns JSON only and knows no domains.
+- The root `portfolio/` is a stale copy, superseded by `frontend/app/portfolio/`. The root `public/` holds assets from before
+  Next.js, which `server.js` still serves.

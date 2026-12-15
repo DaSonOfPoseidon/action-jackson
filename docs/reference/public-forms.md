@@ -107,10 +107,10 @@ Read before working on the lan or car consultation, quote or booking forms, or t
   submit sends an `Idempotency-Key` (`uuidV4`), the same while the request is the same. The 201 shows the reference, the kind and the start and end **from the answer's
   `startsAt` and `endsAt`**; a refusal with a sentence (404, 409, 422) is shown with it, the 24-hour 429 as rate-limited with its detail, and a 400 on its fields. It promises
   no email and no reminder (SMTP may be off, issue #15). The `@up` test is in `e2e/car-forms.spec.ts` (above); the API-down checks are in `e2e/car.spec.ts`.
-- The consultation form (`projects/lan/src/app/forms/consultation-form.ts`) posts to `POST /api/lan/consultations`. Its option
 
 ## Pages: the lan forms
 
+- The consultation form (`projects/lan/src/app/forms/consultation-form.ts`) posts to `POST /api/lan/consultations`. Its option
   lists are imported from `contracts/lan-options.json` (`data/options.ts`), never copied. The page is prerendered with
   the submit button disabled until the app runs (a click before that must not submit natively), and it makes no API call to
   render. Client checks state only what the contract says; the name and phone formats are the API's, shown from its 400.

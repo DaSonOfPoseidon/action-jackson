@@ -19,11 +19,11 @@ Commands and traps for `server/`. The SDK runs in Docker. What each feature does
   peaked near 1 GiB with 830 tests, and the host crashed once the invoice classes were added), so `scripts/dotnet.sh` gives its
   container 3g, no swap (`AJ_DOTNET_MEMORY` overrides it; it peaked at 1.95 GiB with 1560 tests and 2g was killed by the OOM killer). Keep a new admin test class on `SharedAdminHost`; the invoice classes are
   one xunit collection (`InvoiceCollection`) sharing one host.
-- `Edge__Key` (`EDGE_KEY` in `deploy/pc/.env`) is a secret of at least 32 characters, shared with the edge. The API trusts
-  `X-Client-IP` only on a request carrying it in `X-Edge-Key`. Unset, nothing forwarded is trusted; set but shorter than 32,
 
 ## Secrets and forwarded headers
 
+- `Edge__Key` (`EDGE_KEY` in `deploy/pc/.env`) is a secret of at least 32 characters, shared with the edge. The API trusts
+  `X-Client-IP` only on a request carrying it in `X-Edge-Key`. Unset, nothing forwarded is trusted; set but shorter than 32,
   startup fails. It has no default: generate it with `openssl rand -hex 32`, and never commit it.
   The edge also sends `X-Client-Proto` (`https` on the tunnel listener, `http` on the LAN one, never copied from the client),
   because the hop to the API is plain http and the framework refuses to issue a Secure antiforgery cookie on an http request.
