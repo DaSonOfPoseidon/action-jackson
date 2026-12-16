@@ -17,6 +17,8 @@
 //                  (the first visit's, the second visit's, and one again after the refused booking), 6 of the 30 a minute that the two
 //                  share, and 2 booking posts (a 201, then the same quote again, a 409): 2 of the 5 per 15 minutes. The fresh database has no vehicle price and no car install time of its own,
 //                  so the length is the contract's default for the one service.
+//   198.51.100.14  queued: a consultation and a booking answered by the test itself (page.route, a 202 with X-Queued, as the edge will while the PC is
+//                  down), so no POST reaches the API: 0 of the 3 and 0 of the 5. The booking's open times are routed too: no availability read.
 // Each page also sends a few beacons (1 to 3 of the 60 a minute). No vehicle price is made here: the admin vehicle price test
 // makes entries of a make of its own, and the car catalog is empty, so this spec neither seeds nor depends on either.
 import type { Page } from '@playwright/test';
@@ -272,5 +274,77 @@ test.describe('the car forms against the real API', () => {
     await expect(page.locator('#bf-quote-number')).toHaveValue(number);
     await expect(page.locator('#bf-email')).toHaveValue(email);
     expect(await watched.problems([pageUrl(HOST, '/api/car/quotes'), pageUrl(HOST, '/api/car/appointments')])).toEqual([]);
+  });
+});
+
+test.describe('the car forms when the edge queues a request (a routed 202)', () => {
+  const QUEUED = { 'X-Queued': 'true', 'Cache-Control': 'no-store' };
+  const BANNER_START = "We can't reach our booking system right now";
+
+  test('the consultation form says the request is received, with no number, focuses the heading, and passes axe and contrast @up', async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    await page.context().setExtraHTTPHeaders({ 'CF-Connecting-IP': '198.51.100.14' });
+    const keys: (string | undefined)[] = [];
+    await page.route('**/api/car/consultations', (route) => {
+      keys.push(route.request().headers()['idempotency-key']);
+      return route.fulfill({ status: 202, contentType: 'application/json', headers: QUEUED, body: '{"queued":true}' });
+    });
+    await open(page, '/get-started', 'Send my request');
+    await fillVehicle(page, 'cf');
+    await fillContact(page, 'cf', unique(), '(573) 555-0100');
+    await page.getByRole('button', { name: 'Send my request' }).click();
+
+    const sent = page.locator('.cf-sent');
+    await expect(sent.getByRole('heading', { level: 2 })).toHaveText('Request received');
+    await expect(sent.getByRole('heading', { level: 2 })).toBeFocused();
+    await expect(sent.locator('p')).toHaveText(["We have your request. Our booking system isn't answering right now, so we'll email you once it's back."]);
+    expect(await sent.innerText()).not.toMatch(/number|reference|confirmed|booked/i);
+    await expect(page.locator('form.cform')).toHaveCount(0);
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    await expect(page.locator('aj-offline-banner [role="status"]')).toContainText(BANNER_START);
+    await settled(page);
+    expect(await axeViolations(page)).toEqual([]);
+    expect(await contrastFailures(page, browser)).toEqual([]);
+  });
+
+  test('the booking form says the request is received and the time is not confirmed, with no word of booked, and passes axe and contrast @up', async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    await page.context().setExtraHTTPHeaders({ 'CF-Connecting-IP': '198.51.100.14' });
+    // Monday 7 January 2030, from 08:00 (14:00 UTC in winter).
+    await page.route('**/api/car/availability*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ timeZone: 'America/Chicago', days: [{ date: '2030-01-07', starts: ['08:00', '09:00'] }] }) }),
+    );
+    await page.route('**/api/car/appointments', (route) =>
+      route.fulfill({
+        status: 202,
+        contentType: 'application/json',
+        headers: QUEUED,
+        body: JSON.stringify({ queued: true, kind: 'car-consult', startsAt: '2030-01-07T14:00:00Z', endsAt: '2030-01-07T15:00:00Z' }),
+      }),
+    );
+    await open(page, '/book', 'Book my appointment');
+    await page.locator('#bf-quote-number').fill('12345678');
+    await page.locator('#bf-email').fill(unique());
+    await page.locator('#bf-kind-0').check();
+    await page.locator('button.bf-day').first().click();
+    await page.locator('input[name="bf-time"]').first().check();
+    await page.getByRole('button', { name: 'Book my appointment' }).click();
+
+    const sent = page.locator('.cf-sent');
+    await expect(sent.getByRole('heading', { level: 2 })).toHaveText('Request received');
+    await expect(sent.getByRole('heading', { level: 2 })).toBeFocused();
+    await expect(sent.locator('p')).toHaveText([
+      'We have your booking request for Consultation, Monday, January 7, 2030, 8:00 AM Central Time.',
+      "This time isn't confirmed yet: our booking system isn't answering right now. We'll email you once it's back, to confirm it or to find another time.",
+    ]);
+    const text = (await sent.innerText()).replace("isn't confirmed yet", '').replace('to confirm it', '');
+    expect(text).not.toMatch(/book(ed)?\b|confirm|reference|number/i);
+    await expect(sent.locator('strong, dl')).toHaveCount(0);
+    await expect(page.locator('form.cform')).toHaveCount(0);
+    await expect(page.locator('aj-offline-banner [role="status"]')).toContainText(BANNER_START);
+    await settled(page);
+    expect(await axeViolations(page)).toEqual([]);
+    expect(await contrastFailures(page, browser)).toEqual([]);
   });
 });

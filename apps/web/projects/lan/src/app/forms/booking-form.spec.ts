@@ -2,7 +2,7 @@ import { provideHttpClient, withFetch } from '@angular/common/http';
 import { HttpTestingController, type TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { OFFLINE_COPY, SITE_KEY } from '@aj/shared';
+import { ApiClient, OFFLINE_COPY, SITE_KEY } from '@aj/shared';
 import { BOOKING_OPTIONS, LIMITS } from '../data/options';
 import { BookingForm } from './booking-form';
 
@@ -1011,6 +1011,95 @@ describe('BookingForm', () => {
       await page.settle();
       expect(page.text('.summary')).toContain('Part of your request could not be accepted');
       expect(page.root.textContent).not.toContain('Idempotency');
+    });
+  });
+
+  describe('when the edge queued the request while the PC is down', () => {
+    const QUEUED_BODY = { queued: true, kind: 'survey', startsAt: '2026-11-30T15:00:00Z', endsAt: '2026-11-30T17:00:00Z' };
+    const QUEUED_HEADERS = { 'X-Queued': 'true', 'Cache-Control': 'no-store' };
+
+    function queue(req: TestRequest, body: object = QUEUED_BODY, headers: Record<string, string> = QUEUED_HEADERS): void {
+      req.flush(body, { status: 202, statusText: 'Accepted', headers });
+    }
+
+    it('says the request is received and the time is not confirmed, with no reference and no word of booked', async () => {
+      const { page, http } = await setup();
+      await fillSurvey(page, http);
+      await page.submit();
+      queue(expectBook(http));
+      await page.settle();
+      expect(page.root.querySelector('form')).toBeNull();
+      expect(page.text('.cf-sent h2')).toBe('Request received');
+      const paragraphs = Array.from(page.root.querySelectorAll('.cf-sent p')).map((p) => p.textContent!.replace(/\s+/g, ' ').trim());
+      expect(paragraphs).toEqual([
+        'We have your booking request for Site Survey, Monday, November 30, 2026, 9:00 AM Central Time.',
+        "This time isn't confirmed yet: our booking system isn't answering right now. We'll email you once it's back, to confirm it or to find another time.",
+      ]);
+      const sent = page.text('.cf-sent');
+      // Nothing in the view, the title or what a screen reader hears says booked or confirmed, but the one sentence that says it is not confirmed.
+      expect(sent.replace("isn't confirmed yet", '').replace('to confirm it', '')).not.toMatch(/book(ed)?\b|confirm|reference|number|\bends\b|\bstarts\b/i);
+      expect(page.root.querySelector('.cf-sent strong, .cf-sent dl')).toBeNull();
+      expect(page.root.querySelector('.cf-sent [aria-label]')).toBeNull();
+      expect(page.root.querySelector('.cf-sent a[href="/"]')).not.toBeNull();
+    });
+
+    it('moves focus to the heading and turns the banner on', async () => {
+      const { page, http } = await setup();
+      await fillSurvey(page, http);
+      await page.submit();
+      queue(expectBook(http));
+      await page.settle();
+      expect(document.activeElement).toBe(page.$('.cf-sent h2'));
+      expect(TestBed.inject(ApiClient).online()).toBe(false);
+    });
+
+    it('leaves the time out when the answer has no usable start, and the kind when it has none the page knows', async () => {
+      const { page, http } = await setup();
+      await fillSurvey(page, http);
+      await page.submit();
+      queue(expectBook(http), { queued: true, kind: 'nonsense', startsAt: 'tomorrow', endsAt: 5 });
+      await page.settle();
+      // The kind falls back to the one chosen on the page, as for a 201.
+      expect(page.text('.cf-sent')).toContain('We have your booking request for Site Survey.');
+      expect(page.text('.cf-sent')).toContain("It isn't confirmed yet: our booking system isn't answering right now.");
+      expect(page.text('.cf-sent')).not.toContain('Central Time');
+    });
+
+    it('takes a reference in the body as nothing', async () => {
+      const { page, http } = await setup();
+      await fillSurvey(page, http);
+      await page.submit();
+      queue(expectBook(http), { ...QUEUED_BODY, reference: '12345678' });
+      await page.settle();
+      expect(page.text('.cf-sent')).not.toContain('12345678');
+    });
+
+    it.each([
+      ['a 202 without X-Queued', 202, {}],
+      ['a 202 with X-Queued: false', 202, { 'X-Queued': 'false' }],
+      ['a 201 with X-Queued: true', 201, { 'X-Queued': 'true' }],
+    ])('keeps the ordinary confirmation for %s', async (_name, status, headers) => {
+      const { page, http } = await setup();
+      await fillSurvey(page, http);
+      await page.submit();
+      expectBook(http).flush(BOOKED, { status, statusText: 'x', headers });
+      await page.settle();
+      expect(page.text('.cf-sent h2')).toBe('Appointment booked');
+      expect(page.text('.cf-sent')).toContain('12345678');
+      expect(page.root.querySelector('.cf-queued')).toBeNull();
+    });
+
+    it("shows a refusal the edge made (X-Queued: false) with its own sentence, refreshes the times of a 409 and keeps the form", async () => {
+      const { page, http } = await setup();
+      await fillSurvey(page, http);
+      await page.submit();
+      problem(expectBook(http), 409, { title: 'Conflict', status: 409, detail: 'That time was just taken.' }, { 'X-Queued': 'false' });
+      await page.settle();
+      expect(page.text('.notice')).toContain('That time was just taken.');
+      expect(page.root.querySelector('form')).not.toBeNull();
+      expect(page.root.querySelector('.cf-queued')).toBeNull();
+      answer(expectAvailability(http));
+      await page.settle();
     });
   });
 });

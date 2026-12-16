@@ -290,6 +290,44 @@ test.describe('the booking page, before the API is needed', () => {
     });
   });
 
+  // A routed 202 stands in for the edge's queue (a later unit): the answer is what the edge will send while the PC is down, and no request reaches the API.
+  test('a booking the edge queued (a routed 202 with X-Queued) says it is received and not confirmed, with no word of booked, and passes axe and contrast @down', async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    await mockAvailability(page);
+    await page.route('**/api/lan/appointments', (route) =>
+      route.fulfill({
+        status: 202,
+        contentType: 'application/json',
+        headers: { 'X-Queued': 'true', 'Cache-Control': 'no-store' },
+        body: JSON.stringify({ queued: true, kind: 'survey', startsAt: '2030-01-07T15:00:00Z', endsAt: '2030-01-07T17:00:00Z' }),
+      }),
+    );
+    await open(page);
+    await page.getByRole('textbox', { name: 'Quote number' }).fill('12345678');
+    await page.getByRole('textbox', { name: 'Email on the quote' }).fill('ada@example.com');
+    await kind(page, 'Site Survey').check();
+    await page.locator('button.bf-day').first().click();
+    await page.getByRole('radio', { name: '9:00 AM' }).check();
+    await page.getByRole('button', { name: SUBMIT }).click();
+
+    const sent = page.locator('.cf-sent');
+    await expect(sent.getByRole('heading', { level: 2 })).toHaveText('Request received');
+    await expect(sent.getByRole('heading', { level: 2 })).toBeFocused();
+    await expect(sent.locator('p')).toHaveText([
+      'We have your booking request for Site Survey, Monday, January 7, 2030, 9:00 AM Central Time.',
+      "This time isn't confirmed yet: our booking system isn't answering right now. We'll email you once it's back, to confirm it or to find another time.",
+    ]);
+    const text = (await sent.innerText()).replace("isn't confirmed yet", '').replace('to confirm it', '');
+    expect(text).not.toMatch(/book(ed)?\b|confirm|reference|number/i);
+    await expect(sent.locator('strong, dl')).toHaveCount(0);
+    await expect(page.locator('form.cform')).toHaveCount(0);
+    await expect(page.locator('aj-offline-banner [role="status"]')).toHaveText(BANNER);
+    await hydrated(page);
+    expect(await axeViolations(page)).toEqual([]);
+    await atTop(page);
+    expect(await contrastFailures(page, browser)).toEqual([]);
+  });
+
   for (const [width, height] of [
     [320, 640],
     [640, 800],

@@ -4,7 +4,7 @@ import { FormField, form, maxLength, validate } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { type ApiProblem, ApiClient, FormStatus, type FormStatusState, IdempotencyKeys } from '@aj/shared';
-import { CONSULTATION, FIELDS, MESSAGES } from '../data/form-copy';
+import { CONSULTATION, FIELDS, MESSAGES, QUEUED } from '../data/form-copy';
 import { CAR_LIMITS, CONSULTATION_SERVICES } from '../data/options';
 import { CONTACT_EMAIL, DOCUMENT_NUMBER, type FieldInfo, FormErrors, newestVehicleYear, parseYear } from './form-support';
 
@@ -241,13 +241,18 @@ const EMPTY: ConsultationModel = { name: '', email: '', phone: '', year: '', mak
     <aj-form-status class="cf-status" [state]="status()" [contact]="contactLine">
       <div class="cf-sent">
         <h2 #sentHeading tabindex="-1">{{ t.sentTitle }}</h2>
-        @if (requestNumber(); as number) {
-          <p>{{ t.sentNumber }} <strong class="cf-ref">{{ number }}</strong>. {{ t.sentKeep }}</p>
+        @if (queued()) {
+          <!-- The edge kept the request while the PC is down (a 202 with X-Queued): nothing is confirmed, and there is no number. -->
+          <p class="cf-queued">{{ q.consultation }}</p>
         } @else {
-          <p>{{ t.sentWithoutNumber }}</p>
+          @if (requestNumber(); as number) {
+            <p>{{ t.sentNumber }} <strong class="cf-ref">{{ number }}</strong>. {{ t.sentKeep }}</p>
+          } @else {
+            <p>{{ t.sentWithoutNumber }}</p>
+          }
+          <p>{{ t.sentNext }}</p>
+          <p>{{ t.quoteLine }} <a class="cf-link" routerLink="/quote">{{ t.quoteLink }}</a>.</p>
         }
-        <p>{{ t.sentNext }}</p>
-        <p>{{ t.quoteLine }} <a class="cf-link" routerLink="/quote">{{ t.quoteLink }}</a>.</p>
         <a class="btn ghost" routerLink="/">{{ t.home }}</a>
       </div>
     </aj-form-status>
@@ -259,6 +264,7 @@ export class ConsultationForm {
   private readonly document = inject(DOCUMENT);
 
   protected readonly t = CONSULTATION;
+  protected readonly q = QUEUED;
   protected readonly fields = FIELDS;
   protected readonly services = CONSULTATION_SERVICES;
   protected readonly contact = CONTACT_EMAIL;
@@ -298,6 +304,8 @@ export class ConsultationForm {
   // Set by a 201: the form is hidden and the confirmation shown. The number is empty when the answer carried none.
   protected readonly sent = signal(false);
   protected readonly requestNumber = signal('');
+  // Set with `sent` when the edge queued the request: the confirmation then says it is received and nothing more.
+  protected readonly queued = signal(false);
 
   // The Idempotency-Key of the request last sent: the same while the request is the same, a new one for any change.
   private readonly keys = new IdempotencyKeys();
@@ -355,11 +363,13 @@ export class ConsultationForm {
     this.status.set({ kind: 'sending' });
     try {
       const body = this.payload();
-      const created = await firstValueFrom(
-        this.api.post<{ requestNumber?: unknown }>('consultations', body, { headers: { 'Idempotency-Key': this.keys.keyFor(body) } }),
+      const read = await firstValueFrom(
+        this.api.postRead<{ requestNumber?: unknown } | null>('consultations', body, { headers: { 'Idempotency-Key': this.keys.keyFor(body) } }),
       );
+      const created = read.body;
       const number = typeof created?.requestNumber === 'string' && DOCUMENT_NUMBER.test(created.requestNumber) ? created.requestNumber : '';
       this.requestNumber.set(number);
+      this.queued.set(read.queued);
       this.sent.set(true);
       this.status.set({ kind: 'sent' });
       afterNextRender(() => this.sentHeading()?.nativeElement.focus(), { injector: this.injector });

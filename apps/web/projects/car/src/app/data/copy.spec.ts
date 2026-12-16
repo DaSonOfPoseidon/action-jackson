@@ -1,7 +1,7 @@
 import { SITE_META } from '@aj/shared';
 import { ABOUT, ABOUT_META, BOOKING_FAQ, HOME, HOME_FAQS, HOME_META, NOT_FOUND, PLACEHOLDER, PRICE_LIST_FAQ, WHO_FAQ } from './copy';
-import { BOOKING } from './booking-copy';
-import { BOOK_PAGE, CONSULTATION, FIELDS, GET_STARTED_PAGE, MESSAGES, QUOTE, QUOTE_PAGE } from './form-copy';
+import { BOOKING, BOOKING_QUEUED } from './booking-copy';
+import { BOOK_PAGE, CONSULTATION, FIELDS, GET_STARTED_PAGE, MESSAGES, QUEUED, QUOTE, QUOTE_PAGE } from './form-copy';
 import { BOOKING_KINDS } from './options';
 import { SERVICES } from './services';
 import { breadcrumbList, faqPage, localBusiness, serviceSchema } from './structured-data';
@@ -30,7 +30,18 @@ describe('the car copy', () => {
     snapshotNote: [BOOKING.snapshotNote(null), BOOKING.snapshotNote('Monday, November 23, 2026 at 12:00 PM Central Time')],
   };
   const quote = { ...QUOTE, snapshotNote: [QUOTE.snapshotNote(null), QUOTE.snapshotNote('Monday, November 23, 2026 at 12:00 PM Central Time')] };
-  const forms = { GET_STARTED_PAGE, QUOTE_PAGE, BOOK_PAGE, FIELDS, messages, CONSULTATION, QUOTE: quote, booking };
+  // The words for a request the edge queued, called with sample values: with a kind and a time, with neither.
+  const queued = {
+    ...QUEUED,
+    booking: [
+      BOOKING_QUEUED.title,
+      BOOKING_QUEUED.received('Consultation, Monday, November 23, 2026, 9:00 AM Central Time'),
+      BOOKING_QUEUED.received(''),
+      BOOKING_QUEUED.notConfirmed(true),
+      BOOKING_QUEUED.notConfirmed(false),
+    ],
+  };
+  const forms = { GET_STARTED_PAGE, QUOTE_PAGE, BOOK_PAGE, FIELDS, messages, CONSULTATION, QUOTE: quote, booking, queued };
   const all = { HOME, HOME_META, HOME_FAQS, ABOUT, ABOUT_META, NOT_FOUND, forms };
 
   it('has no empty string', () => {
@@ -80,6 +91,23 @@ describe('the car copy', () => {
     const text = strings(booking).join(' ');
     expect(text).not.toMatch(/within|\d+ days|inbox|remind|e-?mail(ed)? (you|was|has been)|we('ll| will) (email|contact|call|text)|confirmation|discount|free/i);
     expect(booking.length).toBe('This install takes about 3 hours.');
+  });
+
+  // The queued words are the one place the copy promises an email, and only for when the booking system is back. They never say a time is booked
+  // or confirmed, and they keep the request apart from a booking: no number, no reference.
+  it('says of a queued request that it is received, not booked or confirmed, and promises an email only for when the system is back', () => {
+    expect(QUEUED.consultation).toBe("We have your request. Our booking system isn't answering right now, so we'll email you once it's back.");
+    expect(BOOKING_QUEUED.title).toBe('Request received');
+    expect(BOOKING_QUEUED.received('Consultation, Monday, November 23, 2026, 9:00 AM Central Time')).toBe(
+      'We have your booking request for Consultation, Monday, November 23, 2026, 9:00 AM Central Time.',
+    );
+    expect(BOOKING_QUEUED.received('')).toBe('We have your booking request.');
+    expect(BOOKING_QUEUED.notConfirmed(true)).toBe(
+      "This time isn't confirmed yet: our booking system isn't answering right now. We'll email you once it's back, to confirm it or to find another time.",
+    );
+    expect(BOOKING_QUEUED.notConfirmed(false)).toMatch(/^It isn't confirmed yet: /);
+    const text = strings(queued).join(' ').replace(/isn't confirmed yet/g, '').replace(/to confirm it/g, '');
+    expect(text).not.toMatch(/book(ed)?\b|confirm|reference|number/i);
   });
 
   it('has the labels of the error summary of the booking form in its copy', () => {

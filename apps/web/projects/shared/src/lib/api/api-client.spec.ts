@@ -251,7 +251,7 @@ describe('ApiClient', () => {
       expect(req.request.method).toBe('GET');
       expect(req.request.params.get('kind')).toBe('x');
       req.flush({ n: 1 });
-      expect(await result).toEqual({ body: { n: 1 }, fromSnapshot: false, asOf: null });
+      expect(await result).toEqual({ body: { n: 1 }, fromSnapshot: false, asOf: null, queued: false });
       expect(api.online()).toBe(true);
     });
 
@@ -307,7 +307,7 @@ describe('ApiClient', () => {
       const { api, http } = setup();
       const result = firstValueFrom(api.getRead('x'));
       http.expectOne('/api/lan/x').flush({ ok: true }, { headers: { 'X-Data-As-Of': value } });
-      expect(await result).toEqual({ body: { ok: true }, fromSnapshot: true, asOf: null });
+      expect(await result).toEqual({ body: { ok: true }, fromSnapshot: true, asOf: null, queued: false });
       expect(api.online()).toBe(false);
     });
 
@@ -330,6 +330,90 @@ describe('ApiClient', () => {
       const { api } = setup();
       expect(() => api.getRead('../x')).toThrow();
       expect(() => api.postRead('a//b', {})).toThrow();
+    });
+  });
+
+  describe('an answer the edge queued while the PC is down (X-Queued)', () => {
+    const queuedHeaders = { 'X-Queued': 'true', 'Cache-Control': 'no-store' };
+
+    it('is queued for a 202 with exactly X-Queued: true, and the banner goes on', async () => {
+      const { api, http } = setup();
+      const result = firstValueFrom(api.postRead<{ queued: boolean }>('consultations', { a: 1 }));
+      http.expectOne('/api/lan/consultations').flush({ queued: true }, { status: 202, statusText: 'Accepted', headers: queuedHeaders });
+      expect(await result).toEqual({ body: { queued: true }, fromSnapshot: false, asOf: null, queued: true });
+      expect(api.online()).toBe(false);
+    });
+
+    it('reads the header in any letter case', async () => {
+      const { api, http } = setup();
+      const result = firstValueFrom(api.postRead('appointments', {}));
+      http.expectOne('/api/lan/appointments').flush({ queued: true }, { status: 202, statusText: 'Accepted', headers: { 'x-queued': 'true' } });
+      expect((await result).queued).toBe(true);
+    });
+
+    it('is not queued for a 202 without the header, and the PC is still taken as up', async () => {
+      const { api, http } = setup();
+      const result = firstValueFrom(api.postRead('consultations', {}));
+      http.expectOne('/api/lan/consultations').flush({}, { status: 202, statusText: 'Accepted' });
+      expect((await result).queued).toBe(false);
+      expect(api.online()).toBe(true);
+    });
+
+    it.each([200, 201, 204])('is not queued for a %s that carries the header, but the banner goes on', async (status) => {
+      const { api, http } = setup();
+      const result = firstValueFrom(api.postRead('consultations', {}));
+      http.expectOne('/api/lan/consultations').flush(status === 204 ? null : {}, { status, statusText: 'x', headers: queuedHeaders });
+      expect((await result).queued).toBe(false);
+      expect(api.online()).toBe(false);
+    });
+
+    it.each([
+      ['false', 'false'],
+      ['upper case', 'True'],
+      ['a number', '1'],
+      ['an empty value', ''],
+      ['two values in one header', 'true, true'],
+      ['text around it', 'true x'],
+    ])('is not queued for a 202 whose header is %s, but the banner goes on', async (_name, value) => {
+      const { api, http } = setup();
+      const result = firstValueFrom(api.postRead('consultations', {}));
+      http.expectOne('/api/lan/consultations').flush({}, { status: 202, statusText: 'Accepted', headers: { 'X-Queued': value } });
+      expect((await result).queued).toBe(false);
+      expect(api.online()).toBe(false);
+    });
+
+    it('goes offline for a refusal the edge wrote (X-Queued: false), which is still an ApiProblem', async () => {
+      const { api, http } = setup();
+      const result = failure(firstValueFrom(api.postRead('appointments', {})));
+      http.expectOne('/api/lan/appointments').flush(problem(409, { detail: 'That time was just taken.' }), {
+        status: 409,
+        statusText: 'Conflict',
+        headers: { 'X-Queued': 'false', 'content-type': 'application/problem+json' },
+      });
+      expect((await result).status).toBe(409);
+      expect(api.online()).toBe(false);
+    });
+
+    it('is not queued for a read from the snapshot, and post and get give just the body', async () => {
+      const { api, http } = setup();
+      const read = firstValueFrom(api.getRead('availability'));
+      http.expectOne('/api/lan/availability').flush({}, { headers: { 'X-Data-As-Of': '2026-11-23T18:00:00Z' } });
+      expect((await read).queued).toBe(false);
+      const plain = firstValueFrom(api.post<{ queued: boolean }>('consultations', {}));
+      http.expectOne('/api/lan/consultations').flush({ queued: true }, { status: 202, statusText: 'Accepted', headers: queuedHeaders });
+      expect(await plain).toEqual({ queued: true });
+      expect(api.online()).toBe(false);
+    });
+
+    it('comes back online with the next answer of the PC', async () => {
+      const { api, http } = setup();
+      const first = firstValueFrom(api.postRead('consultations', {}));
+      http.expectOne('/api/lan/consultations').flush({ queued: true }, { status: 202, statusText: 'Accepted', headers: queuedHeaders });
+      await first;
+      const next = firstValueFrom(api.get('x'));
+      http.expectOne('/api/lan/x').flush({});
+      await next;
+      expect(api.online()).toBe(true);
     });
   });
 

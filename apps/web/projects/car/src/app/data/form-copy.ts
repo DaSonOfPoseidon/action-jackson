@@ -75,6 +75,12 @@ export const CONSULTATION = {
   home: 'Back to the home page',
 } as const;
 
+// What a form says when the edge kept the request while the PC is down (an answer queued with X-Queued: true). It is the one place the car copy
+// promises an email, and only for the day the booking system is back: copy.spec.ts holds these words, and the other copy to its own rule.
+export const QUEUED = {
+  consultation: "We have your request. Our booking system isn't answering right now, so we'll email you once it's back.",
+} as const;
+
 export const QUOTE = {
   title: 'Quote request',
   servicesLegend: 'What do you want done?',
