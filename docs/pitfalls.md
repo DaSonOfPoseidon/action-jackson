@@ -53,7 +53,7 @@ Tests of one class share a database (`IClassFixture<TestDatabase>`) and xUnit do
 
 ## A query window built from a date before the date is checked
 
-`date.AddDays(-1)` runs before the rules check the date, so `0001-01-01` or `9999-12-31` overflows and answers 500 instead of 400. Check that every request date is compared with its allowed range before any arithmetic, lock or query uses it. Bit: `server/src/ActionJackson.Api/Business/AppointmentBooking.cs`.
+`date.AddDays(-1)` runs before the rules check the date, so `0001-01-01` or `9999-12-31` overflows and answers 500 instead of 400. Check that every request date is compared with its allowed range before any arithmetic, lock or query uses it. Bit: `server/src/ActionJackson.Api/Business/AppointmentBooking.cs`; the edge's queue row took `EndsAt` of `9999-12-31` before its rules ran (PR #139).
 
 ## A receipt checked under some locks but not the one that orders its requests
 

@@ -51,6 +51,7 @@ internal sealed class OfflineReplayer : IDisposable
     private readonly QueueStore queue;
     private readonly ApiHealth health;
     private readonly SnapshotRefresher refresher;
+    private readonly SnapshotStore snapshots;
     private readonly TimeProvider clock;
     private readonly ILogger<OfflineReplayer> logger;
     private readonly HttpClient client;
@@ -67,6 +68,7 @@ internal sealed class OfflineReplayer : IDisposable
         QueueStore queue,
         ApiHealth health,
         SnapshotRefresher refresher,
+        SnapshotStore snapshots,
         TimeProvider clock,
         ILogger<OfflineReplayer> logger)
     {
@@ -74,6 +76,7 @@ internal sealed class OfflineReplayer : IDisposable
         this.queue = queue;
         this.health = health;
         this.refresher = refresher;
+        this.snapshots = snapshots;
         this.clock = clock;
         this.logger = logger;
         client = BackgroundHttp.Create(settings, Timeout.InfiniteTimeSpan);
@@ -91,7 +94,7 @@ internal sealed class OfflineReplayer : IDisposable
         {
             try
             {
-                queue.DeleteOld(clock.GetUtcNow());
+                DeleteOld();
                 if (!health.IsDown && queue.AnyDue(clock.GetUtcNow()))
                 {
                     await RunPassAsync(stoppingToken);
@@ -118,6 +121,10 @@ internal sealed class OfflineReplayer : IDisposable
             }
         }
     }
+
+    // Clears and deletes what was answered more than 48 hours ago (QueueStore.DeleteOld has the rule). The snapshot held, usable or not, is
+    // what tells whether the API's bookings are in it: a booked time stays held until one made 5 minutes after its answer is held.
+    public void DeleteOld() => queue.DeleteOld(clock.GetUtcNow(), snapshots.Current?.AsOf);
 
     // One pass over the requests that are due. Public so a test can drive it.
     public async Task<ReplayPass> RunPassAsync(CancellationToken cancellationToken)

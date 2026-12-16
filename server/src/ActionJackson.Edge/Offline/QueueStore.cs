@@ -12,8 +12,9 @@ internal enum QueuedKind
     Booking,
 }
 
-// A request the edge told "received" while the PC was down. It leaves the table (after 48 hours) only once the API has booked it, or
-// kept its refusal for the admin: Done and Refused. Pending is every other state, a request that is waiting.
+// A request the edge told "received" while the PC was down. It leaves the table only once the API has booked it, or kept its refusal for
+// the admin (Done and Refused), and then 48 hours after that, or later for a booked time no snapshot has caught up with (QueueStore.DeleteOld).
+// Pending is every other state, a request that is waiting.
 internal enum QueueState
 {
     Pending,
@@ -90,18 +91,21 @@ internal sealed record Admission(AdmissionKind Kind, QueuedAnswer? Existing = nu
 // lock as the insert, so two requests that cannot both be taken in are never both told "received". Every write takes the lock; a read of
 // held times (the availability list) takes none, since WAL readers see a committed state.
 //
-// What a row keeps of a customer is the email and the quote number, until it is deleted 48 hours after it was answered (they are what the
-// 24-hour rule and the cooldown ask). The body, the client's address and the user agent go the moment it is answered (the table's CHECKs).
+// What a row keeps of a customer is the email and the quote number, for 48 hours after it was answered (they are what the 24-hour rule and
+// the cooldown ask: a day at most). The body, the client's address and the user agent go the moment it is answered (the table's CHECKs).
+// Then the row is deleted, unless it still holds a booked time (below): it then stays with the email and the quote number cleared, and is
+// deleted when it no longer does, so what identifies the customer is gone at 48 hours however long the time is held.
 internal sealed class QueueStore
 {
     // The most unsent requests the queue takes: a request that would be the next is the 503 it always was.
     internal const int MaxUnsent = 500;
 
-    // How long a row stays after it was answered: a retry of its key is answered from it, and its email is what the 24-hour rule asks.
+    // How long a row keeps its email and quote number after it was answered, and how long at least it stays: a retry of its key is answered
+    // from it, and its email is what the 24-hour rule asks.
     internal static readonly TimeSpan KeepAnswered = TimeSpan.FromHours(48);
 
     // A booked time stays held after the API's 201 until a snapshot at least this much later than the answer holds it (the edge's clock and
-    // the API's differ by about this much at most).
+    // the API's differ by about this much at most), or until its end has passed.
     internal static readonly TimeSpan HoldAfterAnswer = TimeSpan.FromMinutes(5);
 
     // The wait after the nth failed send, doubled each time, from 1 minute to 60.
@@ -196,7 +200,7 @@ internal sealed class QueueStore
         }
     }
 
-    // What the key's row remembers, or null when it has none (it never had one, or it was deleted 48 hours after it was answered).
+    // What the key's row remembers, or null when it has none (it never had one, or it was deleted: 48 hours after it was answered, or later while it held a booked time).
     public QueuedAnswer? Find(string key)
     {
         if (!database.Persistent)
@@ -209,9 +213,10 @@ internal sealed class QueueStore
     }
 
     // The times the queue holds for a site: its unsent bookings, and the ones the API booked (a 201 Scheduled) until a snapshot as of
-    // `asOf` can be taken to know them, which is one at least HoldAfterAnswer after the answer. The availability list and the intake of
-    // a booking both subtract these from what the snapshot offers. A NeedsReview or refused request holds nothing.
-    public IReadOnlyList<BookedSlot> HeldTimes(Site site, DateTimeOffset asOf)
+    // `asOf` can be taken to know them, which is one at least HoldAfterAnswer after the answer, or until their end has passed (`now`). The
+    // availability list and the intake of a booking both subtract these from what the snapshot offers. A NeedsReview or refused request
+    // holds nothing.
+    public IReadOnlyList<BookedSlot> HeldTimes(Site site, DateTimeOffset asOf, DateTimeOffset now)
     {
         if (!database.Persistent)
         {
@@ -219,7 +224,7 @@ internal sealed class QueueStore
         }
 
         using var connection = database.Open();
-        return new QueueView(connection).Held(site, asOf);
+        return new QueueView(connection).Held(site, asOf, now);
     }
 
     // The unsent request count (waiting), for the 500 limit.
@@ -341,8 +346,12 @@ internal sealed class QueueStore
         }
     }
 
-    // Deletes the rows that were answered more than KeepAnswered ago. Never a waiting one. Returns how many.
-    public int DeleteOld(DateTimeOffset now)
+    // What happens to a row 48 hours after it was answered, in one transaction. Its email and quote number are cleared, always: they are
+    // what identifies the customer, and nothing reads them after a day. The row is deleted unless it still holds a booked time: a `Scheduled`
+    // booking the API took, until a snapshot at least HoldAfterAnswer after the answer is held (`snapshotAsOf`, null with none held at all:
+    // then it is held, however long that takes) or until its end has passed. Deleting it earlier would let the API's booking be offered and
+    // taken again while the API is down and no snapshot knows it. Never a waiting one. Returns how many rows were deleted.
+    public int DeleteOld(DateTimeOffset now, DateTimeOffset? snapshotAsOf)
     {
         if (!database.Persistent)
         {
@@ -352,11 +361,38 @@ internal sealed class QueueStore
         lock (gate)
         {
             using var connection = database.Open(durable: true);
-            using var command = connection.CreateCommand();
-            command.CommandText = "DELETE FROM queue WHERE state <> 'pending' AND answered_at < $cutoff";
-            command.Parameters.AddWithValue("$cutoff", Stamp(now - KeepAnswered));
-            return command.ExecuteNonQuery();
+            using var transaction = connection.BeginTransaction();
+            var cutoff = Stamp(now - KeepAnswered);
+
+            using var clear = connection.CreateCommand();
+            clear.Transaction = transaction;
+            clear.CommandText = """
+                UPDATE queue SET email = NULL, quote_number = NULL
+                WHERE state <> 'pending' AND answered_at < $cutoff AND (email IS NOT NULL OR quote_number IS NOT NULL)
+                """;
+            clear.Parameters.AddWithValue("$cutoff", cutoff);
+            clear.ExecuteNonQuery();
+
+            using var delete = connection.CreateCommand();
+            delete.Transaction = transaction;
+            delete.CommandText = $"DELETE FROM queue WHERE state <> 'pending' AND answered_at < $cutoff AND NOT {HoldsItsTime}";
+            delete.Parameters.AddWithValue("$cutoff", cutoff);
+            BindHold(delete, now, snapshotAsOf);
+            var deleted = delete.ExecuteNonQuery();
+            transaction.Commit();
+            return deleted;
         }
+    }
+
+    // A row that is done as a booked time that is still held: `Scheduled`, its end ahead ($now), and no snapshot known to have it ($after
+    // is the latest answer time such a snapshot's as-of covers, or NULL when none is held). Held and DeleteOld ask the same thing.
+    private const string HoldsItsTime =
+        "(kind = 'booking' AND state = 'done' AND IFNULL(appointment_status, '') = 'Scheduled' AND IFNULL(ends_at, '') > $now AND ($after IS NULL OR answered_at > $after))";
+
+    private static void BindHold(SqliteCommand command, DateTimeOffset now, DateTimeOffset? snapshotAsOf)
+    {
+        command.Parameters.AddWithValue("$now", Stamp(now));
+        command.Parameters.AddWithValue("$after", snapshotAsOf is { } asOf ? Stamp(asOf - HoldAfterAnswer) : DBNull.Value);
     }
 
     internal static string KindText(QueuedKind kind) => kind == QueuedKind.Consultation ? "consultation" : "booking";
@@ -412,17 +448,16 @@ internal sealed class QueueStore
                 "SELECT COUNT(*) FROM queue WHERE site = $site AND quote_number = $quote AND kind = 'booking' AND state = 'pending'",
                 [("$site", site.Schema()), ("$quote", quoteNumber)]) > 0;
 
-        public IReadOnlyList<BookedSlot> Held(Site site, DateTimeOffset asOf)
+        public IReadOnlyList<BookedSlot> Held(Site site, DateTimeOffset asOf, DateTimeOffset now)
         {
             using var command = connection.CreateCommand();
-            command.CommandText = """
+            command.CommandText = $"""
                 SELECT starts_at, ends_at, appointment_kind FROM queue
-                WHERE site = $site AND kind = 'booking' AND starts_at IS NOT NULL
-                    AND (state = 'pending' OR (state = 'done' AND appointment_status = 'Scheduled' AND answered_at > $after))
+                WHERE site = $site AND kind = 'booking' AND starts_at IS NOT NULL AND (state = 'pending' OR {HoldsItsTime})
                 ORDER BY id
                 """;
             command.Parameters.AddWithValue("$site", site.Schema());
-            command.Parameters.AddWithValue("$after", Stamp(asOf - HoldAfterAnswer));
+            BindHold(command, now, asOf);
             using var reader = command.ExecuteReader();
             var held = new List<BookedSlot>();
             while (reader.Read())

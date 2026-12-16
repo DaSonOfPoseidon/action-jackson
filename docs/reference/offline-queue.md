@@ -27,13 +27,13 @@ request leaves the disk only when the API has booked it or kept its refusal.** C
   has `X-Queued: false`. **The API's mail library refuses a few addresses the validator takes** (`PublicForms.CheckRecipient`, not in Core): such a request is taken in and the
   API keeps its refusal for the admin. A queued request's email, quote number and times have no effect on the other site.
 - **Held times.** A queued booking holds its time while it is unsent, and after the API's 201 `Scheduled` until a snapshot whose `asOf` is at least 5 minutes after the answer is
-  held (the two clocks differ). `NeedsReview` and refused ones hold none. The offline availability list (`OfflineReads.AvailabilityList`) leaves out the same times
+  held (the two clocks differ), or until its end has passed. `NeedsReview` and refused ones hold none. The offline availability list (`OfflineReads.AvailabilityList`) leaves out the same times
   (`HeldTimes.Rules`), so a page never offers a time the intake refuses. A live availability answer (the API up) does not know the times of requests still waiting: one of
   those can be chosen and then be a 409 at the replay, which is a kept refusal.
 - **The row** (`queue`): id, the key (unique), site, kind, the request hash, the body (the exact bytes), the normalised email, the quote number, the appointment kind, start and
   end, the client address and user agent, when it was received, `state` (`pending`, `done`, `refused`), attempts, when it is next due, when it was answered, the answer's status
   and a booking's status. Every write is committed with `PRAGMA synchronous=FULL` before the 202 (in WAL a lower level can lose a committed row at a power cut). Check
-  constraints hold the promises: a row that is not waiting has no body, address or user agent, and one that waits has all three. The user agent is printable ASCII, cut at 200
+  constraints hold the promises: a row that is not waiting has no body, address or user agent, and one that waits has all three and its email (the email is `NULL` only once cleared, 48 hours after the answer). The user agent is printable ASCII, cut at 200
   (Kestrel takes bytes `HttpClient` refuses to send, and a row that could not be sent would never leave).
 - **The replay** (`OfflineReplayer`, the third loop of `OfflineWorker`): when the breaker turns Up (`ApiHealth.CameUp`), at start, and every `Edge:HealthInterval` while
   something is due. A pass sends the due rows one at a time, oldest first, with the stored bytes, `Content-Type: application/json`, `X-Edge-Key`, `X-Client-IP` (the original),
@@ -46,9 +46,13 @@ request leaves the disk only when the API has booked it or kept its refusal.** C
   If the edge's clock is over 5 minutes ahead of the API's, the API takes the replay for an ordinary request: its refusals have no kept header, and the row stays (a 201 is still a 201).
 - **Safe to repeat.** The API's receipt for the key answers a second send with the first answer, so an edge killed between the API's 201 and its own update, a restart with rows
   waiting, and a visitor's retry that arrives while the row is being replayed are one booking. The API never deletes a receipt (`docs/reference/telemetry.md` › Retention): the edge sends a row again for as long as it has no answer recorded, and a receipt deleted after a long outage would make a second one.
-- **Every path on which a row leaves the queue:** `QueueStore.Answer` (`done` on a 201, `refused` on a kept 4xx: the row stays 48 hours, its body, address and user agent gone at once), and
-  `QueueStore.DeleteOld` (only rows that are not waiting and were answered more than 48 hours ago; until then the key answers a late retry and the email feeds the 24 hours). Nothing
-  deletes a waiting row.
+- **Every path on which a row leaves the queue:** `QueueStore.Answer` (`done` on a 201, `refused` on a kept 4xx: its body, address and user agent gone at once) and
+  `QueueStore.DeleteOld` (only rows that are not waiting and were answered more than 48 hours ago; until then the key answers a late retry and the email feeds the 24 hours, which
+  look back a day at most). At 48 hours the row's **email and quote number are always cleared**, so nothing that identifies the customer outlives it. The row is then deleted,
+  **unless it still holds a time**: a `Scheduled` booking whose end is ahead and for which no snapshot is held that is as of 5 minutes or more after its answer (the same test as
+  Held times, above; with no snapshot held at all it holds). That row stays, with the key, the hash and the times only, until such a snapshot is held or its end has passed, so a
+  booking the API took while the edge's snapshot could not know it is never offered and taken twice, however long the API stays down. A `NeedsReview` or refused row, and a
+  consultation, hold nothing and go at 48 hours. The loop runs it before every pass (`OfflineReplayer.DeleteOld`, with the snapshot held, usable or not). Nothing deletes a waiting row.
 - **For the admin's page of refusals (the next unit):** a refusal is kept only for a request the customer was told "received" for, and the page is the only place they hear back, so
   every one needs an answer by hand. What lands there from this queue: a booking whose quote does not exist (404, the common one, since the edge cannot know), one for a quote that
   cannot be booked, a second one within 24 hours or for a quote that already has an appointment (409, 429: the edge checks them against its own queue only), a 400 the

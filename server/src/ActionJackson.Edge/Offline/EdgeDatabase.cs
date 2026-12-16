@@ -22,7 +22,9 @@ internal sealed class EdgeDatabase
             "CREATE TABLE snapshot (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, as_of TEXT NOT NULL, fetched_at TEXT NOT NULL)"),
 
         // The queue of requests taken in while the PC was down (QueueStore has what each column is for). The CHECKs hold the promises the
-        // code makes: a request that is not waiting any more keeps no body, address or user agent, and one that waits has its body.
+        // code makes: a request that is not waiting any more keeps no body, address or user agent, and one that waits has them and its
+        // email. The email and the quote number are cleared (NULL) 48 hours after the answer from a row that stays only to hold a booked
+        // time until a snapshot has it.
         connection => Execute(
             connection,
             """
@@ -33,7 +35,7 @@ internal sealed class EdgeDatabase
                 kind TEXT NOT NULL CHECK (kind IN ('consultation', 'booking')),
                 request_hash TEXT NOT NULL,
                 body BLOB,
-                email TEXT NOT NULL,
+                email TEXT,
                 quote_number TEXT,
                 appointment_kind TEXT,
                 starts_at TEXT,
@@ -49,6 +51,7 @@ internal sealed class EdgeDatabase
                 appointment_status TEXT,
                 CHECK (state = 'pending' OR (body IS NULL AND client_ip IS NULL AND user_agent IS NULL)),
                 CHECK (state <> 'pending' OR (body IS NOT NULL AND client_ip IS NOT NULL AND user_agent IS NOT NULL)),
+                CHECK (state <> 'pending' OR email IS NOT NULL),
                 CHECK (state = 'pending' OR answered_at IS NOT NULL)
             );
             CREATE INDEX queue_due ON queue (state, next_attempt_at);

@@ -184,7 +184,23 @@ public sealed class QueueStoreTests : IDisposable
         Assert.Equal(AdmissionKind.Unavailable, store.Admit(Row(), Allow).Kind);
         Assert.Null(store.NextDue(Now, 0));
         Assert.False(store.AnyDue(Now));
-        Assert.Empty(store.HeldTimes(Site.Lan, Now));
+        Assert.Empty(store.HeldTimes(Site.Lan, Now, Now));
+    }
+
+    [Fact]
+    public void A_waiting_request_must_have_its_email_and_an_answered_one_may_have_none()
+    {
+        var store = Open();
+        var waiting = store.Admit(Row(), Allow).Id;
+        var answered = store.Admit(Row(email: "b@example.test"), Allow).Id;
+        store.Answer(answered, QueueState.Done, Now, 201, null);
+
+        using var connection = Raw();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"UPDATE queue SET email = NULL WHERE id = {waiting}";
+        Assert.Throws<SqliteException>(() => command.ExecuteNonQuery());
+        command.CommandText = $"UPDATE queue SET email = NULL WHERE id = {answered}";
+        Assert.Equal(1, command.ExecuteNonQuery());
     }
 
     [Fact]
@@ -245,13 +261,118 @@ public sealed class QueueStoreTests : IDisposable
         store.Answer(old, QueueState.Done, Now.AddHours(-48).AddSeconds(-1), 201, null);
         store.Answer(recent, QueueState.Refused, Now.AddHours(-48).AddSeconds(1), 400, null);
 
-        Assert.Equal(1, store.DeleteOld(Now));
+        Assert.Equal(1, store.DeleteOld(Now, null));
 
         Assert.Equal(0, Count($"SELECT COUNT(*) FROM queue WHERE id = {old}"));
         Assert.Equal(1, Count($"SELECT COUNT(*) FROM queue WHERE id = {recent}"));
         Assert.Equal(1, Count($"SELECT COUNT(*) FROM queue WHERE id = {waiting}"));
-        Assert.Equal(1, store.DeleteOld(Now.AddYears(1)));
+        Assert.Equal(1, store.DeleteOld(Now.AddYears(1), null));
         Assert.Equal(1, Count($"SELECT COUNT(*) FROM queue WHERE id = {waiting}"));
+    }
+
+    // A booked row (the API's 201 Scheduled) answered `ago` before Now, whose appointment starts `startsIn` after Now.
+    private long Booked(QueueStore store, TimeSpan ago, TimeSpan startsIn, string email = "a@example.test", string quote = "11111111", string status = "Scheduled")
+    {
+        var id = store.Admit(
+            Row(kind: QueuedKind.Booking, quote: quote, appointmentKind: "survey", starts: Now + startsIn, email: email, received: Now - ago - TimeSpan.FromMinutes(10)),
+            Allow).Id;
+        store.Answer(id, QueueState.Done, Now - ago, 201, status);
+        return id;
+    }
+
+    [Fact]
+    public void A_booked_time_no_snapshot_has_caught_up_with_is_not_deleted_at_48_hours_and_a_snapshot_five_minutes_after_the_answer_lets_it_go()
+    {
+        var store = Open();
+        var answeredAgo = TimeSpan.FromHours(100);
+        var id = Booked(store, answeredAgo, TimeSpan.FromDays(20));
+        var answered = Now - answeredAgo;
+
+        // With no snapshot held, and with one made before the answer, or a tick short of five minutes after it: it still holds its time.
+        Assert.Equal(0, store.DeleteOld(Now, null));
+        Assert.Equal(0, store.DeleteOld(Now, answered.AddMinutes(-3)));
+        Assert.Equal(0, store.DeleteOld(Now, answered.AddMinutes(5).AddTicks(-1)));
+        Assert.Single(store.HeldTimes(Site.Lan, answered.AddMinutes(5).AddTicks(-1), Now));
+        Assert.Equal(1, Count($"SELECT COUNT(*) FROM queue WHERE id = {id}"));
+
+        // One as of five minutes after the answer holds it itself: the row goes (the same moment HeldTimes stops listing it).
+        Assert.Empty(store.HeldTimes(Site.Lan, answered.AddMinutes(5), Now));
+        Assert.Equal(1, store.DeleteOld(Now, answered.AddMinutes(5)));
+        Assert.Equal(0, Count($"SELECT COUNT(*) FROM queue WHERE id = {id}"));
+    }
+
+    [Fact]
+    public void A_row_that_stays_for_its_time_has_no_email_and_no_quote_number_after_48_hours_and_still_answers_its_key()
+    {
+        var store = Open();
+        var key = Guid.NewGuid().ToString("D");
+        var id = store.Admit(
+            Row(key: key, kind: QueuedKind.Booking, quote: "11111111", appointmentKind: "survey", starts: Now.AddDays(20), hash: "the-hash"), Allow).Id;
+        store.Answer(id, QueueState.Done, Now.AddHours(-48).AddSeconds(1), 201, "Scheduled");
+
+        // Inside 48 hours the email still feeds the 24-hour rule.
+        Assert.Equal(0, store.DeleteOld(Now, null));
+        Assert.Equal("a@example.test", Text("SELECT email FROM queue"));
+        Assert.Equal("11111111", Text("SELECT quote_number FROM queue"));
+
+        store.DeleteOld(Now.AddSeconds(2), null);
+
+        Assert.Equal(1, Count("SELECT COUNT(*) FROM queue WHERE email IS NULL AND quote_number IS NULL AND body IS NULL AND client_ip IS NULL AND user_agent IS NULL"));
+        var answer = store.Find(key)!;
+        Assert.Equal("the-hash", answer.RequestHash);
+        Assert.Equal(Now.AddDays(20), answer.StartsAt);
+        Assert.Equal("survey", answer.AppointmentKind);
+    }
+
+    [Fact]
+    public void A_cleared_row_is_what_the_cooldown_and_the_24_hour_rule_never_look_at_because_they_look_back_a_day_at_most()
+    {
+        var store = Open();
+        Booked(store, TimeSpan.FromHours(49), TimeSpan.FromDays(20));
+        store.DeleteOld(Now, null);
+
+        store.Admit(Row(email: "z@example.test"), view =>
+        {
+            Assert.False(view.BookingBookedSince(Site.Lan, "a@example.test", Now - PublicRefusals.BookingInterval));
+            Assert.False(view.ConsultationSince(Site.Lan, "a@example.test", Now - PublicRefusals.ConsultationCooldown));
+            Assert.False(view.QuoteUnsent(Site.Lan, "11111111"));
+            return null;
+        });
+    }
+
+    [Fact]
+    public void A_booked_time_is_deleted_once_its_end_has_passed_whatever_the_snapshot_and_a_booking_still_ahead_is_not()
+    {
+        var store = Open();
+        var past = Booked(store, TimeSpan.FromHours(100), TimeSpan.FromDays(-3), quote: "11111111");
+        var running = Booked(store, TimeSpan.FromHours(100), -TimeSpan.FromHours(1), email: "b@example.test", quote: "22222222");
+        var ahead = Booked(store, TimeSpan.FromHours(100), TimeSpan.FromHours(1), email: "c@example.test", quote: "33333333");
+
+        // The survey is two hours: the one that started an hour ago still has an hour to run.
+        Assert.Equal(1, store.DeleteOld(Now, null));
+        Assert.Equal(0, Count($"SELECT COUNT(*) FROM queue WHERE id = {past}"));
+        Assert.Equal(2, Count($"SELECT COUNT(*) FROM queue WHERE id IN ({running}, {ahead})"));
+        Assert.Equal(1, store.DeleteOld(Now.AddHours(1), null));
+        Assert.Equal(0, Count($"SELECT COUNT(*) FROM queue WHERE id = {running}"));
+        // The one ahead still holds its time for a snapshot made before its answer, and the ended ones no longer list as held.
+        Assert.Single(store.HeldTimes(Site.Lan, Now.AddHours(-101), Now.AddHours(1)));
+    }
+
+    [Fact]
+    public void A_review_a_refusal_and_a_consultation_hold_nothing_so_they_go_at_48_hours_with_no_snapshot()
+    {
+        var store = Open();
+        Booked(store, TimeSpan.FromHours(49), TimeSpan.FromDays(20), email: "a@example.test", quote: "11111111", status: "NeedsReview");
+        var refused = store.Admit(Row(kind: QueuedKind.Booking, quote: "22222222", appointmentKind: "survey", starts: Now.AddDays(21), email: "b@example.test"), Allow).Id;
+        store.Answer(refused, QueueState.Refused, Now.AddHours(-49), 404, null);
+        var consultation = store.Admit(Row(email: "c@example.test"), Allow).Id;
+        store.Answer(consultation, QueueState.Done, Now.AddHours(-49), 201, null);
+        var waiting = store.Admit(Row(kind: QueuedKind.Booking, quote: "44444444", appointmentKind: "survey", starts: Now.AddDays(22), email: "d@example.test", received: Now.AddDays(-30)), Allow).Id;
+
+        Assert.Equal(3, store.DeleteOld(Now, null));
+
+        Assert.Equal([waiting], Enumerable.Range(1, 10).Where(i => Count($"SELECT COUNT(*) FROM queue WHERE id = {i}") == 1).Select(i => (long)i));
+        Assert.Equal("d@example.test", Text("SELECT email FROM queue"));
     }
 
     [Fact]
@@ -407,9 +528,9 @@ public sealed class QueueStoreTests : IDisposable
         var start = Now.AddDays(2);
         store.Admit(Row(kind: QueuedKind.Booking, quote: "11111111", appointmentKind: "whole-home-install", starts: start, length: TimeSpan.FromHours(12)), Allow);
 
-        var held = Assert.Single(store.HeldTimes(Site.Lan, Now));
+        var held = Assert.Single(store.HeldTimes(Site.Lan, Now, Now));
         Assert.Equal(new BookedSlot(start, start.AddHours(12), "whole-home-install"), held);
-        Assert.Empty(store.HeldTimes(Site.Car, Now));
+        Assert.Empty(store.HeldTimes(Site.Car, Now, Now));
     }
 
     [Fact]
@@ -425,12 +546,12 @@ public sealed class QueueStoreTests : IDisposable
         store.Answer(refused, QueueState.Refused, answered, 404, null);
 
         // A snapshot made before the answer, at it, and one tick short of five minutes after it still lacks the booking.
-        Assert.Single(store.HeldTimes(Site.Lan, answered.AddMinutes(-3)));
-        Assert.Single(store.HeldTimes(Site.Lan, answered));
-        Assert.Single(store.HeldTimes(Site.Lan, answered.AddMinutes(5).AddTicks(-1)));
+        Assert.Single(store.HeldTimes(Site.Lan, answered.AddMinutes(-3), answered));
+        Assert.Single(store.HeldTimes(Site.Lan, answered, answered));
+        Assert.Single(store.HeldTimes(Site.Lan, answered.AddMinutes(5).AddTicks(-1), answered));
 
         // One as of five minutes after the answer has it.
-        Assert.Empty(store.HeldTimes(Site.Lan, answered.AddMinutes(5)));
+        Assert.Empty(store.HeldTimes(Site.Lan, answered.AddMinutes(5), answered));
     }
 
     [Fact]

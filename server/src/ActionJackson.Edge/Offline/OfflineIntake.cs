@@ -280,7 +280,7 @@ internal sealed class OfflineIntake(
         }
 
         var options = SiteOptions.BookingFor(write.Site);
-        var rules = HeldTimes.Rules(snapshot!, write.Site, view.Held(write.Site, snapshot!.AsOf), now);
+        var rules = HeldTimes.Rules(snapshot!, write.Site, view.Held(write.Site, snapshot!.AsOf, now), now);
         var check = rules.Check(booking.Date, booking.Time, booking.Kind, booking.Duration);
         return PublicRefusals.ForTime(check, options.Limits.DaysAhead);
     }

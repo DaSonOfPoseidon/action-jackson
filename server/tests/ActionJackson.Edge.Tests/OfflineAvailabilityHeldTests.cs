@@ -9,12 +9,12 @@ namespace ActionJackson.Edge.Tests;
 // The availability list offered while the PC is down leaves out the times the queue holds, so it never offers one the intake refuses.
 public class OfflineAvailabilityHeldTests
 {
-    private static async Task<string[]> StartsAsync(QueueRig rig, Site site)
+    private static async Task<string[]> StartsAsync(QueueRig rig, Site site, string date = "2026-11-24")
     {
         var host = site == Site.Car ? QueueRig.Car : QueueRig.Lan;
         var kind = site == Site.Car ? "car-consult" : "survey";
         using var response = await rig.Host.Client.SendAsync(
-            rig.Host.Request(HttpMethod.Get, $"/api/{site.Schema()}/availability?from=2026-11-24&to=2026-11-24&kind={kind}", host, rig.NewClient()));
+            rig.Host.Request(HttpMethod.Get, $"/api/{site.Schema()}/availability?from={date}&to={date}&kind={kind}", host, rig.NewClient()));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var days = (await QueueRig.JsonOf(response)).GetProperty("days");
         return days.GetArrayLength() == 0 ? [] : [.. days[0].GetProperty("starts").EnumerateArray().Select(e => e.GetString()!)];
@@ -72,6 +72,52 @@ public class OfflineAvailabilityHeldTests
         await rig.Host.Refresher.RefreshAsync(CancellationToken.None);
 
         Assert.Contains("09:00", await StartsAsync(rig, Site.Lan));
+    }
+
+    // The API booked it and then went down again, and no snapshot has been fetched since: the booking is in the API's database and not in the
+    // snapshot, so the queue's row is the only thing that keeps the time from being offered and taken twice, however long that lasts.
+    [Fact]
+    public async Task A_booked_time_no_snapshot_knows_is_still_held_after_48_hours_in_the_list_and_in_the_intake_and_a_newer_snapshot_releases_it()
+    {
+        await using var rig = await QueueRig.StartAsync();
+        using var booked = await rig.Book(Site.Lan, "a@example.test", quote: "11111111", date: "2026-12-21", time: "09:00");
+        Assert.Equal(HttpStatusCode.Accepted, booked.StatusCode);
+        var id = Convert.ToInt64(rig.Rows()[0]["id"]);
+        var answered = rig.Time.GetUtcNow();
+        rig.Queue.Answer(id, QueueState.Done, answered, 201, "Scheduled");
+
+        rig.Time.Advance(TimeSpan.FromHours(49));
+        rig.Replayer.DeleteOld();
+
+        var row = Assert.Single(rig.Rows());
+        Assert.Null(row["email"]);
+        Assert.Null(row["quote_number"]);
+        Assert.DoesNotContain("09:00", await StartsAsync(rig, Site.Lan, "2026-12-21"));
+        using var taken = await rig.Book(Site.Lan, "b@example.test", quote: "22222222", date: "2026-12-21", time: "09:00");
+        Assert.Equal(HttpStatusCode.Conflict, taken.StatusCode);
+
+        // A snapshot as of five minutes after the answer holds the booking itself: the row has nothing left to keep and goes at the next pass.
+        var snapshot = Snaps.Sample(asOf: answered.AddMinutes(5));
+        rig.Api.Text = () => snapshot.ToJson();
+        await rig.Host.Refresher.RefreshAsync(CancellationToken.None);
+        rig.Replayer.DeleteOld();
+
+        Assert.Empty(rig.Rows());
+    }
+
+    [Fact]
+    public async Task A_past_appointments_row_is_deleted_at_48_hours_with_no_newer_snapshot()
+    {
+        await using var rig = await QueueRig.StartAsync();
+        using var booked = await rig.Book(Site.Lan, "a@example.test", quote: "11111111", date: "2026-11-24", time: "09:00");
+        var id = Convert.ToInt64(rig.Rows()[0]["id"]);
+        rig.Queue.Answer(id, QueueState.Done, rig.Time.GetUtcNow(), 201, "Scheduled");
+
+        // Two days later it is Wednesday 25 November evening: the survey of Tuesday 24 November is over.
+        rig.Time.Advance(TimeSpan.FromHours(49));
+        rig.Replayer.DeleteOld();
+
+        Assert.Empty(rig.Rows());
     }
 
     [Fact]
