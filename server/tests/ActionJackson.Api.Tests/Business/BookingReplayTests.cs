@@ -77,6 +77,7 @@ public class BookingReplayTests(TestDatabase database) : IClassFixture<TestDatab
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var body = await FormsHost.Json(response);
         Assert.Equal("Scheduled", body.GetProperty("status").GetString());
+        Assert.Empty(FormsHost.KeptValues(response));
         Assert.Equal(quote.Number, body.GetProperty("reference").GetString());
         var appointment = Assert.Single(await AppointmentsOf(quote));
         Assert.Equal(AppointmentStatus.Scheduled, appointment.Status);
@@ -105,6 +106,7 @@ public class BookingReplayTests(TestDatabase database) : IClassFixture<TestDatab
 
         var problem = await FormsHost.AssertProblem(response, HttpStatusCode.BadRequest);
         Assert.True(problem.GetProperty("errors").TryGetProperty("Idempotency-Key", out _));
+        Assert.Equal(["true"], FormsHost.KeptValues(response));
         Assert.Empty(await AppointmentsOf(quote));
         var row = Assert.Single(await Refusals(email: quote.Email));
         Assert.Equal("booking", row.Kind);
@@ -150,6 +152,7 @@ public class BookingReplayTests(TestDatabase database) : IClassFixture<TestDatab
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var answer = await FormsHost.Json(response);
         Assert.Equal("NeedsReview", answer.GetProperty("status").GetString());
+        Assert.Empty(FormsHost.KeptValues(response));
         Assert.Equal(quote.Number, answer.GetProperty("reference").GetString());
         var appointment = Assert.Single(await AppointmentsOf(quote));
         Assert.Equal(AppointmentStatus.NeedsReview, appointment.Status);
@@ -167,6 +170,7 @@ public class BookingReplayTests(TestDatabase database) : IClassFixture<TestDatab
         using var again = await Replay(body, key);
         Assert.Equal(HttpStatusCode.Created, again.StatusCode);
         Assert.True(again.Headers.Contains("Idempotent-Replayed"));
+        Assert.Empty(FormsHost.KeptValues(again));
         Assert.Equal("NeedsReview", (await FormsHost.Json(again)).GetProperty("status").GetString());
         Assert.Single(await AppointmentsOf(quote));
         Assert.Equal(["booking-review", "booking-review-admin"], await Templates(quote));
@@ -320,6 +324,7 @@ public class BookingReplayTests(TestDatabase database) : IClassFixture<TestDatab
         using var response = await Replay(body, key);
 
         Assert.Equal((HttpStatusCode)status, response.StatusCode);
+        Assert.Equal(["true"], FormsHost.KeptValues(response));
         var row = Assert.Single(await Refusals(key: key));
         Assert.Equal("booking", row.Kind);
         Assert.Equal(status, row.Status);
@@ -344,7 +349,53 @@ public class BookingReplayTests(TestDatabase database) : IClassFixture<TestDatab
 
         Assert.Equal(HttpStatusCode.NotFound, first.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, second.StatusCode);
+        Assert.Equal(["true"], FormsHost.KeptValues(first));
+        Assert.Equal(["true"], FormsHost.KeptValues(second));
         Assert.Single(await Refusals(key: key));
+    }
+
+    [DbFact]
+    public async Task A_key_used_for_a_different_booking_is_a_422_that_is_kept()
+    {
+        var key = NewKey();
+        var first = await Bookings.NewQuote(database);
+        var second = await Bookings.NewQuote(database);
+        using var booked = await Replay(Bookings.Body(first, Bookings.NextDay(database)), key);
+
+        using var other = await Replay(Bookings.Body(second, Bookings.NextDay(database)), key);
+
+        await FormsHost.AssertProblem(other, (HttpStatusCode)422);
+        Assert.Equal(["true"], FormsHost.KeptValues(other));
+        Assert.Equal(HttpStatusCode.Created, booked.StatusCode);
+        Assert.Empty(FormsHost.KeptValues(booked));
+        Assert.Equal(422, Assert.Single(await Refusals(key: key)).Status);
+    }
+
+    [DbFact]
+    public async Task If_the_refusal_cannot_be_written_the_answer_is_a_500_and_does_not_say_it_was_kept()
+    {
+        await using var own = await OwnDatabase.Create();
+        using var ownHost = new FormsHost(own.Database);
+        await using (var connection = await own.Database.OpenAsync())
+        await using (var command = new Npgsql.NpgsqlCommand("DROP TABLE lan.offline_refusals", connection))
+        {
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var body = Bookings.Body(await Bookings.NewQuote(own.Database), Bookings.NextDay(own.Database));
+        body["quoteNumber"] = "00000001";
+
+        using var response = await ownHost.Post(
+            Bookings.Path,
+            body,
+            configure: request =>
+            {
+                request.Headers.TryAddWithoutValidation(EdgeOptions.ReplayHeader, ReceivedAt);
+                request.Headers.TryAddWithoutValidation("Idempotency-Key", NewKey());
+            });
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Empty(FormsHost.KeptValues(response));
     }
 
     [DbFact]
@@ -362,6 +413,9 @@ public class BookingReplayTests(TestDatabase database) : IClassFixture<TestDatab
         Assert.Equal(HttpStatusCode.NotFound, plain.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, keyed.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, notTrusted.StatusCode);
+        Assert.Empty(FormsHost.KeptValues(plain));
+        Assert.Empty(FormsHost.KeptValues(keyed));
+        Assert.Empty(FormsHost.KeptValues(notTrusted));
         Assert.Equal(before, await lan.OfflineRefusals.CountAsync());
     }
 
@@ -375,6 +429,7 @@ public class BookingReplayTests(TestDatabase database) : IClassFixture<TestDatab
         using var response = await Replay(Bookings.Body(quote, date, "09:00"), NewKey(), receivedAt: "2026-11-23T12:06:00Z");
 
         await FormsHost.AssertProblem(response, HttpStatusCode.Conflict);
+        Assert.Empty(FormsHost.KeptValues(response));
         Assert.Empty(await AppointmentsOf(quote));
     }
 

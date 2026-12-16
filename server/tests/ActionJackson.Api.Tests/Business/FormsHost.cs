@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ActionJackson.Api.Business;
 using ActionJackson.Api.Platform;
+using ActionJackson.Core.Offline;
 using ActionJackson.Api.Tests.Platform;
 using ActionJackson.Data.Tests;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -97,6 +98,10 @@ internal sealed class FormsHost : IDisposable
 
         return Client.SendAsync(request);
     }
+
+    // The values of X-Refusal-Kept on the answer: ["true"] when the API kept the refusal, empty on every other answer.
+    public static string[] KeptValues(HttpResponseMessage response) =>
+        response.Headers.TryGetValues(RefusalKept.Header, out var values) ? [.. values] : [];
 
     public static async Task<JsonElement> Json(HttpResponseMessage response) =>
         JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());

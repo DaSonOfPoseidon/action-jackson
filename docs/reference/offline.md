@@ -83,12 +83,22 @@ admin's page are later units of #1.
   minutes after the API's clock. Anything else is an ordinary request, never an error. A booking replay without an `Idempotency-Key` is a 400; a
   consultation may go without.
 - **Rate limits:** a replay skips `consultation-create` and `booking`, because the edge must count them at intake, per client address.
+- **The cooldown:** a trusted replay of a consultation skips the 10-minute cooldown too. The cooldown compares with the time of the request, which
+  for a replay is the API's time after the outage, not the time the edge told the customer "received"; the edge applies the rule at intake.
+  An ordinary request, and one whose `X-Edge-Replay` is not trusted, keeps it. A booking replay keeps the 24-hour and one-per-quote rules.
 - **A booking refused only for its time is kept** as `NeedsReview` at the requested time, a clash that only the database's overlap constraint
   catches included: the customer was told we have the request. It holds no time. Its 201 has `status` (`Scheduled` or `NeedsReview`); an ordinary
   booking's has none. The customer's email says no time is booked yet. Every other refusal is answered as for any request.
 - **Any other 4xx is kept** in `<site>.offline_refusals`, in the same request, for the admin to answer by hand. The key is unique there, so one
   sent again is one row. If the row cannot be written the answer is a 500, so the edge keeps the request and sends it again. Nothing is
   written for an ordinary request, a 2xx or a 5xx.
+- **`X-Refusal-Kept: true`** (`RefusalKept` in Core) is on the answer to a trusted replay once its 4xx is kept (the row is saved, or this key's row
+  was already there): a validation 400, a missing or bad key, a 404, a 409, a 422 (the key used for another request), a 429 and a refusal of
+  the body itself (413, 415). It is on nothing else: not an ordinary request, an untrusted replay, a 2xx or a 5xx, and not an answer whose
+  save failed. The edge deletes a queued request only on a 2xx or on a 4xx carrying it; any other 4xx was not saved, so the request stays queued.
+- **What Core holds for both sides:** `IdempotencyKeys` (the key's shape, its hash, the endpoint strings that are hashed, the two header
+  names and the key sentences) and `PublicRefusals` (the cooldown and the 24 hours, the refusal sentences, and `ForTime`, which field and which
+  sentence a start's check gives), so the edge repeats the API's answers from the same code.
 - **Admin** (`Admin/OfflineRefusalAdmin.cs`): `GET /api/admin/offline-refusals` lists both sites without the bodies;
   `GET /api/admin/{site}/offline-refusals/{id}` adds `errors`, `body` and `idempotencyKey`. The body is untrusted: show it as text. `DELETE` there
   resolves one (the customer has been answered), and its audit row holds only the kind and status, never personal text.

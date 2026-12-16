@@ -69,6 +69,7 @@ public class ConsultationReplayTests(TestDatabase database) : IClassFixture<Test
         using var response = await Replay(site, BodyOf(site, email), NewKey());
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Empty(FormsHost.KeptValues(response));
         var number = (await FormsHost.Json(response)).GetProperty("requestNumber").GetString();
         await using var core = database.Core();
         Assert.Equal(1, await core.EmailOutbox.CountAsync(m => m.Template == "consultation-ack" && m.ToAddress == email));
@@ -188,6 +189,7 @@ public class ConsultationReplayTests(TestDatabase database) : IClassFixture<Test
             });
 
         var problem = await FormsHost.AssertProblem(response, HttpStatusCode.BadRequest);
+        Assert.Equal(["true"], FormsHost.KeptValues(response));
         Assert.True(problem.GetProperty("errors").TryGetProperty("interestedServices", out _));
         var row = Assert.Single(await Refusals(site, key: key));
         Assert.Equal("consultation", row.Kind);
@@ -222,6 +224,8 @@ public class ConsultationReplayTests(TestDatabase database) : IClassFixture<Test
 
         Assert.Equal(HttpStatusCode.BadRequest, first.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, second.StatusCode);
+        Assert.Equal(["true"], FormsHost.KeptValues(first));
+        Assert.Equal(["true"], FormsHost.KeptValues(second));
         Assert.Single(await Refusals("lan", key: key));
     }
 
@@ -320,6 +324,10 @@ public class ConsultationReplayTests(TestDatabase database) : IClassFixture<Test
         await FormsHost.AssertProblem(malformed, HttpStatusCode.TooManyRequests);
         await FormsHost.AssertProblem(future, HttpStatusCode.TooManyRequests);
         await FormsHost.AssertProblem(ordinary, HttpStatusCode.TooManyRequests);
+        Assert.Empty(FormsHost.KeptValues(noKey));
+        Assert.Empty(FormsHost.KeptValues(malformed));
+        Assert.Empty(FormsHost.KeptValues(future));
+        Assert.Empty(FormsHost.KeptValues(ordinary));
         Assert.Equal(before, await lan.OfflineRefusals.CountAsync());
     }
 
@@ -333,6 +341,7 @@ public class ConsultationReplayTests(TestDatabase database) : IClassFixture<Test
         using var second = await Replay("lan", other, key);
 
         await FormsHost.AssertProblem(second, (HttpStatusCode)422);
+        Assert.Equal(["true"], FormsHost.KeptValues(second));
         // The key's row is the first refusal of that key, if any: this one has none, so it is kept under the key.
         var row = Assert.Single(await Refusals("lan", key: key));
         Assert.Equal(422, row.Status);
@@ -353,6 +362,7 @@ public class ConsultationReplayTests(TestDatabase database) : IClassFixture<Test
             });
 
         await FormsHost.AssertProblem(response, HttpStatusCode.BadRequest);
+        Assert.Equal(["true"], FormsHost.KeptValues(response));
         var row = Assert.Single(await Refusals("lan", email: email));
         Assert.Null(row.IdempotencyKey);
         Assert.Equal(400, row.Status);
@@ -374,6 +384,9 @@ public class ConsultationReplayTests(TestDatabase database) : IClassFixture<Test
         Assert.Equal(HttpStatusCode.BadRequest, plain.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, keyed.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, fakeFuture.StatusCode);
+        Assert.Empty(FormsHost.KeptValues(plain));
+        Assert.Empty(FormsHost.KeptValues(keyed));
+        Assert.Empty(FormsHost.KeptValues(fakeFuture));
         Assert.Equal(before, await lan.OfflineRefusals.CountAsync());
     }
 
@@ -394,6 +407,7 @@ public class ConsultationReplayTests(TestDatabase database) : IClassFixture<Test
         using var response = await host.Client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(FormsHost.KeptValues(response));
         Assert.Equal(before, await lan.OfflineRefusals.CountAsync());
     }
 
@@ -446,6 +460,28 @@ public class ConsultationReplayTests(TestDatabase database) : IClassFixture<Test
     }
 
     [DbFact]
+    public async Task A_body_over_the_limit_is_a_413_that_is_kept_with_no_body()
+    {
+        var key = NewKey();
+        var big = $$"""{ "honeypot": "{{new string('x', 40 * 1024)}}" }""";
+
+        using var response = await host.PostText(
+            PathOf("lan"),
+            big,
+            configure: r =>
+            {
+                r.Headers.TryAddWithoutValidation(EdgeOptions.ReplayHeader, ReceivedAt);
+                r.Headers.TryAddWithoutValidation("Idempotency-Key", key);
+            });
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.Equal(["true"], FormsHost.KeptValues(response));
+        var row = Assert.Single(await Refusals("lan", key: key));
+        Assert.Equal(413, row.Status);
+        Assert.Null(row.Body);
+    }
+
+    [DbFact]
     public async Task A_content_type_that_is_refused_is_kept_with_no_body()
     {
         var key = NewKey();
@@ -461,6 +497,7 @@ public class ConsultationReplayTests(TestDatabase database) : IClassFixture<Test
             });
 
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+        Assert.Equal(["true"], FormsHost.KeptValues(response));
         var row = Assert.Single(await Refusals("lan", key: key));
         Assert.Equal(415, row.Status);
         Assert.Null(row.Body);
@@ -502,6 +539,7 @@ public class ConsultationReplayTests(TestDatabase database) : IClassFixture<Test
             configure: request => request.Headers.TryAddWithoutValidation(EdgeOptions.ReplayHeader, ReceivedAt));
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Empty(FormsHost.KeptValues(response));
     }
 
     [DbFact]
@@ -537,6 +575,7 @@ public class ConsultationReplayTests(TestDatabase database) : IClassFixture<Test
             });
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Empty(FormsHost.KeptValues(response));
         await using var lan = own.Database.Lan();
         Assert.Empty(await lan.OfflineRefusals.ToListAsync());
         await using var core = own.Database.Core();

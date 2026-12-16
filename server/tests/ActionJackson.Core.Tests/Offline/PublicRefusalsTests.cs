@@ -47,3 +47,13 @@ public class PublicRefusalsTests
         Assert.Equal("This quote already has an appointment.", PublicRefusals.QuoteBookedMessage);
     }
 }
+
+public class RefusalKeptTests
+{
+    [Fact]
+    public void The_header_is_one_name_and_one_value()
+    {
+        Assert.Equal("X-Refusal-Kept", RefusalKept.Header);
+        Assert.Equal("true", RefusalKept.Value);
+    }
+}

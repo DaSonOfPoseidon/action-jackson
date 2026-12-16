@@ -3,6 +3,7 @@ using System.Text.Json;
 using ActionJackson.Api.Platform;
 using ActionJackson.Api.Sites;
 using ActionJackson.Core;
+using ActionJackson.Core.Offline;
 using ActionJackson.Core.Validation;
 using ActionJackson.Data;
 using ActionJackson.Data.Entities;
@@ -20,7 +21,8 @@ namespace ActionJackson.Api.Business;
 // offline_refusals table, in the same request, so that nothing a customer sent is dropped without anyone seeing it. The row is written
 // for a trusted replay only, never for an ordinary request, and a request that failed before the middleware knew it was a replay
 // cannot be one. A 2xx is the work done and a 5xx is the edge's to retry, so neither is kept. If the row cannot be written the
-// answer is a 500: the edge keeps the request and sends it again.
+// answer is a 500: the edge keeps the request and sends it again. Once the row is saved, the answer carries X-Refusal-Kept
+// (RefusalKept): it tells the edge a 4xx was kept, so that it may delete the queued request; a 4xx without it was not.
 internal sealed class OfflineReplays(IServiceProvider services, TimeProvider clock)
 {
     // The columns of the list are cut to these. The body is never cut: it is at most what the endpoints read (32 KB).
@@ -61,6 +63,10 @@ internal sealed class OfflineReplays(IServiceProvider services, TimeProvider clo
             // The body is only known when it was read: a refusal of the body itself (too large, not JSON content) has none.
             ReadOnlyMemory<byte>? kept = bodyFailure is null ? (ReadOnlyMemory<byte>?)body : null;
             await RecordAsync(site, kind, key, received, kept, refusal, cancellationToken);
+
+            // Only now that the row is saved (or this key's row was already there): the edge deletes the queued request on this header,
+            // so it is set on nothing else, and a failed save throws before it.
+            http.Response.Headers[RefusalKept.Header] = RefusalKept.Value;
         }
 
         return result;
