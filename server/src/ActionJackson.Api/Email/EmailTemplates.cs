@@ -77,7 +77,30 @@ public sealed record BookingAdminModel(
     string Appointment,
     string ClientIp);
 
-// The five emails the API sends. Pure functions: no I/O, no template engine. Callers never pass a free
+// A booking the edge took while the API was down whose time turned out not to be available: saved as NeedsReview, which holds no time.
+// The customer's email says the request was received and that we will confirm a time; it never says the time is booked.
+public sealed record BookingReviewModel(
+    Site Site,
+    string QuoteNumber,
+    string Name,
+    DateTimeOffset StartsAt,
+    string? Phone,
+    string? Notes);
+
+// The admin's email for the same booking. ReceivedAt is when the edge took the request.
+public sealed record BookingReviewAdminModel(
+    Site Site,
+    string QuoteNumber,
+    string Name,
+    string Email,
+    string? Phone,
+    DateTimeOffset StartsAt,
+    string? Notes,
+    string Appointment,
+    string ClientIp,
+    DateTimeOffset ReceivedAt);
+
+// The seven emails the API sends. Pure functions: no I/O, no template engine. Callers never pass a free
 // template string; the names below are what the outbox stores.
 public static class EmailTemplates
 {
@@ -86,6 +109,8 @@ public static class EmailTemplates
     public const string QuoteAdmin = "quote-admin";
     public const string BookingConfirmation = "booking-confirmation";
     public const string BookingAdmin = "booking-admin";
+    public const string BookingReview = "booking-review";
+    public const string BookingReviewAdmin = "booking-review-admin";
 
     // lan and car share one brand; the spec gives no separate car brand.
     public const string Brand = "Action Jackson Installs";
@@ -223,6 +248,48 @@ public static class EmailTemplates
             ("IP", m.ClientIp));
 
         return Finish(AdminSubject(m.Site, $"\U0001F4C5 New Appointment for Quote #{m.QuoteNumber}"), body, BookingAdmin);
+    }
+
+    public static RenderedEmail Render(BookingReviewModel m)
+    {
+        var brand = BrandFor(m.Site);
+        var local = ToChicago(m.StartsAt);
+        var body = new EmailBody();
+        body.Title("We received your appointment request");
+        body.Paragraph($"Hello {FirstName(m.Name)},");
+        body.Paragraph($"We received your request for an appointment for Quote #{m.QuoteNumber}. It was made while our booking system was offline, and we have not booked a time for you yet.");
+        body.Fields(
+            ("Quote Number", $"#{m.QuoteNumber}"),
+            ("Time you asked for", local.ToString("dddd, MMMM d, yyyy", Format) + ", " + TimeOf(local)),
+            ("Phone", m.Phone));
+        body.Multiline(("Notes", m.Notes));
+        body.Paragraph("We will contact you to confirm a time that works.");
+        body.Paragraph($"If you have questions in the meantime, contact us and mention your quote number #{m.QuoteNumber}.");
+        body.Paragraph($"Thank you for choosing {brand}!");
+
+        return Finish($"We received your appointment request - {brand}", body, BookingReview);
+    }
+
+    public static RenderedEmail Render(BookingReviewAdminModel m)
+    {
+        var local = ToChicago(m.StartsAt);
+        var body = new EmailBody();
+        body.Title("Appointment Needs Review");
+        body.Paragraph("This request was made while the booking system was offline, and its time was not available when it was replayed. It is saved as NeedsReview: it holds no time, and nothing has been confirmed to the customer. Contact the customer and settle it in the admin.");
+        body.Fields(
+            ("Quote Number", $"#{m.QuoteNumber}"),
+            ("Customer", m.Name),
+            ("Email", m.Email),
+            ("Phone", string.IsNullOrWhiteSpace(m.Phone) ? "Not provided" : m.Phone),
+            ("Requested Date", local.ToString("M/d/yyyy", Format)),
+            ("Requested Time", TimeOf(local)),
+            ("Received", m.ReceivedAt.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", Format)));
+        body.Multiline(("Notes", string.IsNullOrWhiteSpace(m.Notes) ? "None" : m.Notes));
+        body.Fields(
+            ("Appointment", m.Appointment),
+            ("IP", m.ClientIp));
+
+        return Finish(AdminSubject(m.Site, $"Appointment Needs Review for Quote #{m.QuoteNumber}"), body, BookingReviewAdmin);
     }
 
     // $1,234.50: rounded once to cents, away from zero, in decimal. Never a double, and never "C": the

@@ -15,7 +15,15 @@ internal sealed record CarInstallLengthResponse(int DurationMinutes);
 
 // The 201 of a booking: the quote number is the reference, the instants carry the Chicago offset. No id and no
 // customer data.
-internal sealed record AppointmentBooked(string Reference, string Kind, DateTimeOffset StartsAt, DateTimeOffset EndsAt);
+//
+// Status is there only on the answer to a replay of a booking the edge queued while the API was down ("Scheduled", or "NeedsReview" when its
+// time was not available and it was saved to be settled by an admin): an ordinary booking's answer has no such member.
+internal sealed record AppointmentBooked(
+    string Reference,
+    string Kind,
+    DateTimeOffset StartsAt,
+    DateTimeOffset EndsAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Status = null);
 
 internal sealed record QuoteCreated(string QuoteNumber, string Kind, decimal Subtotal, decimal Total, decimal Deposit);
 

@@ -52,7 +52,7 @@ internal static class BookingData
             return null;
         }
 
-        if (postgres.SqlState == ExclusionViolation && postgres.ConstraintName == NoOverlapConstraint)
+        if (IsTimeTaken(error))
         {
             return TimeTaken();
         }
@@ -63,6 +63,14 @@ internal static class BookingData
         }
 
         return null;
+    }
+
+    // True when the error is the database's refusal of an overlap with another appointment (the exclusion constraint), alone: the
+    // time was taken after the checks passed. A replay is saved as a NeedsReview for it, and an ordinary booking answers its 409.
+    internal static bool IsTimeTaken(Exception error)
+    {
+        var postgres = error as PostgresException ?? (error as DbUpdateException)?.InnerException as PostgresException;
+        return postgres is { SqlState: ExclusionViolation, ConstraintName: NoOverlapConstraint };
     }
 
     // The rules for the dates first..last: the weekday rules, the blackout dates among them, and the

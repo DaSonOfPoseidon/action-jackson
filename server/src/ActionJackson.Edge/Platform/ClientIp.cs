@@ -17,6 +17,11 @@ internal static class EdgeHeaders
     // EdgeOptions.CountryHeader.
     public const string CfIpCountry = "CF-IPCountry";
     public const string ClientCountry = "X-Client-Country";
+
+    // Tells the API a request is one the edge queued while the API was down and sends again (the instant it received it). The edge sets
+    // it on a replay only; a client's own is dropped like the rest of the edge's headers. The API's copy of the name is
+    // EdgeOptions.ReplayHeader.
+    public const string Replay = "X-Edge-Replay";
     public const int MinKeyLength = 32;
 }
 

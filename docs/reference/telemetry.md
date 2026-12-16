@@ -31,10 +31,11 @@ Read before working on the beacon, retention, or the admin's visits, errors, per
   (a boundary row is kept): `page_views`, `web_vitals` and `request_metrics` with `at` before now less `Telemetry:RetentionDays` (default
   **183**, six months; 7 to 3650, else startup fails); `client_errors` and `server_errors` whose `last_seen` is that old; `email_outbox`
   rows that are `Sent` with `sent_at` older than `Telemetry:SentEmailDays` (30); and `edge_receipts` older than `Telemetry:ReceiptDays`
-  (30; a client retries within minutes). **Never** `audit_log`, and never a `Pending` or `Failed` email. Each table is its own step, so a
+  (30; a client retries within minutes); and each business site's `offline_refusals` whose `received_at` is older than `Telemetry:RetentionDays`
+  (one step for `lan`, one for `car`). **Never** `audit_log`, and never a `Pending` or `Failed` email. Each table is its own step, so a
   failure in one is logged and the rest still run, and it is tried again at the next run; it never stops the API. The time is the app's
   `TimeProvider`. The indexes it uses are `ix_page_views_site_at`, `ix_web_vitals_site_at`, `ix_request_metrics_at`,
-  `ix_client_errors_last_seen`, `ix_server_errors_last_seen`, `ix_email_outbox_status_sent_at` and `ix_edge_receipts_created_at`.
+  `ix_client_errors_last_seen`, `ix_server_errors_last_seen`, `ix_email_outbox_status_sent_at`, `ix_edge_receipts_created_at` and `ix_offline_refusals_received_at`.
 - Admin telemetry (`Admin/TelemetryAdmin.cs`; read-only, on `MapAdmin()`, no audit row: nothing is written). `GET
   /api/admin/telemetry/visits?from=&to=&site=` takes Chicago dates `YYYY-MM-DD`, both required, from 2000 to 2099 (`AdminDates`, the
   appointments' check), `to` not before `from` and **at most 183 days after it** (`VisitsQueryValidator.MaxRangeDays`, the retention: a longer

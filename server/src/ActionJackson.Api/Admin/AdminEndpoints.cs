@@ -46,6 +46,21 @@ public static class AdminEndpoints
             (ConsultationAdmin consultations, string site, string requestNumber, HttpContext http, CancellationToken cancellationToken) =>
                 consultations.PatchAsync(site, requestNumber, http, cancellationToken));
 
+        // The public writes the edge queued while the API was down and the API then refused, of both business sites. The list reads each
+        // site through its own context; the detail and the resolve name one site in the route (lan or car, checked in the handler) and an id.
+        admin.MapGet("/offline-refusals", (OfflineRefusalAdmin refusals, HttpContext http, CancellationToken cancellationToken) =>
+            refusals.ListAsync(http, cancellationToken));
+
+        admin.MapGet(
+            "/{site}/offline-refusals/{id}",
+            (OfflineRefusalAdmin refusals, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                refusals.GetAsync(site, id, http, cancellationToken));
+
+        admin.MapDelete(
+            "/{site}/offline-refusals/{id}",
+            (OfflineRefusalAdmin refusals, string site, string id, HttpContext http, CancellationToken cancellationToken) =>
+                refusals.ResolveAsync(site, id, http, cancellationToken));
+
         // Quotes of both business sites. The list reads each site through its own context; everything else names one
         // site in the route, and the handler checks it is lan or car. The number is 8 digits, checked in the handler.
         // `builder` is a literal segment, so it is never taken for a quote number.

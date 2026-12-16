@@ -14,9 +14,13 @@ public interface IClientIpFeature
     // The visitor's country, two upper-case letters, only from X-Client-Country on a request with a valid edge key.
     // Null when there is none, and always null for a request that did not come through the edge.
     string? Country { get; }
+
+    // When the edge received this request, from X-Edge-Replay: set only on a request with a valid edge key whose header is exactly one
+    // well-formed UTC instant, not more than five minutes ahead of the API's clock. Null for every other request, which is not a replay.
+    DateTimeOffset? ReplayReceivedAt { get; }
 }
 
-internal sealed record ClientIpFeature(IPAddress Address, bool FromEdge, string? Country) : IClientIpFeature;
+internal sealed record ClientIpFeature(IPAddress Address, bool FromEdge, string? Country, DateTimeOffset? ReplayReceivedAt) : IClientIpFeature;
 
 public static class ClientIp
 {
@@ -79,4 +83,9 @@ public static class ClientIp
     // two-letter code). It is an approximation from the CDN, never a stored address.
     public static string? GetClientCountry(this HttpContext context) =>
         context.Features.Get<IClientIpFeature>()?.Country;
+
+    // When the edge received this request, if it is a replay the edge sent after the API was down (see IClientIpFeature), else null.
+    // Never read from a header: a request without a valid edge key is never a replay.
+    public static DateTimeOffset? GetReplayReceivedAt(this HttpContext context) =>
+        context.Features.Get<IClientIpFeature>()?.ReplayReceivedAt;
 }

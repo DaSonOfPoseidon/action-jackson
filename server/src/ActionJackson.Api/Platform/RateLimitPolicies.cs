@@ -28,9 +28,19 @@ public static class RateLimitPolicies
 
     // The partition for one request under one policy: a fixed window per client IP. This is the function the
     // limiter calls, public so a test can drive the limiter with it directly.
+    //
+    // A replay from the edge that the edge's own limits already counted at intake (per client IP, as the request first came in) is
+    // not limited again for the two public writes it queues, consultations and bookings: after an outage the whole queue arrives
+    // from one address, and it would be refused for the rest of the window. Only a request the middleware found to carry a valid key
+    // and a well-formed replay time is one; an untrusted X-Edge-Replay is removed before this runs and changes nothing.
     public static RateLimitPartition<string> Partition(string policyName, HttpContext context)
     {
         var policy = Get(policyName);
+        if (policyName is ConsultationCreate or Booking && context.GetReplayReceivedAt() is not null)
+        {
+            return RateLimitPartition.GetNoLimiter("replay");
+        }
+
         return RateLimitPartition.GetFixedWindowLimiter(
             ClientIp.PartitionKey(context.GetClientIp()),
             _ => new FixedWindowRateLimiterOptions

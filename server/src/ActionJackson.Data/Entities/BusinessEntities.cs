@@ -308,3 +308,39 @@ public class Testimonial
     public bool IsPublished { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
+
+// A public write (a consultation request or a booking) that the edge queued while the API was down, sent again after it, and that the
+// API answered with a 4xx: the quote does not exist, the 24-hour rule, a validation error. Nothing a customer sent is dropped, so the
+// refusal is kept for an admin to answer (Core's OfflineRefusalKinds). Kept only for a request that carried a trusted
+// X-Edge-Replay, never for an ordinary one. IdempotencyKey is the request's own key, unique: a refused replay that is sent again is the
+// same row. Body is the request as it was received, JSON text (a body that is not JSON is kept as one JSON string), and null when it
+// could not be read (over the public endpoints' 32 KB, or not sent as JSON); it holds personal data, and only the admin API reads it.
+// Name, Email and Phone are what the body said, for the list.
+public class OfflineRefusal
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+
+    // "consultation" or "booking"
+    public required string Kind { get; set; }
+
+    // When the edge received the request (X-Edge-Replay), and when the API refused it.
+    public DateTimeOffset ReceivedAt { get; set; }
+    public DateTimeOffset RefusedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    // 400 to 499
+    public int Status { get; set; }
+    public required string Title { get; set; }
+    public string? Detail { get; set; }
+
+    // jsonb object: the problem's field errors, keyed by JSON path ("{}" for none).
+    public string Errors { get; set; } = "{}";
+    public string? Name { get; set; }
+    public string? Email { get; set; }
+    public string? Phone { get; set; }
+
+    // jsonb, null when the body could not be read at all (too large, not JSON content).
+    public string? Body { get; set; }
+
+    // The Idempotency-Key of the request, in its hyphenated lower-case form.
+    public string? IdempotencyKey { get; set; }
+}

@@ -705,6 +705,87 @@ namespace ActionJackson.Data.Migrations.Lan
                     b.ToTable("invoice_lines", "lan");
                 });
 
+            modelBuilder.Entity("ActionJackson.Data.Entities.OfflineRefusal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Body")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("body");
+
+                    b.Property<string>("Detail")
+                        .HasColumnType("text")
+                        .HasColumnName("detail");
+
+                    b.Property<string>("Email")
+                        .HasColumnType("text")
+                        .HasColumnName("email");
+
+                    b.Property<string>("Errors")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("errors")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Phone")
+                        .HasColumnType("text")
+                        .HasColumnName("phone");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<DateTimeOffset>("RefusedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("refused_at");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("title");
+
+                    b.HasKey("Id")
+                        .HasName("pk_offline_refusals");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_offline_refusals_idempotency_key");
+
+                    b.HasIndex("ReceivedAt")
+                        .HasDatabaseName("ix_offline_refusals_received_at");
+
+                    b.ToTable("offline_refusals", "lan", t =>
+                        {
+                            t.HasCheckConstraint("ck_offline_refusals_errors", "jsonb_typeof(\"errors\") = 'object'");
+
+                            t.HasCheckConstraint("ck_offline_refusals_kind", "kind IN ('consultation', 'booking')");
+
+                            t.HasCheckConstraint("ck_offline_refusals_status", "status BETWEEN 400 AND 499");
+                        });
+                });
+
             modelBuilder.Entity("ActionJackson.Data.Entities.Payment", b =>
                 {
                     b.Property<Guid>("Id")

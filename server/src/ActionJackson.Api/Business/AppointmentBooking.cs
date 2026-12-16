@@ -25,10 +25,18 @@ namespace ActionJackson.Api.Business;
 // and the second sees the first one's rows. A drops-only install that runs past
 // midnight also overlaps the next date's instants, which no day lock covers; the database's exclusion
 // constraint is the last line there, and its error is answered like the check's.
+//
+// A booking the edge queued while the API was down and sends again (OfflineReplays: X-Edge-Replay, with the edge's key, and an
+// Idempotency-Key) was told "received" at the edge, so a refusal for the time alone does not turn it away: the same checks decide, in
+// the same order and under the same locks, and where they say no (outside the window, past, a blackout date, off the hours, a
+// whole-home install not at opening, a clash, or the database's overlap constraint) the appointment is saved as NeedsReview at the
+// requested start and end instead. NeedsReview holds no time (it is not a blocking status), and the admin and the customer are told it
+// needs review. Every other refusal is answered as before.
 internal sealed class AppointmentBooking(
     IServiceProvider services,
     CoreDbContext core,
     EmailOutboxWriter outbox,
+    OfflineReplays replays,
     TimeProvider clock)
 {
     private static readonly JsonSerializerOptions ResponseJson = new(JsonSerializerDefaults.Web);
@@ -58,20 +66,17 @@ internal sealed class AppointmentBooking(
         return TypedResults.Ok(Availability.Answer(rules, query));
     }
 
-    public async Task<IResult> CreateAsync(Site site, HttpContext http, CancellationToken cancellationToken)
+    public Task<IResult> CreateAsync(Site site, HttpContext http, CancellationToken cancellationToken) =>
+        replays.RunAsync(
+            site,
+            OfflineRefusalKinds.Booking,
+            http,
+            keyRequired: true,
+            (key, body, token) => CreateAsync(site, http, key, body, token),
+            cancellationToken);
+
+    private async Task<IResult> CreateAsync(Site site, HttpContext http, string? key, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
     {
-        var (key, keyFailure) = Idempotency.ReadKey(http.Request);
-        if (keyFailure is not null)
-        {
-            return keyFailure;
-        }
-
-        var (body, bodyFailure) = await JsonBody.ReadBytesAsync(http.Request, cancellationToken);
-        if (bodyFailure is not null)
-        {
-            return bodyFailure;
-        }
-
         var endpoint = $"POST /api/{site.Schema()}/appointments";
         var hash = key is null ? string.Empty : Idempotency.Hash(endpoint, body.Span);
 
@@ -99,7 +104,11 @@ internal sealed class AppointmentBooking(
         var request = validation.Request!;
         var sourceIp = http.GetClientIp().ToString();
         var userAgent = PublicForms.UserAgentOf(http);
+        var replayAt = http.GetReplayReceivedAt();
         var db = SiteDbContexts.For(services, site);
+
+        // Set when the database's overlap constraint refused a replay at the insert: it is decided again, as a NeedsReview.
+        var forceReview = false;
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -107,7 +116,7 @@ internal sealed class AppointmentBooking(
                 return await BusinessTransaction.ExecuteAsync<IResult>(
                     db,
                     core,
-                    token => BookAsync(db, site, options, request, key, endpoint, hash, sourceIp, userAgent, http.Response, token),
+                    token => BookAsync(db, site, options, request, key, endpoint, hash, sourceIp, userAgent, replayAt, forceReview, http.Response, token),
                     cancellationToken);
             }
             catch (Exception e) when (attempt < BookingData.MaxAttempts && BookingData.IsDeadlock(e))
@@ -131,6 +140,13 @@ internal sealed class AppointmentBooking(
 
                 return Idempotency.Answer(winner, site, endpoint, hash, http.Response);
             }
+            catch (DbUpdateException e) when (replayAt is not null && !forceReview && BookingData.IsTimeTaken(e))
+            {
+                // The checks passed in two requests that no lock made take turns, and the database refused the second one's time. A
+                // replay is not turned away for that: decide it again, as a NeedsReview (the first one's rows are committed and
+                // this one's rolled back whole).
+                forceReview = true;
+            }
             catch (DbUpdateException e) when (BookingData.MapConstraintViolation(e) is { } conflict)
             {
                 return conflict;
@@ -149,6 +165,8 @@ internal sealed class AppointmentBooking(
         string hash,
         string sourceIp,
         string userAgent,
+        DateTimeOffset? replayAt,
+        bool forceReview,
         HttpResponse response,
         CancellationToken cancellationToken)
     {
@@ -162,7 +180,7 @@ internal sealed class AppointmentBooking(
             // Requests that share a key but not an email take different email locks, so the key has a lock
             // of its own, second in the order (email, key, day): the second request waits for the first to
             // commit and then finds its receipt, instead of being decided on the rows the first one wrote.
-            await LockKeyAsync(db, site, key, cancellationToken);
+            await Idempotency.LockKeyAsync(db, site, key, cancellationToken);
         }
 
         // The retry that waited for the locks finds the winner's receipt here.
@@ -237,33 +255,45 @@ internal sealed class AppointmentBooking(
                 detail: "You already booked an appointment in the last 24 hours.");
         }
 
+        // The time. An ordinary request is refused when it is not open; a replay is saved as a NeedsReview instead (replayAt is set), and
+        // everything above this point (the quote, the one-per-quote rule, the 24 hours) was decided as for any request.
+        var needsReview = replayAt is not null && forceReview;
+
         // The date is checked against the window before anything is built around it: the query window of
         // BookingData.LoadRulesAsync adds days on both sides, which a date at the end of the calendar cannot take.
-        switch (BookingRules.CheckWindow(request.Date, now, options.Limits.DaysAhead))
+        if (!needsReview && TimeRefusal(BookingRules.CheckWindow(request.Date, now, options.Limits.DaysAhead), options) is { } outside)
         {
-            case SlotCheck.Past:
-                return Invalid("date", "Choose a date and time that are still ahead.");
-            case SlotCheck.TooFarAhead:
-                return Invalid("date", $"Appointments can be booked up to {options.Limits.DaysAhead} days ahead.");
+            if (replayAt is null)
+            {
+                return outside;
+            }
+
+            needsReview = true;
         }
 
-        await BookingData.LockDayAsync(db, site, request.Date, cancellationToken);
-
-        var rules = await BookingData.LoadRulesAsync(db, request.Date, request.Date, now, options.Limits.DaysAhead, cancellationToken);
-        switch (rules.Check(request.Date, request.Time, request.Kind, request.Duration))
+        if (!needsReview)
         {
-            case SlotCheck.Past:
-                return Invalid("date", "Choose a date and time that are still ahead.");
-            case SlotCheck.TooFarAhead:
-                return Invalid("date", $"Appointments can be booked up to {options.Limits.DaysAhead} days ahead.");
-            case SlotCheck.Blackout:
-                return Invalid("date", "We have no appointments on that date.");
-            case SlotCheck.Closed:
-                return Invalid("time", "We have no appointments at that time.");
-            case SlotCheck.Conflict:
-                return BookingData.TimeTaken();
+            await BookingData.LockDayAsync(db, site, request.Date, cancellationToken);
+
+            var rules = await BookingData.LoadRulesAsync(db, request.Date, request.Date, now, options.Limits.DaysAhead, cancellationToken);
+            if (TimeRefusal(rules.Check(request.Date, request.Time, request.Kind, request.Duration), options) is { } refusal)
+            {
+                if (replayAt is null)
+                {
+                    return refusal;
+                }
+
+                needsReview = true;
+            }
         }
 
+        // A date so far out that its end does not fit the calendar cannot be saved even as a review.
+        if (needsReview && request.StartsAt > DateTimeOffset.MaxValue - request.Duration - TimeSpan.FromDays(1))
+        {
+            return TimeRefusal(SlotCheck.TooFarAhead, options)!;
+        }
+
+        var status = needsReview ? AppointmentStatus.NeedsReview : AppointmentStatus.Scheduled;
         var appointment = new Appointment
         {
             CustomerId = customer.Id,
@@ -271,7 +301,7 @@ internal sealed class AppointmentBooking(
             Kind = request.Kind,
             StartsAt = request.StartsAt,
             EndsAt = request.EndsAt,
-            Status = AppointmentStatus.Scheduled,
+            Status = status,
             Notes = request.Notes,
             Details = DetailsJson.Serialize(new AppointmentDetails(request.Phone)),
             SourceIp = sourceIp,
@@ -284,35 +314,62 @@ internal sealed class AppointmentBooking(
             At = now,
             Actor = "customer",
             FromStatus = null,
-            ToStatus = AppointmentStatus.Scheduled,
+            ToStatus = status,
             ToStartsAt = request.StartsAt,
         });
         db.Appointments.Add(appointment);
 
         var customerName = customer.Name;
-        outbox.Queue(core, request.Email, EmailTemplates.Render(new BookingConfirmationModel(
-            site,
-            request.QuoteNumber,
-            customerName,
-            request.StartsAt,
-            request.Phone,
-            request.Notes)));
-        outbox.QueueAdmin(core, EmailTemplates.Render(new BookingAdminModel(
-            site,
-            request.QuoteNumber,
-            customerName,
-            request.Email,
-            request.Phone,
-            request.StartsAt,
-            request.Notes,
-            $"{kindLabel} ({HoursText(request.Duration)})",
-            sourceIp)));
+        var appointmentText = $"{kindLabel} ({HoursText(request.Duration)})";
+        if (needsReview)
+        {
+            outbox.Queue(core, request.Email, EmailTemplates.Render(new BookingReviewModel(
+                site,
+                request.QuoteNumber,
+                customerName,
+                request.StartsAt,
+                request.Phone,
+                request.Notes)));
+            outbox.QueueAdmin(core, EmailTemplates.Render(new BookingReviewAdminModel(
+                site,
+                request.QuoteNumber,
+                customerName,
+                request.Email,
+                request.Phone,
+                request.StartsAt,
+                request.Notes,
+                appointmentText,
+                sourceIp,
+                replayAt!.Value)));
+        }
+        else
+        {
+            outbox.Queue(core, request.Email, EmailTemplates.Render(new BookingConfirmationModel(
+                site,
+                request.QuoteNumber,
+                customerName,
+                request.StartsAt,
+                request.Phone,
+                request.Notes)));
+            outbox.QueueAdmin(core, EmailTemplates.Render(new BookingAdminModel(
+                site,
+                request.QuoteNumber,
+                customerName,
+                request.Email,
+                request.Phone,
+                request.StartsAt,
+                request.Notes,
+                appointmentText,
+                sourceIp)));
+        }
 
+        // A replay's answer says which it was; an ordinary booking's answer is what it always was.
         var booked = new AppointmentBooked(
             request.QuoteNumber,
             request.Kind,
             BusinessTime.ToLocal(request.StartsAt),
-            BusinessTime.ToLocal(request.EndsAt));
+            BusinessTime.ToLocal(request.EndsAt),
+            replayAt is null ? null : status.ToString());
         var json = JsonSerializer.Serialize(booked, ResponseJson);
         if (key is not null)
         {
@@ -333,6 +390,18 @@ internal sealed class AppointmentBooking(
 
         return Results.Text(json, "application/json", System.Text.Encoding.UTF8, StatusCodes.Status201Created);
     }
+
+    // The refusal a start's check gives (null for an open one): the one place the sentences of "that time is not open" live.
+    private static IResult? TimeRefusal(SlotCheck check, BookingForm options) => check switch
+    {
+        SlotCheck.Open => null,
+        SlotCheck.Past => Invalid("date", "Choose a date and time that are still ahead."),
+        SlotCheck.TooFarAhead => Invalid("date", $"Appointments can be booked up to {options.Limits.DaysAhead} days ahead."),
+        SlotCheck.Blackout => Invalid("date", "We have no appointments on that date."),
+        SlotCheck.Closed => Invalid("time", "We have no appointments at that time."),
+        SlotCheck.Conflict => BookingData.TimeTaken(),
+        _ => throw new ArgumentOutOfRangeException(nameof(check), check, "unknown slot check"),
+    };
 
     // POST /api/car/appointments/length: how long the car install of a quote would take, for the booking page to ask for open times.
     // The quote is found as a booking finds it (its number and the customer's email), and every other case is the one 404 sentence
@@ -391,13 +460,6 @@ internal sealed class AppointmentBooking(
     // The one answer for a quote that cannot be booked by this number and email, whatever the reason.
     private static IResult NoQuote() =>
         Results.Problem(statusCode: StatusCodes.Status404NotFound, detail: "No quote matches that number and email.");
-
-    // Held until the transaction ends: two requests with one idempotency key take turns.
-    private static Task LockKeyAsync(BusinessDbContext db, Site site, string key, CancellationToken cancellationToken)
-    {
-        var lockKey = $"{site.Schema()}:key:{key}";
-        return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", cancellationToken);
-    }
 
     private static IResult Invalid(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });

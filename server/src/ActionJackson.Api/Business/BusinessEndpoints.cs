@@ -14,6 +14,7 @@ public static class BusinessEndpoints
         // Tests replace both to control time and numbers.
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IDocumentNumbers, RandomDocumentNumbers>();
+        services.AddScoped<OfflineReplays>();
         services.AddScoped<PublicForms>();
         services.AddScoped<AppointmentBooking>();
         return services;

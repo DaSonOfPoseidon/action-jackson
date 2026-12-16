@@ -24,3 +24,4 @@ ban pitfall-folded-cache-validator warn *.cs,*.ts,*.js,*.go,*.py,*.java,*.kt,*.r
 # pitfall: A cache validator or key folded from several parts into one number -> pitfall-folded-cache-validator
 # pitfall: A signed number typed into a field with a keypad that has no minus key -> none: numeric is correct on non-negative fields, the most; range is per-field
 # pitfall: Text moved between files by line number -> none: a cut sentence or a lost "below" needs the whole doc, no line signature
+# pitfall: An untrusted JSON document read by hand that expects only the parse error -> none: the missing exception type is in a catch lines away from the read

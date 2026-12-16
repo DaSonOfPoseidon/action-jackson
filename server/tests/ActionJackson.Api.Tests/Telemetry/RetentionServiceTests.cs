@@ -238,6 +238,70 @@ public class RetentionServiceTests(TestDatabase database) : IClassFixture<TestDa
         Assert.Equal([mark + "-edge", mark + "-new"], keys);
     }
 
+    // A refused offline replay holds what a customer sent, so it goes with the telemetry's retention (183 days by default), judged by when
+    // the edge received it, in each business schema: one step of its own for each site.
+    [DbFact]
+    public async Task A_refused_offline_replay_older_than_the_retention_goes_from_both_sites_and_the_boundary_is_kept()
+    {
+        var mark = Mark();
+        OfflineRefusal Refusal(string suffix, DateTimeOffset at) => new()
+        {
+            Kind = "booking",
+            ReceivedAt = at,
+            Status = 409,
+            Title = "Conflict",
+            Name = mark + suffix,
+        };
+
+        await using (var lan = database.Lan())
+        {
+            lan.OfflineRefusals.AddRange(Refusal("-old", Cutoff - TimeSpan.FromSeconds(1)), Refusal("-edge", Cutoff), Refusal("-new", Cutoff + TimeSpan.FromSeconds(1)));
+            await lan.SaveChangesAsync();
+        }
+
+        await using (var car = database.Car())
+        {
+            car.OfflineRefusals.AddRange(Refusal("-old", Cutoff - Day), Refusal("-edge", Cutoff), Refusal("-new", Now));
+            await car.SaveChangesAsync();
+        }
+
+        await using var rig = NewRig();
+
+        var result = await rig.Service.RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(0, result.Failures);
+        Assert.True(result.Deleted["offline_refusals(lan)"] >= 1);
+        Assert.True(result.Deleted["offline_refusals(car)"] >= 1);
+        await using var readLan = database.Lan();
+        await using var readCar = database.Car();
+        Assert.Equal(
+            [mark + "-edge", mark + "-new"],
+            await readLan.OfflineRefusals.Where(r => r.Name!.StartsWith(mark)).Select(r => r.Name!).OrderBy(n => n).ToListAsync());
+        Assert.Equal(
+            [mark + "-edge", mark + "-new"],
+            await readCar.OfflineRefusals.Where(r => r.Name!.StartsWith(mark)).Select(r => r.Name!).OrderBy(n => n).ToListAsync());
+    }
+
+    [DbFact]
+    public async Task The_retention_days_setting_decides_for_refused_replays_too()
+    {
+        var mark = Mark();
+        await using (var lan = database.Lan())
+        {
+            lan.OfflineRefusals.AddRange(
+                new OfflineRefusal { Kind = "consultation", ReceivedAt = Now - (10 * Day), Status = 400, Title = "t", Name = mark + "-ten" },
+                new OfflineRefusal { Kind = "consultation", ReceivedAt = Now - (6 * Day), Status = 400, Title = "t", Name = mark + "-six" });
+            await lan.SaveChangesAsync();
+        }
+
+        await using var rig = NewRig(options => options.RetentionDays = 7);
+
+        await rig.Service.RunOnceAsync(CancellationToken.None);
+
+        await using var read = database.Lan();
+        Assert.Equal([mark + "-six"], await read.OfflineRefusals.Where(r => r.Name!.StartsWith(mark)).Select(r => r.Name!).ToListAsync());
+    }
+
     [DbFact]
     public async Task The_audit_log_is_never_touched()
     {

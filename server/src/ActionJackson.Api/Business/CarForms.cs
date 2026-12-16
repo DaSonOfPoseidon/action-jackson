@@ -21,9 +21,27 @@ internal sealed partial class PublicForms
 {
     private const Site Car = Site.Car;
 
-    public async Task<IResult> CreateCarConsultationAsync(HttpContext http, CancellationToken cancellationToken)
+    // The car site's consultation request: lan's (CreateConsultationAsync) with car's body, vehicle and emails. The Idempotency-Key and
+    // the replay of an offline request are the same.
+    public Task<IResult> CreateCarConsultationAsync(HttpContext http, CancellationToken cancellationToken) =>
+        replays.RunAsync(
+            Car,
+            OfflineRefusalKinds.Consultation,
+            http,
+            keyRequired: false,
+            (key, body, token) => CarConsultAsync(http, key, body, token),
+            cancellationToken);
+
+    private async Task<IResult> CarConsultAsync(HttpContext http, string? key, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
     {
-        var (input, failure) = await JsonBody.ReadAsync<CarConsultationInput>(http.Request, cancellationToken);
+        const string endpoint = "POST /api/car/consultations";
+        var hash = key is null ? string.Empty : Idempotency.Hash(endpoint, body.Span);
+        if (key is not null && await Idempotency.FindAsync(core, key, cancellationToken) is { } stored)
+        {
+            return Idempotency.Answer(stored, Car, endpoint, hash, http.Response);
+        }
+
+        var (input, failure) = JsonBody.Parse<CarConsultationInput>(body);
         if (failure is not null)
         {
             return failure;
@@ -50,18 +68,16 @@ internal sealed partial class PublicForms
         var details = DetailsJson.Serialize(new CarConsultationDetails(vehicle, chosen, message));
 
         var db = SiteDbContexts.For(services, Car);
-        try
-        {
-            var number = await InsertNumberedAsync(db, ConsultationNumberIndex, async (assigned, token) =>
+        return await SaveConsultationAsync(
+            db,
+            Car,
+            email,
+            key,
+            endpoint,
+            hash,
+            http.Response,
+            (assigned, now) =>
             {
-                await LockEmailAsync(db, Car, email, token);
-                var now = clock.GetUtcNow();
-                var cutoff = now - Cooldown;
-                if (await db.ConsultationRequests.AnyAsync(row => row.Email.ToLower() == email && row.CreatedAt > cutoff, token))
-                {
-                    throw new CooldownException();
-                }
-
                 db.ConsultationRequests.Add(new ConsultationRequest
                 {
                     RequestNumber = assigned,
@@ -88,17 +104,8 @@ internal sealed partial class PublicForms
                     sourceIp,
                     now)));
                 outbox.Queue(core, email, EmailTemplates.Render(new ConsultationAckModel(Car, assigned, name)));
-
-                await db.SaveChangesAsync(token);
-                await core.SaveChangesAsync(token);
-            }, cancellationToken);
-
-            return Results.Json(new ConsultationCreated(number), statusCode: StatusCodes.Status201Created);
-        }
-        catch (CooldownException)
-        {
-            return TooSoon();
-        }
+            },
+            cancellationToken);
     }
 
     // The price of a car quote, as the create would store it: priced (lines and amounts) for a listed vehicle, else not priced and

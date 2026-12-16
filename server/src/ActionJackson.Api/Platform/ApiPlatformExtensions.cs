@@ -1,4 +1,5 @@
 using ActionJackson.Api.Email;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace ActionJackson.Api.Platform;
@@ -11,6 +12,7 @@ public static class ApiPlatformExtensions
     public static WebApplicationBuilder AddApiPlatform(this WebApplicationBuilder builder)
     {
         // Bound lazily, so the configuration a host finishes with is what counts.
+        builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddOptions<EdgeOptions>().BindConfiguration(EdgeOptions.Section);
         builder.Services.AddPlatformProblemDetails();
         builder.Services.AddExceptionHandler<ServerErrorRecorder>();

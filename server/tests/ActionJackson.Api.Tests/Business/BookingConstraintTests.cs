@@ -46,6 +46,29 @@ public class BookingConstraintTests(TestDatabase database) : IClassFixture<TestD
     }
 
     [DbFact]
+    public async Task Only_the_overlap_constraint_is_a_taken_time_to_a_replay()
+    {
+        var date = Bookings.NextDay(database, 2);
+        await Bookings.Existing(database, date, 10, 2);
+        var quote = await Bookings.NewQuote(database);
+        await using var overlap = database.Lan();
+        overlap.Appointments.Add(Row(quote.CustomerId, quote.QuoteId, BusinessTime.ToInstant(date, new TimeOnly(11, 0)), 2));
+        var overlapError = await Assert.ThrowsAsync<DbUpdateException>(() => overlap.SaveChangesAsync());
+
+        // A second appointment for the quote is another refusal: a replay is answered 409 for it, not saved for review.
+        await using var first = database.Lan();
+        first.Appointments.Add(Row(quote.CustomerId, quote.QuoteId, BusinessTime.ToInstant(date.AddDays(1), new TimeOnly(9, 0)), 2));
+        await first.SaveChangesAsync();
+        await using var second = database.Lan();
+        second.Appointments.Add(Row(quote.CustomerId, quote.QuoteId, BusinessTime.ToInstant(date.AddDays(1), new TimeOnly(13, 0)), 2));
+        var quoteError = await Assert.ThrowsAsync<DbUpdateException>(() => second.SaveChangesAsync());
+
+        Assert.True(BookingData.IsTimeTaken(overlapError));
+        Assert.False(BookingData.IsTimeTaken(quoteError));
+        Assert.False(BookingData.IsTimeTaken(new InvalidOperationException("nope")));
+    }
+
+    [DbFact]
     public async Task A_second_appointment_for_a_quote_the_database_refuses_is_the_409_for_a_booked_quote()
     {
         var date = Bookings.NextDay(database, 2);

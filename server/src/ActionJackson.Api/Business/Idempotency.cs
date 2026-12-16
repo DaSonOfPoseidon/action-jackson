@@ -54,6 +54,21 @@ internal static class Idempotency
         return Convert.ToHexStringLower(SHA256.HashData(input));
     }
 
+    // A replayed request must carry a key: it is what makes sending it again safe. The edge always sends one.
+    public static IResult MissingKey() =>
+        Results.ValidationProblem(new Dictionary<string, string[]>
+        {
+            [KeyHeader] = ["A replayed request needs an Idempotency-Key header."],
+        });
+
+    // Held until the transaction ends: two requests with one idempotency key take turns, whatever their email or endpoint. In the
+    // order of every writer that takes it: the email's lock first, then this one, then the day's.
+    public static Task LockKeyAsync(BusinessDbContext db, Site site, string key, CancellationToken cancellationToken)
+    {
+        var lockKey = $"{site.Schema()}:key:{key}";
+        return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", cancellationToken);
+    }
+
     public static Task<EdgeReceipt?> FindAsync(CoreDbContext core, string key, CancellationToken cancellationToken) =>
         core.EdgeReceipts.AsNoTracking().SingleOrDefaultAsync(receipt => receipt.IdempotencyKey == key, cancellationToken);
 
