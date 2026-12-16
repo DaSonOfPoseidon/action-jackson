@@ -114,6 +114,7 @@ public class OfflineRefusalAdminTests(TestDatabase database) : IClassFixture<Tes
     public async Task The_list_has_both_sites_newest_received_first_with_no_body_and_no_store()
     {
         var session = await SignedIn();
+        // The newest dates in this class's shared database: no other test seeds a row later than Base + 30 years.
         var token = $"zz{Guid.NewGuid():N}"[..14];
         var oldest = await Seed(Site.Lan, $"{token} a", receivedAt: Base.AddYears(30).AddHours(1));
         var middle = await Seed(Site.Car, $"{token} b", "consultation", 400, Base.AddYears(30).AddHours(2));
@@ -145,8 +146,8 @@ public class OfflineRefusalAdminTests(TestDatabase database) : IClassFixture<Tes
     public async Task The_site_filter_reads_one_site_only()
     {
         var session = await SignedIn();
-        var lan = await Seed(Site.Lan, receivedAt: Base.AddYears(31));
-        var car = await Seed(Site.Car, receivedAt: Base.AddYears(31).AddHours(1));
+        var lan = await Seed(Site.Lan, receivedAt: Base.AddYears(29));
+        var car = await Seed(Site.Car, receivedAt: Base.AddYears(29).AddHours(1));
 
         using var onlyLan = await session.Get($"{List}?site=lan&limit=100");
         using var onlyCar = await session.Get($"{List}?site=car&limit=100");
