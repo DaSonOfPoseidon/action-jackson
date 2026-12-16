@@ -4,11 +4,12 @@
 // edge of the run, EDGE_SNAPSHOT_ORIGIN. scripts/web-e2e.sh and CI's `web` job start it behind a forwarder to the real API, wait until
 // it has taken a snapshot (its own log line), stop the forwarder, and wait until it answers a read with X-Data-As-Of: so the five public
 // reads of the edge come from its snapshot (the fresh database has the seeded lan opening hours and catalog, no car catalog and no
-// vehicle price), and a quote or a booking is the edge's 503. The pages say so, and say when the data is from.
+// vehicle price), and a quote is the edge's 503 (a booking is taken in: it needs the snapshot's open times). The pages say so, and say when the data is from.
 //
 // The edge limits its offline answers per client IP, 30 a minute for `catalog-read` (availability and the lan price list) and 30 a minute
 // for `quote-calculate`, and this edge's budget is its own: no other spec uses it. This file's tests and the global setup, which are
-// all one address (the Playwright container, or the runner), make:
+// all one address (the Playwright container, or the runner), make (the edge has a database, so it takes the lan booking the second test
+// sends in: 1 of the 5 bookings it allows each client in 15 minutes, and it is never sent on, since this edge's API is gone for good):
 //   catalog-read     the global setup's probe of the lan price list (1), the lan booking page's availability (1) and the car booking
 //                    page's (1): 3 of 30 a minute
 //   quote-calculate  the lan quote page's price (1) and the car quote page's (1): 2 of 30 a minute
@@ -19,7 +20,6 @@ import { expect, test } from './fixtures';
 import { axeViolations, hydrated } from './lan-helpers';
 import { pageUrl } from './sites';
 
-const OFFLINE = "We can't reach our booking system right now. You can still browse; please try again later.";
 const BANNER =
   "We can't reach our booking system right now. You can still browse and send us a consultation request, and we'll answer once it's back. Other requests may not go through, so please try again later, or email us at jackson@actionjacksoninstalls.com.";
 const BECAUSE = "because our booking system isn't answering right now.";
@@ -82,7 +82,7 @@ test.describe('pages that show data from the edge\'s snapshot', () => {
     expect((await watched.problems()).filter((problem) => !/status of 503/.test(problem))).toEqual([]);
   });
 
-  test('the lan booking page lists open times with the time of its snapshot, and a submit gets the offline status @snapshot', async ({ page, browser }) => {
+  test('the lan booking page lists open times with the time of its snapshot, and a submit is taken in by the edge @snapshot', async ({ page, browser }) => {
     await page.goto(pageUrl('lan.localhost', '/book'));
     await expect(page.getByRole('button', { name: 'Book Appointment' })).toBeEnabled({ timeout: 15_000 });
     await hydrated(page);
@@ -95,14 +95,18 @@ test.describe('pages that show data from the edge\'s snapshot', () => {
     await bannerIsOn(page);
     await audits(page, browser);
 
-    // The booking itself is not an offline read: the edge refuses it, and the page says so as it always did.
+    // The booking itself is not an offline read: the edge has a database and a usable snapshot, so it takes the request in (a 202) and the
+    // page says it is received and not confirmed. (The edge's API is gone for good, so it is never sent on; e2e/offline-queue.spec.ts runs the
+    // whole way.)
     await page.getByRole('textbox', { name: 'Quote number' }).fill('12345678');
     await page.getByRole('textbox', { name: 'Email on the quote' }).fill('ada@example.com');
     await page.locator('button.bf-day').first().click();
     await page.locator('input[name="bf-time"]').first().check();
     await page.getByRole('button', { name: 'Book Appointment' }).click();
-    await expect(page.locator('aj-form-status [role="alert"]')).toContainText(OFFLINE);
-    await expect(page.locator('.bf-slots-note')).toHaveText(`These open times are from our last update, ${when}, ${BECAUSE}`);
+    const sent = page.locator('.cf-sent');
+    await expect(sent.getByRole('heading', { level: 2 })).toHaveText('Request received');
+    await expect(sent.locator('p.cf-queued')).toHaveCount(2);
+    await bannerIsOn(page);
     expect(page.url()).toBe(pageUrl('lan.localhost', '/book'));
   });
 

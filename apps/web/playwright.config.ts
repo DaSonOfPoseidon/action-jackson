@@ -19,6 +19,10 @@ import { defineConfig, devices } from '@playwright/test';
 // EDGE_SNAPSHOT_ORIGIN is a third edge (e2e/offline-snapshot.spec.ts, project forms-snapshot): it reached the real API through a forwarder, took
 // a snapshot of it, and then the forwarder was stopped, so it answers the five public reads from the snapshot (with X-Data-As-Of) and
 // refuses everything else under /api. It is not set when a run has no such edge, and then that spec has no project.
+//
+// EDGE_QUEUE_ORIGIN is a fourth edge (e2e/offline-queue.spec.ts, project forms-queue, which runs after forms-snapshot): its API is behind a
+// forwarder the spec cuts and restores during the run (EDGE_QUEUE_CONTROL), so the edge takes a consultation and a booking in while the API
+// is gone and sends them when it is back. The admin's side of that spec opens its own browser on EDGE_API_TUNNEL_ORIGIN.
 const edgeOrigin = process.env['EDGE_ORIGIN'];
 if (!edgeOrigin) {
   throw new Error('EDGE_ORIGIN is not set: scripts/web-e2e.sh sets it, and the CI web job does too');
@@ -26,6 +30,7 @@ if (!edgeOrigin) {
 const apiEdgeOrigin = process.env['EDGE_API_ORIGIN'];
 const apiTunnelOrigin = process.env['EDGE_API_TUNNEL_ORIGIN'];
 const snapshotOrigin = process.env['EDGE_SNAPSHOT_ORIGIN'];
+const queueOrigin = process.env['EDGE_QUEUE_ORIGIN'];
 
 const resolverArgs = (origin: string): string[] => {
   const hostPort = new URL(origin).host;
@@ -36,6 +41,7 @@ const forms = /lan-(forms|quote|book|beacon)\.spec\.ts$/;
 const admin = /admin\.spec\.ts$/;
 const carForms = /car-forms\.spec\.ts$/;
 const snapshotSpec = /offline-snapshot\.spec\.ts$/;
+const queueSpec = /offline-queue\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './e2e',
@@ -48,7 +54,7 @@ export default defineConfig({
   use: { ...devices['Desktop Chrome'] },
   projects: [
     // Every spec but the forms' and the admin's, against the API-down edge (the car forms' @up spec is all @up: it has no run here).
-    { name: 'chromium', testIgnore: [forms, admin, carForms, snapshotSpec], use: { launchOptions: { args: resolverArgs(edgeOrigin) } } },
+    { name: 'chromium', testIgnore: [forms, admin, carForms, snapshotSpec, queueSpec], use: { launchOptions: { args: resolverArgs(edgeOrigin) } } },
     // The admin's specs that need the API to be down (the offline notices).
     { name: 'admin-api-down', testMatch: admin, grep: /@down/, use: { launchOptions: { args: resolverArgs(edgeOrigin) } } },
     // The forms' specs that need the API to be down (the offline notice, and the checks that send nothing).
@@ -61,6 +67,19 @@ export default defineConfig({
     // the run has that edge. No other project matches this file (the first one ignores it).
     ...(snapshotOrigin
       ? [{ name: 'forms-snapshot', testMatch: snapshotSpec, grep: /@snapshot/, use: { launchOptions: { args: resolverArgs(snapshotOrigin) } } }]
+      : []),
+    // The edge that queues what it is sent while its API is cut, and sends it when the API is restored. Only when the run has that edge and
+    // the control of its forwarder. It runs after forms-snapshot (the project it depends on, when the run has one).
+    ...(queueOrigin
+      ? [
+          {
+            name: 'forms-queue',
+            testMatch: queueSpec,
+            grep: /@queue/,
+            dependencies: snapshotOrigin ? ['forms-snapshot'] : [],
+            use: { launchOptions: { args: resolverArgs(queueOrigin) } },
+          },
+        ]
       : []),
     // The admin's specs that sign in against the real API, through the tunnel listener of the edge in front of it.
     ...(apiTunnelOrigin

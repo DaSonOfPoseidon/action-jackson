@@ -5,7 +5,9 @@
 #   2. stages build/e2e/sites/<key> from apps/web/dist with scripts/stage-sites.sh, the staging the Pi deploy uses;
 #   3. starts two edges (aspnet image) on a throwaway network, with a random per-run Edge__Key (never printed, not a
 #      deploy secret): `edge` has an API address nothing listens on, so its API counts as down, and `edge-api` proxies
-#      to the real API (a third, `edge-snapshot`, is started in step 5b, after the API is up);
+#      to the real API (a third, `edge-snapshot`, is started in step 5b, and a fourth, `edge-queue`, in step 5c, after the API is up).
+#      `edge`'s data folder holds a file that is not a database, so it keeps no queue of requests (docs/reference/offline.md: with
+#      no database a write is the 503) and every write the specs send it stays the offline answer they expect;
 #   4. starts the real API (aspnet image) on a fresh database of the throwaway Postgres (scripts/test-db.sh, the one the
 #      data tests use). It migrates and seeds at start; the script waits until /healthz says "db":"ok" (the port opening
 #      is not enough: docs/pitfalls.md, "A readiness probe that passes before the real service is up"). The API gets
@@ -23,7 +25,9 @@
 #      EDGE_API_TUNNEL_ORIGIN (the same edge's tunnel listener, port 8081, which e2e/admin.spec.ts uses: only that
 #      listener tells the API the request came over https, so only there can the admin's Secure cookies be issued; and
 #      e2e/car-forms.spec.ts, which sets a CF-Connecting-IP of its own there so its rate limits are not the lan blocks') and
-#      EDGE_SNAPSHOT_ORIGIN (the third edge, which holds a snapshot and has lost its API: e2e/offline-snapshot.spec.ts);
+#      EDGE_SNAPSHOT_ORIGIN (the third edge, which holds a snapshot and has lost its API: e2e/offline-snapshot.spec.ts) and
+#      EDGE_QUEUE_ORIGIN with EDGE_QUEUE_CONTROL (the fourth edge, whose API is cut and restored during the run, and the forwarder's
+#      control address: e2e/offline-queue.spec.ts);
 #   7. removes the containers, the network and the database on any exit (trap), so a failed run leaves nothing behind
 #      (the shared Postgres container stays up, as scripts/check.sh leaves it). The names carry the process id, so no
 #      fixed name is ever in use and two runs back to back (or at once) don't clash. Nothing here touches the deployed
@@ -46,21 +50,23 @@ network=aj-e2e-$$
 edge=aj-e2e-edge-$$
 edge_api=aj-e2e-edge-api-$$
 edge_snapshot=aj-e2e-edge-snapshot-$$
+edge_queue=aj-e2e-edge-queue-$$
 forwarder=aj-e2e-fwd-$$
+forwarder_queue=aj-e2e-fwd-queue-$$
 api=aj-e2e-api-$$
 database=aj_e2e_$$
 database_created=
 cleanup() {
 	status=$?
 	if [ "$status" -ne 0 ]; then
-		for name in "$edge" "$edge_api" "$edge_snapshot" "$forwarder" "$api"; do
+		for name in "$edge" "$edge_api" "$edge_snapshot" "$edge_queue" "$forwarder" "$forwarder_queue" "$api"; do
 			if docker inspect "$name" >/dev/null 2>&1; then
 				echo "web-e2e.sh: failed (exit $status); last 30 log lines of $name:" >&2
 				docker logs --tail 30 "$name" >&2 || true
 			fi
 		done
 	fi
-	docker rm -f "$edge" "$edge_api" "$edge_snapshot" "$forwarder" "$api" >/dev/null 2>&1 || true
+	docker rm -f "$edge" "$edge_api" "$edge_snapshot" "$edge_queue" "$forwarder" "$forwarder_queue" "$api" >/dev/null 2>&1 || true
 	docker network rm "$network" >/dev/null 2>&1 || true
 	if [ -n "$database_created" ]; then
 		docker exec aj-testdb psql -U postgres -c "DROP DATABASE IF EXISTS $database WITH (FORCE)" >/dev/null 2>&1 || true
@@ -85,21 +91,34 @@ export Edge__Key
 docker network create --label monitoring.ignore=true "$network" >/dev/null
 start_edge() {
 	# $1 container name, $2 network alias, $3 the API address it proxies to; the rest are more arguments for docker run. Each edge has
-	# a data folder of its own (a tmpfs of its container: the snapshot database), so the API-down edge has no snapshot and its answers
-	# stay the 503s the specs expect.
+	# a data folder of its own (a tmpfs of its container, or the folder in $edge_data: the database of the snapshot and of the queue), so
+	# the API-down edge has no snapshot and its answers stay the 503s the specs expect.
 	edge_name=$1 edge_alias=$2 api_url=$3
 	shift 3
+	if [ -n "${edge_data:-}" ]; then
+		set -- -v "$edge_data:/data" "$@"
+	else
+		set -- --tmpfs /data "$@"
+	fi
 	docker run -d --name "$edge_name" --network "$network" --network-alias "$edge_alias" \
 		--label monitoring.ignore=true --label wud.watch=false \
 		--memory 512m --memory-swap 512m \
 		-v "$PWD/build/e2e/edge:/app:ro" -v "$PWD/build/e2e/sites:/sites:ro" -w /app \
-		--tmpfs /data \
 		-e Edge__Key -e Edge__WebRoot=/sites -e Edge__ApiUrl="$api_url" -e Edge__DataDir=/data "$@" \
 		-e ASPNETCORE_HTTP_PORTS= -e ASPNETCORE_FORWARDEDHEADERS_ENABLED=false -e HTTP_PORT=8080 -e TUNNEL_PORT=8081 \
 		-e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
 		mcr.microsoft.com/dotnet/aspnet:10.0 dotnet /app/ActionJackson.Edge.dll >/dev/null
 }
+# The API-down edge's data folder holds a file that is not a database: the edge starts (it logs the damaged database and runs without
+# one), keeps no snapshot, and queues nothing, so a consultation or a booking sent to it is the offline answer, as the specs expect.
+# The queue itself is run by edge-queue (step 5c).
+mkdir -p build/e2e/down-data
+head -c 4096 /dev/zero >build/e2e/down-data/edge.db
+chmod 777 build/e2e/down-data
+chmod 666 build/e2e/down-data/edge.db
+edge_data=$PWD/build/e2e/down-data
 start_edge "$edge" edge http://127.0.0.1:9
+edge_data=
 start_edge "$edge_api" edge-api http://api:8080
 
 # 4. The API, on a fresh database of the throwaway Postgres. test-db.sh prints the connection string without a database
@@ -201,6 +220,34 @@ until curl -sS -m 3 -D - -o /dev/null -H 'Host: lan.localhost' "http://$snapshot
 	sleep 1
 done
 
+# 5c. The fourth edge, `edge-queue`, takes the consultations and bookings it is sent while its API is down and sends them when the API is
+# back (e2e/offline-queue.spec.ts). Like edge-snapshot it reaches the API through a forwarder, but this one has a control port (a test
+# tool, on this run's network only) so the spec cuts and restores the API during the run: `POST /cut` refuses new connections and
+# drops the open ones, `POST /restore` listens again. Each step waits for its proof, never a sleep: the forwarder's two lines, and the
+# edge's "snapshot ... was taken" (a booking needs a usable snapshot to be taken in). The spec cuts and restores, and waits for the
+# edge's breaker itself.
+docker run -d --name "$forwarder_queue" --network "$network" --network-alias api-queue \
+	--label monitoring.ignore=true --label wud.watch=false \
+	--memory 128m --memory-swap 128m \
+	--user "$(id -u):$(id -g)" -e HOME=/tmp \
+	-v "$PWD/apps/web/scripts:/scripts:ro" \
+	node:24.21.0-bookworm-slim node /scripts/tcp-forward.mjs 8080 api 8080 0.0.0.0 9000 >/dev/null
+tries=0
+until docker logs "$forwarder_queue" 2>&1 | grep -q '^tcp-forward: control'; do
+	[ "$(docker inspect -f '{{.State.Running}}' "$forwarder_queue")" = true ] || die "the queue forwarder stopped before it listened"
+	tries=$((tries + 1))
+	[ "$tries" -lt 30 ] || die "the queue forwarder did not listen within 30 seconds"
+	sleep 1
+done
+start_edge "$edge_queue" edge-queue http://api-queue:8080 -e Edge__HealthInterval=00:00:02
+tries=0
+until docker logs "$edge_queue" 2>&1 | grep -q 'The snapshot as of .* was taken'; do
+	[ "$(docker inspect -f '{{.State.Running}}' "$edge_queue")" = true ] || die "the queue edge stopped before it took a snapshot"
+	tries=$((tries + 1))
+	[ "$tries" -lt 60 ] || die "the queue edge did not take a snapshot within 60 seconds"
+	sleep 1
+done
+
 # 6. Playwright. Its global setup waits until each edge serves a real page of every site, and until the API answers a
 # real request through the second edge (docs/pitfalls.md: /healthz alone passes before the files are served), so there is no
 # sleep here.
@@ -210,7 +257,7 @@ docker run --rm -i \
 	--network "$network" \
 	--user "$(id -u):$(id -g)" -e HOME=/tmp \
 	-e CI -e EDGE_ORIGIN=http://edge:8080 -e EDGE_API_ORIGIN=http://edge-api:8080 -e EDGE_API_TUNNEL_ORIGIN=http://edge-api:8081 \
-	-e EDGE_SNAPSHOT_ORIGIN=http://edge-snapshot:8080 \
+	-e EDGE_SNAPSHOT_ORIGIN=http://edge-snapshot:8080 -e EDGE_QUEUE_ORIGIN=http://edge-queue:8080 -e EDGE_QUEUE_CONTROL=http://api-queue:9000 \
 	-e E2E_ADMIN_PASSWORD -e E2E_ADMIN_SIGNOUT_PASSWORD \
 	-v "$PWD:/src" -w /src/apps/web \
 	"mcr.microsoft.com/playwright:v$playwright_version-noble" \

@@ -84,6 +84,10 @@ jobs:
       EDGE_API_TUNNEL_ORIGIN: http://127.0.0.1:8091
       # A third edge that holds a snapshot of the real API and then loses the API (e2e/offline-snapshot.spec.ts, project forms-snapshot).
       EDGE_SNAPSHOT_ORIGIN: http://127.0.0.1:8100
+      # A fourth edge that takes consultations and bookings while its API is cut and sends them when it is restored (e2e/offline-queue.spec.ts,
+      # project forms-queue), and the control address of the forwarder that cuts and restores the API.
+      EDGE_QUEUE_ORIGIN: http://127.0.0.1:8140
+      EDGE_QUEUE_CONTROL: http://127.0.0.1:8131
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -106,13 +110,17 @@ jobs:
       - run: scripts/stage-sites.sh apps/web/dist build/e2e/sites
         working-directory: .
       # A random key for this run: it is not a deploy secret. The API address is one nothing listens on, so the API is down. Each edge has a
-      # data folder of its own (the snapshot database), so this one has no snapshot and keeps answering 503 for the API.
+      # data folder of its own (the snapshot database), so this one has no snapshot and keeps answering 503 for the API. Its folder holds a
+      # file that is not a database, so it keeps no queue either (the edge logs it and runs without one: with no database a consultation or a
+      # booking is the 503): every write the specs send it stays the offline answer they expect. The queue is run by the fourth edge, below.
       - name: Start the edge
         working-directory: .
         run: |
           key=$(openssl rand -hex 32)
           echo "::add-mask::$key"
-          Edge__Key=$key Edge__WebRoot=$PWD/build/e2e/sites Edge__ApiUrl=http://127.0.0.1:9 Edge__DataDir=$(mktemp -d) \
+          down_data=$(mktemp -d)
+          head -c 4096 /dev/zero > "$down_data/edge.db"
+          Edge__Key=$key Edge__WebRoot=$PWD/build/e2e/sites Edge__ApiUrl=http://127.0.0.1:9 Edge__DataDir=$down_data \
             HTTP_PORT=8080 TUNNEL_PORT=8081 ASPNETCORE_HTTP_PORTS= \
             nohup dotnet build/e2e/edge/ActionJackson.Edge.dll >build/e2e/edge.log 2>&1 &
       # A throwaway Garage for the real API's attachments (the same script as the dotnet job and scripts/web-e2e.sh). The API
@@ -177,6 +185,26 @@ jobs:
             sleep 1
           done
           [ -n "$ready" ] || { echo "the snapshot edge did not answer a read from its snapshot within 30 seconds of the cut" >&2; exit 1; }
+          # The fourth edge, which takes the consultations and bookings it is sent while its API is cut and sends them when it is restored.
+          # Its forwarder (port 8130, control on 8131) is cut and restored by the spec itself (POST /cut, POST /restore), so it stays up here.
+          # Each wait looks for its own proof: the forwarder's control line, then the edge's "snapshot ... was taken" (a booking needs a
+          # usable snapshot to be taken in).
+          nohup node apps/web/scripts/tcp-forward.mjs 8130 127.0.0.1 8110 127.0.0.1 8131 >build/e2e/forwarder-queue.log 2>&1 &
+          ready=
+          for i in $(seq 1 30); do
+            if grep -q '^tcp-forward: control' build/e2e/forwarder-queue.log; then ready=1; break; fi
+            sleep 1
+          done
+          [ -n "$ready" ] || { echo "the queue forwarder did not listen within 30 seconds" >&2; exit 1; }
+          Edge__Key=$key Edge__WebRoot=$PWD/build/e2e/sites Edge__ApiUrl=http://127.0.0.1:8130 Edge__DataDir=$(mktemp -d) Edge__HealthInterval=00:00:02 \
+            HTTP_PORT=8140 TUNNEL_PORT=8141 ASPNETCORE_HTTP_PORTS= \
+            nohup dotnet build/e2e/edge/ActionJackson.Edge.dll >build/e2e/edge-queue.log 2>&1 &
+          ready=
+          for i in $(seq 1 60); do
+            if grep -q 'The snapshot as of .* was taken' build/e2e/edge-queue.log; then ready=1; break; fi
+            sleep 1
+          done
+          [ -n "$ready" ] || { echo "the queue edge did not take a snapshot within 60 seconds" >&2; exit 1; }
       # The two e2e admins, made in the running API: a random password for each, piped to the command's stdin (never an
       # argument), masked in the log, and handed to Playwright as E2E_ADMIN_PASSWORD and E2E_ADMIN_SIGNOUT_PASSWORD. The
       # second account is the sign-out test's alone: a sign-out ends every session of its account.
@@ -197,7 +225,7 @@ jobs:
       # The global setup waits until the edge serves a real page of every site, so no sleep is needed here.
       - run: npx playwright test
       - if: failure()
-        run: tail -n 100 ../../build/e2e/edge.log ../../build/e2e/edge-api.log ../../build/e2e/edge-snapshot.log ../../build/e2e/forwarder.log ../../build/e2e/api.log
+        run: tail -n 100 ../../build/e2e/edge.log ../../build/e2e/edge-api.log ../../build/e2e/edge-snapshot.log ../../build/e2e/edge-queue.log ../../build/e2e/forwarder.log ../../build/e2e/forwarder-queue.log ../../build/e2e/api.log
       - if: failure()
         uses: actions/upload-artifact@v5
         with:

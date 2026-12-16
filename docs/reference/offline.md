@@ -60,9 +60,8 @@ Read before working on what the edge answers or takes in while the PC is down, o
   reads the body first (at most 32 KB and one byte, then forwards the same bytes, whole, so an API that is up sees exactly what the client sent).
   **When:** the breaker says the API is down, or the forward of one of the five fails before the response starts (refused, connect timeout, activity timeout), **and there is a snapshot
   that is not older than `Edge:SnapshotMaxAge`**. With none, or an older one, the request is forwarded as before (the 503 when the API is unreachable), never answered from it.
-- The edge's state is `SnapshotStore`: the last snapshot in memory (one immutable object, swapped whole) and in SQLite at `Edge:DataDir/edge.db` (WAL, `PRAGMA user_version` 1, table `snapshot (id = 1, json, as_of,
-  fetched_at)`, never the key; later units add their tables as further `user_version` steps). It is read through `EdgeSnapshot.Read` at start (a row that no longer reads is logged and ignored; a database of a newer version stops startup; a damaged file
-  is logged and the edge keeps the snapshot in memory only), and a newer snapshot is written before it replaces the held one. A snapshot with an `asOf` not after the held one's is not taken (the API's clock decides, not the order of arrival), and one more than an hour ahead of the edge's own clock is refused and logged (the PC's clock was wrong: it would shut out every correct one after it, and never age out); a stored one that far ahead is ignored at start.
+- The edge's state is a SQLite file, `Edge:DataDir/edge.db`, opened and stepped by `EdgeDatabase` for both stores that use it (WAL; `PRAGMA user_version` 2: step 1 is the `snapshot` table, step 2 the `queue` table of "The queue" below; a later unit adds a step, and a step that shipped is never edited). `SnapshotStore` keeps the last snapshot in memory (one immutable object, swapped whole) and in the `snapshot` table (`id = 1, json, as_of, fetched_at`, never the key and nothing about a visitor: the queue is the only table that holds one). The snapshot is read through `EdgeSnapshot.Read` at start (a row that no longer reads is logged and ignored; a database of a newer version stops startup; a damaged file
+  is logged and the edge keeps the snapshot in memory only **and queues nothing**: with no database a write is the 503, never a request held in memory), and a newer snapshot is written before it replaces the held one. A snapshot with an `asOf` not after the held one's is not taken (the API's clock decides, not the order of arrival), and one more than an hour ahead of the edge's own clock is refused and logged (the PC's clock was wrong: it would shut out every correct one after it, and never age out); a stored one that far ahead is ignored at start.
   `SnapshotRefresher` (a loop of `OfflineWorker`) fetches `GET {Edge:ApiUrl}/internal/edge/snapshot` with the edge's `X-Edge-Key` (that request only, never logged) at start and every `Edge:SnapshotInterval`, and **soon after a forwarded
   write the API answered with a 2xx** (any method but GET, HEAD and OPTIONS under `/api/`, except `/api/{site}/beacon` and the POSTs that only read: the two calculates and `POST /api/car/appointments/length`),
   at most one fetch in flight and one more waiting, so a burst of writes is two fetches. The answer must be 200 `application/json`, at most `Edge:SnapshotMaxBytes`, and pass `EdgeSnapshot.Read`; anything else is logged
@@ -72,8 +71,8 @@ Read before working on what the edge answers or takes in while the PC is down, o
 
 ## Offline replays
 
-The API's half is built (`Business/OfflineReplays.cs`, `Business/AppointmentBooking.cs`, `Platform/EdgeTrust.cs`). The edge's queue and the
-admin's page are later units of #1.
+The API's half is `Business/OfflineReplays.cs`, `Business/AppointmentBooking.cs` and `Platform/EdgeTrust.cs`; the edge's half is "The queue" below.
+The admin's page for the refusals kept is a later unit of #1.
 
 - **What is replayed:** consultation requests (lan, car) and bookings (the lan kinds, and car's `car-consult`), sent again in order once the API is
   back. Quotes never are: a quote's number comes from the database and a quote sends no customer email, so a queued one could not reach the
@@ -95,7 +94,7 @@ admin's page are later units of #1.
 - **`X-Refusal-Kept: true`** (`RefusalKept` in Core) is on the answer to a trusted replay once its 4xx is kept (the row is saved, or this key's row
   was already there): a validation 400, a missing or bad key, a 404, a 409, a 422 (the key used for another request), a 429 and a refusal of
   the body itself (413, 415). It is on nothing else: not an ordinary request, an untrusted replay, a 2xx or a 5xx, and not an answer whose
-  save failed. The edge deletes a queued request only on a 2xx or on a 4xx carrying it; any other 4xx was not saved, so the request stays queued.
+  save failed. The edge finishes a queued request only on a **201** or on a 4xx carrying it (any other 2xx, a 3xx, a 5xx and any other 4xx leave it queued: a 4xx without the header was not saved).
 - **What Core holds for both sides:** `IdempotencyKeys` (the key's shape, its hash, the endpoint strings that are hashed, the two header
   names and the key sentences) and `PublicRefusals` (the cooldown and the 24 hours, the refusal sentences, and `ForTime`, which field and which
   sentence a start's check gives), so the edge repeats the API's answers from the same code.
@@ -103,16 +102,71 @@ admin's page are later units of #1.
   `GET /api/admin/{site}/offline-refusals/{id}` adds `errors`, `body` and `idempotencyKey`. The body is untrusted: show it as text. `DELETE` there
   resolves one (the customer has been answered), and its audit row holds only the kind and status, never personal text.
 
+## The queue (edge)
+
+`Offline/OfflineIntake.cs`, `QueueStore.cs`, `OfflineReplayer.cs`, `HeldTimes.cs`. **The promise: a 202 is given only for a request that is on disk, and a
+request leaves the disk only when the API has booked it or kept its refusal.** Customers are told "we have your request" on the strength of it.
+
+- **What is taken in:** `POST /api/{lan|car}/consultations` and `POST /api/{lan|car}/appointments` (exact path, any case, one trailing slash), when the breaker says
+  Down, or when the forward failed **before the request was sent**: the connection could not be made (`CouldNotConnect`), or the handler's connect timed out
+  (`ApiProxy.RequestNotSent`). YARP reports a connect timeout and an **activity timeout alike as `RequestTimedOut`**, so the error says nothing and the exception decides:
+  a connect timeout is a `TimeoutException` that names `ConnectTimeout` with no `IOException` or `SocketException` under it. An activity timeout (the API got the request
+  and is slow), a reset or a failure of the body or the response is never taken in, because the API may have done the work: that stays the 503, and the form's retry
+  has the same key. A test sends a request to an API that is slow, one that resets, and a connect that times out.
+- **Headers.** The proxy removes an upstream `X-Queued` and `X-Refusal-Kept` from every answer it relays, as it does `X-Data-As-Of`: a page that reads `X-Queued` knows the edge wrote it.
+- **What is not (the 503 stays, with no `X-Queued`):** quotes, `car-install` (its length needs the quote), every other write, a booking with no usable snapshot (older than
+  `Edge:SnapshotMaxAge` or none), anything when the database is unavailable (never a queue in memory), when an insert fails (a full disk), and when the queue already
+  holds 500 unsent requests. A write the intake does not take is still forwarded when the breaker is wrong and the API is up.
+- **Intake, in the API's order** (the API's own documents: parity tests run both for the 400, 413, 415 and 429): the rate limit (`consultation-create`, `booking`; per client
+  address, counted at the edge because the API skips them for a replay), the key (a bad one is the API's 400; a missing one gets a new UUID, which the replay sends),
+  the body (`JsonBodyReader`: 413, 415, 400), the key's existing row (the same request is the same 202, whatever the row's state; another request is the 422), the
+  parse and Core's validator (the 400), and then, in one critical section with the insert (`QueueStore.Admit`, so two requests that cannot both be told "received" never
+  are): for a consultation the 10-minute cooldown (a waiting or sent one of this site and email received in the last 10 minutes); for a booking the quote's one booking
+  (a waiting one for the quote number: the 409 `QuoteBooked`), the 24 hours (a waiting one of this site and email of any age, or a booked one received in the last 24 hours:
+  the 429), and `BookingRules` over the snapshot plus the times the queue holds, by the edge's clock (`PublicRefusals.ForTime`: a 400 on the date or the time, or the 409), then
+  the limit of 500 and the insert. The answers: 202 `X-Queued: true`, `no-store`, `{"queued":true}` or `{"queued":true,"kind","startsAt","endsAt"}` (UTC); every refusal here
+  has `X-Queued: false`. **The API's mail library refuses a few addresses the validator takes** (`PublicForms.CheckRecipient`, not in Core): such a request is taken in and the
+  API keeps its refusal for the admin. A queued request's email, quote number and times have no effect on the other site.
+- **Held times.** A queued booking holds its time while it is unsent, and after the API's 201 `Scheduled` until a snapshot whose `asOf` is at least 5 minutes after the answer is
+  held (the two clocks differ). `NeedsReview` and refused ones hold none. The offline availability list (`OfflineReads.AvailabilityList`) leaves out the same times
+  (`HeldTimes.Rules`), so a page never offers a time the intake refuses. A live availability answer (the API up) does not know the times of requests still waiting: one of
+  those can be chosen and then be a 409 at the replay, which is a kept refusal.
+- **The row** (`queue`): id, the key (unique), site, kind, the request hash, the body (the exact bytes), the normalised email, the quote number, the appointment kind, start and
+  end, the client address and user agent, when it was received, `state` (`pending`, `done`, `refused`), attempts, when it is next due, when it was answered, the answer's status
+  and a booking's status. Every write is committed with `PRAGMA synchronous=FULL` before the 202 (in WAL a lower level can lose a committed row at a power cut). Check
+  constraints hold the promises: a row that is not waiting has no body, address or user agent, and one that waits has all three. The user agent is printable ASCII, cut at 200
+  (Kestrel takes bytes `HttpClient` refuses to send, and a row that could not be sent would never leave).
+- **The replay** (`OfflineReplayer`, the third loop of `OfflineWorker`): when the breaker turns Up (`ApiHealth.CameUp`), at start, and every `Edge:HealthInterval` while
+  something is due. A pass sends the due rows one at a time, oldest first, with the stored bytes, `Content-Type: application/json`, `X-Edge-Key`, `X-Client-IP` (the original),
+  `X-Edge-Replay` (when the edge received it, UTC, 7 digits, `Z`), `Idempotency-Key` and `User-Agent`, limited by `Edge:ApiActivityTimeout` (the body of the answer too).
+  A **201** is done (a booking's `status`; an unreadable body counts as `Scheduled`, which holds the time); a **4xx with exactly one `X-Refusal-Kept: true`** is refused; **no connection**
+  marks the breaker Down and stops the pass, and is not an attempt; **anything else** (any other 2xx or 3xx, a 5xx, a 4xx without the header, a timeout) leaves the row: the API is
+  probed, and if it is down the pass stops and it is not an attempt (a failure true of every row is never charged to one: docs/pitfalls.md), and if it is up the row counts an attempt, waits
+  1, 2, 4 ... up to 60 minutes and the pass goes on with the next, so a row that always gets a 500 blocks none. There is no limit of attempts: **a row is never given up.** From the
+  fifth attempt each failure is an Error in the log (the row's id, site, kind and status; never the body, email, address or key). After a pass that sent something the snapshot is asked for.
+  If the edge's clock is over 5 minutes ahead of the API's, the API takes the replay for an ordinary request: its refusals have no kept header, and the row stays (a 201 is still a 201).
+- **Safe to repeat.** The API's receipt for the key answers a second send with the first answer, so an edge killed between the API's 201 and its own update, a restart with rows
+  waiting, and a visitor's retry that arrives while the row is being replayed are one booking.
+- **Every path on which a row leaves the queue:** `QueueStore.Answer` (`done` on a 201, `refused` on a kept 4xx: the row stays 48 hours, its body, address and user agent gone at once), and
+  `QueueStore.DeleteOld` (only rows that are not waiting and were answered more than 48 hours ago; until then the key answers a late retry and the email feeds the 24 hours). Nothing
+  deletes a waiting row.
+- **For the admin's page of refusals (the next unit):** a refusal is kept only for a request the customer was told "received" for, and the page is the only place they hear back, so
+  every one needs an answer by hand. What lands there from this queue: a booking whose quote does not exist (404, the common one, since the edge cannot know), one for a quote that
+  cannot be booked, a second one within 24 hours or for a quote that already has an appointment (409, 429: the edge checks them against its own queue only), a 400 the
+  edge's validator did not catch (the mail library's addresses), a 422, and a 429 or 413 the API gave a replay. A booking refused only for its time is not here: it is a
+  `NeedsReview` appointment. A consultation is refused for the same bad-body reasons. The list shows the kind, the status, the title and detail, the name, email and phone from the body,
+  and `receivedAt` (when the edge received it); the body and the key are in the detail.
+
 ## The web apps
 
-- The web app's `ApiClient` (`@aj/shared`) treats an answer with `X-Data-As-Of` or `X-Queued` (any value, an error answer too) as offline (`online` is false), so the offline banner stays on while the PC is down even when the edge answered a read or queued a write, and `getRead` and `postRead` (the same calls, for the five reads the edge can answer from its snapshot and the forms that can be queued) give the body together with `{ fromSnapshot, asOf, queued }` for that one answer. `queued` is true only for a 202 whose `X-Queued` is exactly one value, `true`: the headers are untrusted, so a 202 without it, or the header on another status, is an ordinary answer. `X-Data-As-Of` is untrusted too: `asOf` is a date only for exactly one value of the form `YYYY-MM-DDTHH:mm:ss` with up to 7 fraction digits and `Z` that is a real instant (`parseAsOf`); any other value is still `fromSnapshot: true` with `asOf: null`, and no time is shown. `formatAsOf` writes the time in Chicago (`Intl.DateTimeFormat` with the zone, never `toISOString()`), "Monday, November 23, 2026 at 12:00 PM Central Time". **The banner** (`OfflineBanner`) says, with or without a snapshot: "We can't reach our booking system right now, so requests and bookings can't be sent. You can still browse. Please try again later, or email us at" and the address, a `mailto:` link built from the email entry of `lib/sites/socials.ts`. The sites publish no phone number, so none is shown and nothing stands in for one. The forms keep the shorter `OFFLINE_COPY` in their own slots (a failed submit, an unreachable list).
+- The web app's `ApiClient` (`@aj/shared`) treats an answer with `X-Data-As-Of` or `X-Queued` (any value, an error answer too) as offline (`online` is false), so the offline banner stays on while the PC is down even when the edge answered a read or queued a write, and `getRead` and `postRead` (the same calls, for the five reads the edge can answer from its snapshot and the forms that can be queued) give the body together with `{ fromSnapshot, asOf, queued }` for that one answer. `queued` is true only for a 202 whose `X-Queued` is exactly one value, `true`: the headers are untrusted, so a 202 without it, or the header on another status, is an ordinary answer. `X-Data-As-Of` is untrusted too: `asOf` is a date only for exactly one value of the form `YYYY-MM-DDTHH:mm:ss` with up to 7 fraction digits and `Z` that is a real instant (`parseAsOf`); any other value is still `fromSnapshot: true` with `asOf: null`, and no time is shown. `formatAsOf` writes the time in Chicago (`Intl.DateTimeFormat` with the zone, never `toISOString()`), "Monday, November 23, 2026 at 12:00 PM Central Time". **The banner** (`OfflineBanner`) says, with or without a snapshot: "We can't reach our booking system right now. You can still browse and send us a consultation request, and we'll answer once it's back. Other requests may not go through, so please try again later, or email us at" and the address, a `mailto:` link built from the email entry of `lib/sites/socials.ts`. The sites publish no phone number, so none is shown and nothing stands in for one. The forms keep the shorter `OFFLINE_COPY` in their own slots (a failed submit, an unreachable list); it stays true where it is shown, since a submit fails only when the edge could not take it in (a quote, a car install, no snapshot for a booking, no database, a full queue) and a consultation it took in is the received view, not a failure.
 - **Data from the edge's snapshot.** While the PC is down the edge answers `quotes/calculate` and `availability` (and, for lan, `quotes/pricing`) from its snapshot, and a form that shows
   such an answer says so in one plain sentence next to the data, with the snapshot's time in Central Time (`ApiClient.getRead` and `postRead`, above): lan's quote and car's quote say "These prices are from our
   last update, <time>, because our booking system isn't answering right now." (car: "This answer is ...", under a priced answer or a request alike), and both booking pages say "These open times are from our last update, ...".
   With no usable time it reads "from our last update because ..." with none. The note lives in the same state object as the price or the days it came with (lan quote `PriceResult`, car quote
   `PriceResult`, lan and car booking `Slots`), so it is never next to the answer of another request, a live answer carries none, an answer being waited for shows none, and a failed
   reload drops it. It is a paragraph of text (never colour alone), in the notes' own pair, and the quote pages also read it out with the total. It promises nothing: a quote or a booking
-  is still the edge's 503 while the PC is down (the offline submit status is as it was), so it says nothing is saved, queued or emailed; that is unit 22. A car install's length is not an offline
+  is still the edge's 503 while the PC is down for a quote and a car install (the offline submit status is as it was), so it says nothing is saved, queued or emailed (a quote and a car install are never queued; a consultation or another booking the edge takes in says so in its own view, below). A car install's length is not an offline
   read (`POST /api/car/appointments/length`): offline an install shows its length-unavailable state and asks for no days. Car's words are `QUOTE.snapshotNote` (`data/form-copy.ts`) and
   `BOOKING.snapshotNote` (`data/booking-copy.ts`).
-- **A request the edge queued** (the contract of unit 22b: 202, `X-Queued: true`, `Cache-Control: no-store`, `{ "queued": true }` for a consultation and `{ "queued": true, "kind", "startsAt", "endsAt" }` for a booking, the instants in UTC; no number and no reference; a refusal the edge makes itself is the API's problem document with `X-Queued: false`). The lan and car consultation and booking forms show it as "Request received" with the sentences in `docs/reference/public-forms.md` › Pages: the lan forms: the request is received, **nothing is confirmed or booked**, and we email once the booking system is back. The banner's text and the offline submit status are as before. The quote forms are never queued, so they take no part. A form sends an `Idempotency-Key` (`IdempotencyKeys`, shared) and changes it with the body, since the queued request is replayed with its key.
+- **A request the edge queued** (the contract of unit 22b: 202, `X-Queued: true`, `Cache-Control: no-store`, `{ "queued": true }` for a consultation and `{ "queued": true, "kind", "startsAt", "endsAt" }` for a booking, the instants in UTC; no number and no reference; a refusal the edge makes itself is the API's problem document with `X-Queued: false`). The lan and car consultation and booking forms (four forms) show it as "Request received": the request is received, **nothing is confirmed or booked**, and we email once the booking system is back. The sentences are in the last bullet of `docs/reference/public-forms.md` › Pages: the lan forms (the car forms say the same). The banner's text and the offline submit status are as before. The quote forms are never queued, so they take no part. A form sends an `Idempotency-Key` (`IdempotencyKeys`, shared) and changes it with the body, since the queued request is replayed with its key.
