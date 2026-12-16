@@ -32,10 +32,14 @@ public sealed class SnapshotStoreTests : IDisposable
         return EdgeSettings.Load(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
     }
 
-    private SnapshotStore Open(params (string, string?)[] more) =>
-        new(Settings(more), time, new LoggerFactory([logs]).CreateLogger<SnapshotStore>());
+    private SnapshotStore Open(params (string, string?)[] more)
+    {
+        var settings = Settings(more);
+        var factory = new LoggerFactory([logs]);
+        return new SnapshotStore(new EdgeDatabase(settings, factory.CreateLogger<EdgeDatabase>()), settings, time, factory.CreateLogger<SnapshotStore>());
+    }
 
-    private static string Path(DataDir dir) => System.IO.Path.Combine(dir.Path, SnapshotStore.FileName);
+    private static string Path(DataDir dir) => System.IO.Path.Combine(dir.Path, EdgeDatabase.FileName);
 
     private static long Pragma(string file, string pragma)
     {

@@ -34,6 +34,7 @@ internal static class EdgeExtensions
 
         // The snapshot of the public reads and what keeps it fresh (Offline/). The clock is replaceable by a test.
         builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<EdgeDatabase>();
         builder.Services.AddSingleton<SnapshotStore>();
         builder.Services.AddSingleton<SnapshotRefresher>();
         builder.Services.AddSingleton<ApiHealth>();
