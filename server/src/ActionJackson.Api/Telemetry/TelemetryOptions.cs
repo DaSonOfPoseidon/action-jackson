@@ -23,9 +23,6 @@ public sealed class TelemetryOptions
     // Sent emails older than this are deleted. A Pending or Failed email is never deleted.
     public int SentEmailDays { get; set; } = 30;
 
-    // Idempotency receipts older than this are deleted. A client retries within minutes, never after weeks.
-    public int ReceiptDays { get; set; } = 30;
-
     // How long after the API starts the first retention run waits, so it never competes with the start-up burst
     // (the first requests, the sender, the writers). Then it runs every 24 hours.
     public TimeSpan RetentionStartDelay { get; set; } = TimeSpan.FromSeconds(30);
@@ -45,11 +42,6 @@ public sealed class TelemetryOptions
         if (SentEmailDays is < 1 or > MaxDays)
         {
             return $"Telemetry:SentEmailDays must be 1 to {MaxDays}.";
-        }
-
-        if (ReceiptDays is < 1 or > MaxDays)
-        {
-            return $"Telemetry:ReceiptDays must be 1 to {MaxDays}.";
         }
 
         if (ChannelCapacity < 1 || BatchSize < 1 || DeleteBatchSize < 1)

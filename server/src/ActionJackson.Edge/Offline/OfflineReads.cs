@@ -26,7 +26,7 @@ internal enum OfflineRead
 //
 // Every answer says how old its data is (X-Data-As-Of, the snapshot's instant in UTC) and is never cached. The API's rate limits apply
 // to these answers, per client address.
-internal sealed class OfflineReads(EdgeSettings settings, TimeProvider clock, OfflineRateLimits limits, ILogger<OfflineReads> logger)
+internal sealed class OfflineReads(EdgeSettings settings, TimeProvider clock, OfflineRateLimits limits, QueueStore queue, ILogger<OfflineReads> logger)
 {
     public const string AsOfHeader = "X-Data-As-Of";
 
@@ -136,8 +136,8 @@ internal sealed class OfflineReads(EdgeSettings settings, TimeProvider clock, Of
 
         var result = read switch
         {
-            OfflineRead.LanAvailability => AvailabilityList(context.Request, Site.Lan, snapshot.Lan),
-            OfflineRead.CarAvailability => AvailabilityList(context.Request, Site.Car, snapshot.Car),
+            OfflineRead.LanAvailability => AvailabilityList(context.Request, Site.Lan, snapshot),
+            OfflineRead.CarAvailability => AvailabilityList(context.Request, Site.Car, snapshot),
             OfflineRead.LanPricing => TypedResults.Ok(PricingResponse.From(snapshot.Lan.ToPriceBook(), SiteOptions.For(Site.Lan))),
             OfflineRead.LanCalculate => await LanCalculateAsync(context, snapshot.Lan, body),
             _ => await CarCalculateAsync(context, snapshot.Car, body),
@@ -146,8 +146,10 @@ internal sealed class OfflineReads(EdgeSettings settings, TimeProvider clock, Of
     }
 
     // The availability list: the query's rules and the answer are Core's (Availability), over rules built from the snapshot with the
-    // edge's clock, so a day that was past the window when the snapshot was made is answered by its rules, blackout dates and held times.
-    private IResult AvailabilityList(HttpRequest request, Site site, SiteSnapshot data)
+    // edge's clock, so a day that was past the window when the snapshot was made is answered by its rules, blackout dates and held times,
+    // and the times the queue holds (HeldTimes: bookings taken in and not yet sent, and sent ones no snapshot knows yet), the same ones the
+    // intake of a booking refuses, so the page does not offer a time the intake would turn away. Each site sees only its own queue.
+    private IResult AvailabilityList(HttpRequest request, Site site, EdgeSnapshot snapshot)
     {
         var options = SiteOptions.BookingFor(site);
         var now = clock.GetUtcNow();
@@ -162,7 +164,23 @@ internal sealed class OfflineReads(EdgeSettings settings, TimeProvider clock, Of
             return TypedResults.Ok(new AvailabilityResponse(BusinessTime.ZoneId, []));
         }
 
-        return TypedResults.Ok(Core.Booking.Availability.Answer(data.ToBookingRules(now, options.Limits.DaysAhead), query));
+        return TypedResults.Ok(Core.Booking.Availability.Answer(HeldTimes.Rules(snapshot, site, HeldOrNone(site, snapshot, now), now), query));
+    }
+
+    // The times the queue holds. A queue that cannot be read (the database failed) must not take a read the snapshot can answer down with it:
+    // the list is the snapshot's alone and the failure is logged (the type only). The intake cannot take a booking then either (it answers 503),
+    // so no request is told "received" for a time this list offered.
+    private IReadOnlyList<BookedSlot> HeldOrNone(Site site, EdgeSnapshot snapshot, DateTimeOffset now)
+    {
+        try
+        {
+            return queue.HeldTimes(site, snapshot.AsOf, now);
+        }
+        catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        {
+            logger.LogError("The queue's held times could not be read ({Exception}); the list is the snapshot's alone.", e.GetType().Name);
+            return [];
+        }
     }
 
     private async Task<IResult> LanCalculateAsync(HttpContext context, SiteSnapshot data, ReadOnlyMemory<byte> body)
@@ -228,7 +246,7 @@ internal sealed class OfflineReads(EdgeSettings settings, TimeProvider clock, Of
 
     // A 400 about a value is a validation problem keyed by its JSON path; the other refusals are a problem with their sentence. This is
     // the API's own mapping (Api/Business/JsonBody.Result), so the documents are the same.
-    private static IResult ProblemResult(BodyProblem problem) => problem switch
+    internal static IResult ProblemResult(BodyProblem problem) => problem switch
     {
         { Errors: { } errors } => Results.ValidationProblem(errors.ToDictionary(error => error.Key, error => error.Value)),
         _ => Results.Problem(statusCode: problem.Status, detail: problem.Detail),

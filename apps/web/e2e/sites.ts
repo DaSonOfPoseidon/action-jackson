@@ -72,6 +72,17 @@ export function snapshotEdgeOrigin(): string | undefined {
   return process.env['EDGE_SNAPSHOT_ORIGIN']?.replace(/\/+$/, '') || undefined;
 }
 
+// The fourth edge, which takes the consultations and bookings it is sent while its API is cut and sends them once it is restored
+// (e2e/offline-queue.spec.ts), and the address of the control port of the forwarder between it and the API (POST /cut and POST /restore).
+// Both are set together when the run has such an edge.
+export function queueEdgeOrigin(): string | undefined {
+  return process.env['EDGE_QUEUE_ORIGIN']?.replace(/\/+$/, '') || undefined;
+}
+
+export function queueControlOrigin(): string | undefined {
+  return process.env['EDGE_QUEUE_CONTROL']?.replace(/\/+$/, '') || undefined;
+}
+
 // The tunnel listener of that second edge, which the admin specs use (only it passes the API the https that the admin's
 // Secure cookies need), when the run has it.
 export function apiEdgeTunnelOrigin(): string | undefined {

@@ -36,6 +36,9 @@ internal sealed class ApiHealth : IDisposable
 
     public bool IsDown => down;
 
+    // Raised when a probe finds the API Up after it was Down: the replay of the queue starts on it, without waiting for its own interval.
+    public event Action? CameUp;
+
     // A forward could not reach the API. Down until a probe says otherwise.
     public void MarkDown()
     {
@@ -77,6 +80,7 @@ internal sealed class ApiHealth : IDisposable
             down = false;
             logger.LogInformation("The API is up again.");
             refresher.RequestRefresh();
+            CameUp?.Invoke();
         }
         else if (!healthy && !down)
         {

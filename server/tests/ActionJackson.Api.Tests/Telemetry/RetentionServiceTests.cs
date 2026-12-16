@@ -219,27 +219,26 @@ public class RetentionServiceTests(TestDatabase database) : IClassFixture<TestDa
     }
 
     [DbFact]
-    public async Task A_receipt_goes_after_30_days()
+    public async Task A_receipt_is_never_deleted_however_old_it_is()
     {
+        // The edge sends a request again for as long as it has no recorded answer, and a run starts 30 seconds after the API does: a receipt
+        // deleted after an outage, just before that send, would make a second consultation.
         var mark = Mark();
-        var cutoff = Now - (30 * Day);
         await SeedAsync(db =>
         {
-            db.EdgeReceipts.Add(Receipt(mark + "-old", cutoff - TimeSpan.FromSeconds(1)));
-            db.EdgeReceipts.Add(Receipt(mark + "-edge", cutoff));
+            db.EdgeReceipts.Add(Receipt(mark + "-ancient", Now - (3000 * Day)));
             db.EdgeReceipts.Add(Receipt(mark + "-new", Now));
         });
-        await using var rig = NewRig();
+        await using var rig = NewRig(options => options.RetentionDays = TelemetryOptions.MinRetentionDays);
 
-        await rig.Service.RunOnceAsync(CancellationToken.None);
+        var result = await rig.Service.RunOnceAsync(CancellationToken.None);
 
         await using var read = database.Core();
         var keys = await read.EdgeReceipts.Where(r => r.IdempotencyKey.StartsWith(mark)).Select(r => r.IdempotencyKey).OrderBy(k => k).ToListAsync();
-        Assert.Equal([mark + "-edge", mark + "-new"], keys);
+        Assert.Equal([mark + "-ancient", mark + "-new"], keys);
+        Assert.DoesNotContain("edge_receipts", result.Deleted.Keys);
     }
 
-    // A refused offline replay holds what a customer sent, so it goes with the telemetry's retention (183 days by default), judged by when
-    // the edge received it, in each business schema: one step of its own for each site.
     [DbFact]
     public async Task A_refused_offline_replay_older_than_the_retention_goes_from_both_sites_and_the_boundary_is_kept()
     {
@@ -319,7 +318,6 @@ public class RetentionServiceTests(TestDatabase database) : IClassFixture<TestDa
         {
             options.RetentionDays = TelemetryOptions.MinRetentionDays;
             options.SentEmailDays = 1;
-            options.ReceiptDays = 1;
         });
 
         await rig.Service.RunOnceAsync(CancellationToken.None);

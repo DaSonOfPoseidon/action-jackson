@@ -16,59 +16,62 @@ internal enum OfferResult
 // SQLite (Edge:DataDir/edge.db) so a restart while the PC is down still has it. The snapshot in memory is one immutable object that
 // is swapped whole, so a reader never sees half of a new one; a refresh writes the row first and swaps afterwards.
 //
-// The database is the edge's own and later units add their tables to it: the schema is a list of steps, one for each `user_version`.
-// Nothing in it is the key or anything about a visitor: the snapshot's own text, the instant it is as of, and when it was fetched.
+// The snapshot's table is in the edge's database (EdgeDatabase), which holds the queue of taken-in requests too; the snapshot's row is
+// the snapshot's own text, the instant it is as of, and when it was fetched: never the key, and nothing about a visitor.
 internal sealed class SnapshotStore
 {
-    internal const string FileName = "edge.db";
-
     // How far ahead of the edge's own clock a snapshot's asOf may be (two machines' clocks never agree to the second).
     internal static readonly TimeSpan MaxClockSkew = TimeSpan.FromHours(1);
 
-    // Step n takes the database from user_version n to n + 1. Never edit a step that has shipped: add one.
-    private static readonly Action<SqliteConnection>[] Steps =
-    [
-        connection => Execute(
-            connection,
-            "CREATE TABLE snapshot (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, as_of TEXT NOT NULL, fetched_at TEXT NOT NULL)"),
-    ];
-
-    private readonly string connectionString;
+    private readonly EdgeDatabase database;
     private readonly TimeProvider clock;
     private readonly TimeSpan maxAge;
     private readonly ILogger<SnapshotStore> logger;
     private readonly object writer = new();
     private volatile EdgeSnapshot? current;
     private bool persistent;
+    private DateTimeOffset? persistedAsOf;
 
-    public SnapshotStore(EdgeSettings settings, TimeProvider clock, ILogger<SnapshotStore> logger)
+    public SnapshotStore(EdgeDatabase database, EdgeSettings settings, TimeProvider clock, ILogger<SnapshotStore> logger)
     {
+        this.database = database;
         this.clock = clock;
         this.logger = logger;
         maxAge = settings.SnapshotMaxAge;
-        connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = Path.Combine(settings.DataDir, FileName),
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Pooling = false,
-        }.ToString();
 
-        try
+        if (database.Persistent)
         {
-            Prepare();
-            persistent = true;
-            current = LoadStored();
-        }
-        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException)
-        {
-            // A damaged file or a disk that refuses: the sites and the proxy do not need it, so the edge runs with the snapshot in memory
-            // only (the next refresh fills it). Only the exception's type is logged, never its text.
-            logger.LogError("The snapshot database could not be opened ({Exception}); the edge keeps its snapshot in memory only.", e.GetType().Name);
+            try
+            {
+                current = LoadStored();
+                persistedAsOf = current?.AsOf;
+                persistent = true;
+            }
+            catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException)
+            {
+                // The file opened but cannot be read: the edge keeps its snapshot in memory only (the next refresh fills it). Only the
+                // exception's type is logged, never its text.
+                logger.LogError("The stored snapshot could not be read ({Exception}); the edge keeps its snapshot in memory only.", e.GetType().Name);
+            }
         }
     }
 
     // The snapshot held now, whatever its age, or null.
     public EdgeSnapshot? Current => current;
+
+    // The as-of of the newest snapshot that is on disk (read at start, or written by Offer), or null for none. A snapshot used from memory
+    // because its write failed is not this: a restart loads the one on disk, so what depends on a snapshot surviving one (the queue's holds
+    // of booked times: QueueStore.DeleteOld) asks this and not Current.
+    public DateTimeOffset? PersistedAsOf
+    {
+        get
+        {
+            lock (writer)
+            {
+                return persistedAsOf;
+            }
+        }
+    }
 
     // The snapshot the offline answers may use: the one held, when it is not older than Edge:SnapshotMaxAge by the edge's clock (a
     // snapshot from the API's own future is not too old), else null and the caller answers as it does with none.
@@ -103,6 +106,7 @@ internal sealed class SnapshotStore
                 try
                 {
                     Save(snapshot, json);
+                    persistedAsOf = snapshot.AsOf;
                 }
                 catch (SqliteException e)
                 {
@@ -115,32 +119,11 @@ internal sealed class SnapshotStore
         }
     }
 
-    // user_version 0 is a new file: create it and walk the steps. A file from a newer edge is never touched.
-    private void Prepare()
-    {
-        using var connection = Open();
-        Execute(connection, "PRAGMA journal_mode=WAL");
-        var version = Scalar(connection, "PRAGMA user_version");
-        if (version > Steps.Length)
-        {
-            throw new InvalidOperationException(
-                $"Edge:DataDir holds a database of version {version}, which this edge (version {Steps.Length}) cannot read. Use a data folder of its own.");
-        }
-
-        for (var step = (int)version; step < Steps.Length; step++)
-        {
-            using var transaction = connection.BeginTransaction();
-            Steps[step](connection);
-            Execute(connection, $"PRAGMA user_version = {step + 1}");
-            transaction.Commit();
-        }
-    }
-
     // The stored row, read the way the API's text is read. A row that no longer reads (a newer contract, a truncated file) is
     // logged and ignored.
     private EdgeSnapshot? LoadStored()
     {
-        using var connection = Open();
+        using var connection = database.Open();
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT json FROM snapshot WHERE id = 1";
         if (command.ExecuteScalar() is not string json)
@@ -168,7 +151,7 @@ internal sealed class SnapshotStore
 
     private void Save(EdgeSnapshot snapshot, string json)
     {
-        using var connection = Open();
+        using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
         command.CommandText = """
@@ -182,24 +165,4 @@ internal sealed class SnapshotStore
         transaction.Commit();
     }
 
-    private SqliteConnection Open()
-    {
-        var connection = new SqliteConnection(connectionString);
-        connection.Open();
-        return connection;
-    }
-
-    private static void Execute(SqliteConnection connection, string sql)
-    {
-        using var command = connection.CreateCommand();
-        command.CommandText = sql;
-        command.ExecuteNonQuery();
-    }
-
-    private static long Scalar(SqliteConnection connection, string sql)
-    {
-        using var command = connection.CreateCommand();
-        command.CommandText = sql;
-        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
-    }
 }

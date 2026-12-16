@@ -16,7 +16,7 @@ const SUBMIT = 'Book Appointment';
 const OFFLINE = "We can't reach our booking system right now. You can still browse; please try again later.";
 // The page banner (OfflineBanner): true whether or not the edge holds a snapshot, with the address linked. The forms print the short sentence above in their own slots.
 const BANNER =
-  "We can't reach our booking system right now, so requests and bookings can't be sent. You can still browse. Please try again later, or email us at jackson@actionjacksoninstalls.com.";
+  "We can't reach our booking system right now. You can still browse and send us a consultation request, and we'll answer once it's back. Other requests may not go through, so please try again later, or email us at jackson@actionjacksoninstalls.com.";
 
 // Two open days in the answer the test gives for GET /api/lan/availability (Monday 7 and Tuesday 8 January 2030).
 const MOCK_DAYS = [

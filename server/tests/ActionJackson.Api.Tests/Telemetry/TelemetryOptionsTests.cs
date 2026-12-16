@@ -18,7 +18,6 @@ public class TelemetryOptionsTests(TestDatabase database) : IClassFixture<TestDa
         Assert.Null(options.Problem());
         Assert.Equal(183, options.RetentionDays);
         Assert.Equal(30, options.SentEmailDays);
-        Assert.Equal(30, options.ReceiptDays);
     }
 
     [Theory]
@@ -36,11 +35,8 @@ public class TelemetryOptionsTests(TestDatabase database) : IClassFixture<TestDa
     [InlineData(3650, true)]
     [InlineData(0, false)]
     [InlineData(3651, false)]
-    public void Sent_email_and_receipt_days_are_1_to_3650(int days, bool valid)
-    {
+    public void Sent_email_days_are_1_to_3650(int days, bool valid) =>
         Assert.Equal(valid, new TelemetryOptions { SentEmailDays = days }.Problem() is null);
-        Assert.Equal(valid, new TelemetryOptions { ReceiptDays = days }.Problem() is null);
-    }
 
     [Theory]
     [InlineData(0)]

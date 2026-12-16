@@ -18,8 +18,10 @@ services:
       # The tunnel listener: cloudflared's. Published to localhost only, so only cloudflared can reach it, and
       # only on this port is CF-Connecting-IP believed.
       - "127.0.0.1:${AJ_TUNNEL_PORT:-8181}:8081"
-    # The snapshot database (Edge:DataDir, the default /app/data): the last snapshot of the API's public reads, which the edge answers
-    # from while the PC is down, kept across a restart. `docker compose down` keeps the volume; never add -v.
+    # The edge's database (Edge:DataDir, the default /app/data): the last snapshot of the API's public reads, which the edge answers from
+    # while the PC is down, and the queue of consultation requests and bookings it took in while the PC was down and has not yet sent:
+    # customers were told "we have your request" for those, so they exist nowhere else. Kept across a restart. `docker compose down` keeps
+    # the volume; never add -v, and never delete edge_data (not while the PC is down, and not for a "clean" redeploy).
     volumes:
       - edge_data:/app/data
     environment:

@@ -139,7 +139,7 @@ Read before working on the lan or car consultation, quote or booking forms, or t
   offline answer is the same request, and a change makes a new key. The API's refusals with a sentence of their own (404, 409,
   422) are shown with that sentence (`FormStatusState` `failed` with a `detail`), and the 24-hour 429 as `rate-limited` with its
   `detail`.
-- **A request the edge queued** (unit 22b; the edge's side is in `docs/reference/offline.md` › The web apps): the four forms that send a request the PC replays
+- **A request the edge queued** (unit 22b; the edge's side is in `docs/reference/offline-queue.md` and `docs/reference/offline.md` › The web apps): the four forms that send a request the PC replays
   (the lan and car consultation and booking forms) send an `Idempotency-Key` held by `IdempotencyKeys` (`lib/booking/idempotency-key.ts` in shared, one holder per form: the same
   key while the body, trap field included, is the same, a new one for any change, because the API refuses a key reused with another body with a 422). They call `ApiClient.postRead`, and
   an answer with `queued` (a 202 with exactly `X-Queued: true`) shows a view of its own with the heading "Request received" (focused, like a 201's) and **no number, no reference and no

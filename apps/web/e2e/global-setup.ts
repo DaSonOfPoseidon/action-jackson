@@ -6,7 +6,7 @@
 // request goes through it to the API: the price list, which the API reads from its database. A 200 means the proxy, the API
 // and the migrated, seeded database all answer, which neither edge's /healthz says.
 import { request } from 'node:http';
-import { SITES, apiEdgeOrigin, apiEdgeTunnelOrigin, edgeOrigin, snapshotEdgeOrigin } from './sites';
+import { SITES, apiEdgeOrigin, apiEdgeTunnelOrigin, edgeOrigin, queueControlOrigin, queueEdgeOrigin, snapshotEdgeOrigin } from './sites';
 
 const DEADLINE_MS = 60_000;
 
@@ -105,6 +105,21 @@ export default async function globalSetup(): Promise<void> {
   if (snapshot) {
     await waitFor(snapshot, probes);
     await waitForSnapshotAnswer(snapshot);
+  }
+
+  // The edge that queues what it is sent while its API is cut: it serves the pages, and its forwarder is up (the spec cuts it itself). A
+  // real request through it must reach the API (the price list: the edge is Up, so it is the API's answer and not the snapshot's).
+  const queue = queueEdgeOrigin();
+  if (queue) {
+    await waitFor(queue, [...probes, ['/api/lan/quotes/pricing', 'lan.localhost', /./]]);
+    const control = queueControlOrigin();
+    if (!control) {
+      throw new Error('EDGE_QUEUE_ORIGIN is set but EDGE_QUEUE_CONTROL is not: the queue spec cuts and restores the API through it');
+    }
+    const state = await get(control, '/state', 'localhost');
+    if (state.body !== 'up') {
+      throw new Error(`the queue edge's forwarder says ${JSON.stringify(state.body)}, not "up"`);
+    }
   }
 
   // The same edge's tunnel listener, which the admin specs use: it serves the admin app, and passes the API through.

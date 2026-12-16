@@ -34,12 +34,20 @@ internal static class EdgeExtensions
 
         // The snapshot of the public reads and what keeps it fresh (Offline/). The clock is replaceable by a test.
         builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<EdgeDatabase>();
         builder.Services.AddSingleton<SnapshotStore>();
+        builder.Services.AddSingleton<QueueStore>();
         builder.Services.AddSingleton<SnapshotRefresher>();
         builder.Services.AddSingleton<ApiHealth>();
+        builder.Services.AddSingleton<OfflineReplayer>();
         builder.Services.AddHostedService<OfflineWorker>();
-        builder.Services.AddSingleton(_ => new OfflineRateLimits(RatePolicies.CatalogRead, RatePolicies.QuoteCalculate));
+        builder.Services.AddSingleton(_ => new OfflineRateLimits(
+            RatePolicies.CatalogRead,
+            RatePolicies.QuoteCalculate,
+            RatePolicies.ConsultationCreate,
+            RatePolicies.Booking));
         builder.Services.AddSingleton<OfflineReads>();
+        builder.Services.AddSingleton<OfflineIntake>();
         builder.Services.AddSingleton<ApiProxy>();
         return builder;
     }

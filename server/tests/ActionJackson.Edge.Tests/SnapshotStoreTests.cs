@@ -32,10 +32,14 @@ public sealed class SnapshotStoreTests : IDisposable
         return EdgeSettings.Load(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
     }
 
-    private SnapshotStore Open(params (string, string?)[] more) =>
-        new(Settings(more), time, new LoggerFactory([logs]).CreateLogger<SnapshotStore>());
+    private SnapshotStore Open(params (string, string?)[] more)
+    {
+        var settings = Settings(more);
+        var factory = new LoggerFactory([logs]);
+        return new SnapshotStore(new EdgeDatabase(settings, factory.CreateLogger<EdgeDatabase>()), settings, time, factory.CreateLogger<SnapshotStore>());
+    }
 
-    private static string Path(DataDir dir) => System.IO.Path.Combine(dir.Path, SnapshotStore.FileName);
+    private static string Path(DataDir dir) => System.IO.Path.Combine(dir.Path, EdgeDatabase.FileName);
 
     private static long Pragma(string file, string pragma)
     {
@@ -56,13 +60,13 @@ public sealed class SnapshotStoreTests : IDisposable
     }
 
     [Fact]
-    public void A_new_store_has_no_snapshot_and_a_database_in_wal_mode_at_version_1()
+    public void A_new_store_has_no_snapshot_and_a_database_in_wal_mode_at_version_2()
     {
         var store = Open();
 
         Assert.Null(store.Current);
         Assert.Null(store.Usable());
-        Assert.Equal(1, Pragma(Path(data), "user_version"));
+        Assert.Equal(2, Pragma(Path(data), "user_version"));
         using var connection = new SqliteConnection($"Data Source={Path(data)};Pooling=False");
         connection.Open();
         using var command = connection.CreateCommand();
@@ -81,6 +85,25 @@ public sealed class SnapshotStoreTests : IDisposable
         Assert.Equal(snapshot.AsOf, first.Current!.AsOf);
         var second = Open();
         Assert.Equal(snapshot.ToJson(), second.Current!.ToJson());
+    }
+
+    [Fact]
+    public void The_persisted_snapshot_is_the_one_on_disk_and_a_write_that_fails_leaves_it_where_it_was()
+    {
+        var store = Open();
+        Assert.Null(store.PersistedAsOf);
+        var first = Snaps.Sample();
+        store.Offer(first, first.ToJson());
+        Assert.Equal(first.AsOf, store.PersistedAsOf);
+        Assert.Equal(first.AsOf, Open().PersistedAsOf);
+
+        // The disk refuses the next one: it is used from memory, but a restart would have the first.
+        Run(Path(data), "DROP TABLE snapshot");
+        var second = Snaps.Sample(asOf: Snaps.AsOf.AddMinutes(10));
+        Assert.Equal(OfferResult.Taken, store.Offer(second, second.ToJson()));
+
+        Assert.Equal(second.AsOf, store.Current!.AsOf);
+        Assert.Equal(first.AsOf, store.PersistedAsOf);
     }
 
     [Fact]
@@ -184,12 +207,29 @@ public sealed class SnapshotStoreTests : IDisposable
     public void A_database_of_a_newer_version_stops_startup_and_is_not_touched()
     {
         Open();
-        Run(Path(data), "PRAGMA user_version = 2");
+        Run(Path(data), "PRAGMA user_version = 3");
 
         var failure = Assert.Throws<InvalidOperationException>(() => Open());
 
         Assert.Contains("Edge:DataDir", failure.Message);
+        Assert.Equal(3, Pragma(Path(data), "user_version"));
+    }
+
+    [Fact]
+    public void A_database_of_version_1_keeps_its_snapshot_through_the_step_that_adds_the_queue()
+    {
+        // What the edge before the queue left in its data folder: the snapshot's table at user_version 1, with a snapshot in it.
+        var snapshot = Snaps.Sample();
+        Run(Path(data), "CREATE TABLE snapshot (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, as_of TEXT NOT NULL, fetched_at TEXT NOT NULL)");
+        Run(Path(data), $"INSERT INTO snapshot (id, json, as_of, fetched_at) VALUES (1, '{snapshot.ToJson()}', 'x', 'y')");
+        Run(Path(data), "PRAGMA user_version = 1");
+
+        var store = Open();
+
+        Assert.Equal(snapshot.ToJson(), store.Current!.ToJson());
         Assert.Equal(2, Pragma(Path(data), "user_version"));
+        Run(Path(data), "SELECT COUNT(*) FROM queue");
+        Assert.Equal(snapshot.ToJson(), Open().Current!.ToJson());
     }
 
     [Fact]

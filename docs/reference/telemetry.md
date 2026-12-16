@@ -30,9 +30,12 @@ Read before working on the beacon, retention, or the admin's visits, errors, per
   migrations) and then every 24 hours it deletes, in batches of 5000 rows (`Telemetry:DeleteBatchSize`) per statement, rows **older than**
   (a boundary row is kept): `page_views`, `web_vitals` and `request_metrics` with `at` before now less `Telemetry:RetentionDays` (default
   **183**, six months; 7 to 3650, else startup fails); `client_errors` and `server_errors` whose `last_seen` is that old; `email_outbox`
-  rows that are `Sent` with `sent_at` older than `Telemetry:SentEmailDays` (30); and `edge_receipts` older than `Telemetry:ReceiptDays`
-  (30; a client retries within minutes); and each business site's `offline_refusals` whose `received_at` is older than `Telemetry:RetentionDays`
-  (one step for `lan`, one for `car`). **Never** `audit_log`, and never a `Pending` or `Failed` email. Each table is its own step, so a
+  rows that are `Sent` with `sent_at` older than `Telemetry:SentEmailDays` (30); and each business site's `offline_refusals` whose `received_at` is older than `Telemetry:RetentionDays`
+  (one step for `lan`, one for `car`). **Never** `audit_log`, never a `Pending` or `Failed` email, and never an `edge_receipts` row: the edge sends a request again for as
+  long as it has no recorded answer, and the run starts 30 seconds after the API does, so after a long outage a receipt deleted just before
+  the resend that needs it would make a second consultation. A receipt holds no personal data of its own (a key, a hash, the number or the
+  booked times) and belongs to a request or booking row that is kept anyway, so they do not grow on their own; `ix_edge_receipts_created_at`
+  is no longer used by a step and stays (no migration). Each table is its own step, so a
   failure in one is logged and the rest still run, and it is tried again at the next run; it never stops the API. The time is the app's
   `TimeProvider`. The indexes it uses are `ix_page_views_site_at`, `ix_web_vitals_site_at`, `ix_request_metrics_at`,
   `ix_client_errors_last_seen`, `ix_server_errors_last_seen`, `ix_email_outbox_status_sent_at`, `ix_edge_receipts_created_at` and `ix_offline_refusals_received_at`.
