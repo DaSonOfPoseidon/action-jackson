@@ -45,7 +45,7 @@ request leaves the disk only when the API has booked it or kept its refusal.** C
   fifth attempt each failure is an Error in the log (the row's id, site, kind and status; never the body, email, address or key). After a pass that sent something the snapshot is asked for.
   If the edge's clock is over 5 minutes ahead of the API's, the API takes the replay for an ordinary request: its refusals have no kept header, and the row stays (a 201 is still a 201).
 - **Safe to repeat.** The API's receipt for the key answers a second send with the first answer, so an edge killed between the API's 201 and its own update, a restart with rows
-  waiting, and a visitor's retry that arrives while the row is being replayed are one booking.
+  waiting, and a visitor's retry that arrives while the row is being replayed are one booking. The API never deletes a receipt (`docs/reference/telemetry.md` › Retention): the edge sends a row again for as long as it has no answer recorded, and a receipt deleted after a long outage would make a second one.
 - **Every path on which a row leaves the queue:** `QueueStore.Answer` (`done` on a 201, `refused` on a kept 4xx: the row stays 48 hours, its body, address and user agent gone at once), and
   `QueueStore.DeleteOld` (only rows that are not waiting and were answered more than 48 hours ago; until then the key answers a late retry and the email feeds the 24 hours). Nothing
   deletes a waiting row.
