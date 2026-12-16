@@ -6,7 +6,7 @@
 #   3. starts two edges (aspnet image) on a throwaway network, with a random per-run Edge__Key (never printed, not a
 #      deploy secret): `edge` has an API address nothing listens on, so its API counts as down, and `edge-api` proxies
 #      to the real API (a third, `edge-snapshot`, is started in step 5b, and a fourth, `edge-queue`, in step 5c, after the API is up).
-#      `edge`'s data folder holds a file that is not a database, so it keeps no queue of requests (docs/reference/offline.md: with
+#      `edge`'s data folder holds a file that is not a database, so it keeps no queue of requests (docs/reference/offline-queue.md: with
 #      no database a write is the 503) and every write the specs send it stays the offline answer they expect;
 #   4. starts the real API (aspnet image) on a fresh database of the throwaway Postgres (scripts/test-db.sh, the one the
 #      data tests use). It migrates and seeds at start; the script waits until /healthz says "db":"ok" (the port opening
