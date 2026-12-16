@@ -2,7 +2,7 @@ import { provideHttpClient, withFetch } from '@angular/common/http';
 import { HttpTestingController, type TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { OFFLINE_COPY, SITE_KEY } from '@aj/shared';
+import { ApiClient, OFFLINE_COPY, SITE_KEY } from '@aj/shared';
 import { CONSULTATION_OPTIONS } from '../data/options';
 import { ConsultationForm } from './consultation-form';
 
@@ -494,6 +494,131 @@ describe('ConsultationForm', () => {
       problem(expectPost(http), 400, { title: 'Bad Request' });
       await page.settle();
       expect(page.text('[role="alert"]')).toContain('Your request could not be sent');
+    });
+  });
+
+  describe('the Idempotency-Key', () => {
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+    it('is sent, is the same for a retry of the same request, and is new once a field changed', async () => {
+      const { page, http } = await setup();
+      await page.fillValid();
+      await page.submit();
+      const first = expectPost(http);
+      const key = first.request.headers.get('Idempotency-Key')!;
+      expect(key).toMatch(UUID);
+      first.error(new ProgressEvent('error'));
+      await page.settle();
+
+      await page.submit();
+      const retry = expectPost(http);
+      expect(retry.request.headers.get('Idempotency-Key')).toBe(key);
+      problem(retry, 503, { title: 'Service unavailable' }, { 'retry-after': '30' });
+      await page.settle();
+
+      await page.type('cf-phone', '555-0100');
+      await page.submit();
+      const changed = expectPost(http);
+      const next = changed.request.headers.get('Idempotency-Key')!;
+      expect(next).toMatch(UUID);
+      expect(next).not.toBe(key);
+      changed.error(new ProgressEvent('error'));
+      await page.settle();
+
+      await page.submit();
+      const again = expectPost(http);
+      expect(again.request.headers.get('Idempotency-Key')).toBe(next);
+      again.flush(CREATED, { status: 201, statusText: 'Created' });
+      await page.settle();
+    });
+
+    it('is new when only the trap field changed', async () => {
+      const { page, http } = await setup();
+      await page.fillValid();
+      await page.submit();
+      const first = expectPost(http);
+      const key = first.request.headers.get('Idempotency-Key')!;
+      first.error(new ProgressEvent('error'));
+      await page.settle();
+
+      await page.type('cf-honeypot', 'bot');
+      await page.submit();
+      const second = expectPost(http);
+      expect(second.request.headers.get('Idempotency-Key')).not.toBe(key);
+      second.flush(CREATED, { status: 201, statusText: 'Created' });
+      await page.settle();
+    });
+  });
+
+  describe('when the edge queued the request while the PC is down', () => {
+    const QUEUED_HEADERS = { 'X-Queued': 'true', 'Cache-Control': 'no-store' };
+    const QUEUED_TEXT = "We have your request. Our booking system isn't answering right now, so we'll email you once it's back.";
+
+    function queue(req: TestRequest, body: object = { queued: true }, headers: Record<string, string> = QUEUED_HEADERS): void {
+      req.flush(body, { status: 202, statusText: 'Accepted', headers });
+    }
+
+    it('says the request is received and nothing else is settled, with no number and no promise of a schedule', async () => {
+      const { page, http } = await setup();
+      await page.fillValid();
+      await page.submit();
+      queue(expectPost(http));
+      await page.settle();
+      expect(page.root.querySelector('form')).toBeNull();
+      expect(page.text('.cf-sent h2')).toBe('Request received');
+      expect(page.text('.cf-sent .cf-queued')).toBe(QUEUED_TEXT);
+      const sent = page.text('.cf-sent');
+      expect(sent).not.toMatch(/number|reference|keep it|schedule|confirmed|booked/i);
+      expect(page.root.querySelector('.cf-sent strong')).toBeNull();
+      // The way home stays; the quote link goes, because a quote cannot be sent while the PC is down.
+      expect(page.root.querySelector('.cf-sent a[href="/quote"]')).toBeNull();
+      expect(page.root.querySelector('.cf-sent a[href="/"]')).not.toBeNull();
+    });
+
+    it('moves focus to the heading, like the confirmation of a 201', async () => {
+      const { page, http } = await setup();
+      await page.fillValid();
+      await page.submit();
+      queue(expectPost(http));
+      await page.settle();
+      expect(document.activeElement).toBe(page.$('.cf-sent h2'));
+    });
+
+    it('shows the offline banner state: the client is offline for the answer', async () => {
+      const { page, http } = await setup();
+      await page.fillValid();
+      await page.submit();
+      queue(expectPost(http));
+      await page.settle();
+      expect(TestBed.inject(ApiClient).online()).toBe(false);
+    });
+
+    it.each([
+      ['a 202 without X-Queued', 202, {}],
+      ['a 202 with X-Queued: false', 202, { 'X-Queued': 'false' }],
+      ['a 201 with X-Queued: true', 201, { 'X-Queued': 'true' }],
+      ['a 200 with X-Queued: true', 200, { 'X-Queued': 'true' }],
+    ])('keeps the ordinary confirmation for %s', async (_name, status, headers) => {
+      const { page, http } = await setup();
+      await page.fillValid();
+      await page.submit();
+      expectPost(http).flush(CREATED, { status, statusText: 'x', headers });
+      await page.settle();
+      const sent = page.text('.cf-sent');
+      expect(sent).toContain('12345678');
+      expect(sent).not.toContain("isn't answering");
+      expect(page.root.querySelector('.cf-queued')).toBeNull();
+    });
+
+    it("shows a refusal the edge made (X-Queued: false) as the ordinary failure, with the form kept", async () => {
+      const { page, http } = await setup();
+      await page.fillValid();
+      await page.submit();
+      problem(expectPost(http), 422, { title: 'Unprocessable', detail: 'This Idempotency-Key was already used for a different request.' }, { 'X-Queued': 'false' });
+      await page.settle();
+      expect(page.text('[role="alert"]')).toContain('Your request could not be sent');
+      expect(page.root.querySelector('form')).not.toBeNull();
+      expect(page.root.querySelector('.cf-queued')).toBeNull();
     });
   });
 });

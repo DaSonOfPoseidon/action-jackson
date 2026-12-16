@@ -57,3 +57,13 @@ export const BOOKING = {
   ends: 'Ends',
   home: 'Back to the home page',
 } as const;
+
+// What the booking form says when the edge kept the request while the PC is down (an answer queued with X-Queued: true). The time is not
+// booked, so no word of it says booked: the request is received, and the time is not confirmed yet. `what` is the kind and the start
+// ("Consultation, Monday, November 30, 2026, 9:00 AM Central Time"), left out when the answer had neither.
+export const BOOKING_QUEUED = {
+  title: 'Request received',
+  received: (what: string) => (what ? `We have your booking request for ${what}.` : 'We have your booking request.'),
+  notConfirmed: (hasTime: boolean) =>
+    `${hasTime ? "This time isn't" : "It isn't"} confirmed yet: our booking system isn't answering right now. We'll email you once it's back, to confirm it or to find another time.`,
+} as const;

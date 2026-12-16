@@ -8,6 +8,7 @@ import {
   type OpenDay,
   ApiClient,
   FormStatus,
+  IdempotencyKeys,
   type FormStatusState,
   OFFLINE_COPY,
   availabilityWindow,
@@ -20,9 +21,8 @@ import {
   mapFieldErrors,
   parseOpenDays,
   retryText,
-  uuidV4,
 } from '@aj/shared';
-import { BOOKING } from '../data/booking-copy';
+import { BOOKING, BOOKING_QUEUED } from '../data/booking-copy';
 import { FIELDS, MESSAGES } from '../data/form-copy';
 import { BOOKING_KINDS, CAR_CONSULT, CAR_INSTALL, CAR_LIMITS } from '../data/options';
 import { CONTACT_EMAIL, DOCUMENT_NUMBER, type FieldInfo, FormErrors, durationWords, isNumber } from './form-support';
@@ -62,12 +62,14 @@ type SlotsResult =
   | { readonly key: string; readonly state: 'limited'; readonly retryAfter?: number }
   | { readonly key: string; readonly state: 'failed' };
 
-// What the confirmation shows of the 201: only what the answer really held.
+// What the confirmation shows of the 201: only what the answer really held. `queued` is set when the edge kept the request while the PC is down
+// (a 202 with X-Queued: true): the view then says it is received and the time is not confirmed, with no reference.
 interface Booked {
   readonly reference: string;
   readonly kindLabel: string;
   readonly starts: string;
   readonly ends: string;
+  readonly queued: boolean;
 }
 
 // The length answer is untrusted input: a whole number of minutes in the contract's range, or no answer at all.
@@ -326,23 +328,30 @@ function parseLength(body: unknown): number | null {
     <aj-form-status class="cf-status" [state]="status()" [contact]="contactLine">
       @if (booked(); as appointment) {
         <div class="cf-sent">
-          <h2 #sentHeading tabindex="-1">{{ t.sentTitle }}</h2>
-          @if (appointment.reference) {
-            <p>{{ t.sentReference }} <strong class="cf-ref">{{ appointment.reference }}</strong>.</p>
-            <p>{{ t.sentKeep }}</p>
+          @if (appointment.queued) {
+            <!-- The edge kept the request while the PC is down (a 202 with X-Queued): the time is not booked or confirmed, and there is no reference. -->
+            <h2 #sentHeading tabindex="-1">{{ q.title }}</h2>
+            <p class="cf-queued">{{ q.received(queuedWhat(appointment)) }}</p>
+            <p class="cf-queued">{{ q.notConfirmed(!!appointment.starts) }}</p>
           } @else {
-            <p>{{ t.sentWithoutReference }}</p>
-          }
-          @if (appointment.kindLabel) {
-            <p class="bf-kind-booked">{{ appointment.kindLabel }}</p>
-          }
-          @if (appointment.starts) {
-            <dl class="bf-when">
-              <div><dt>{{ t.starts }}</dt><dd>{{ appointment.starts }}</dd></div>
-              @if (appointment.ends) {
-                <div><dt>{{ t.ends }}</dt><dd>{{ appointment.ends }}</dd></div>
-              }
-            </dl>
+            <h2 #sentHeading tabindex="-1">{{ t.sentTitle }}</h2>
+            @if (appointment.reference) {
+              <p>{{ t.sentReference }} <strong class="cf-ref">{{ appointment.reference }}</strong>.</p>
+              <p>{{ t.sentKeep }}</p>
+            } @else {
+              <p>{{ t.sentWithoutReference }}</p>
+            }
+            @if (appointment.kindLabel) {
+              <p class="bf-kind-booked">{{ appointment.kindLabel }}</p>
+            }
+            @if (appointment.starts) {
+              <dl class="bf-when">
+                <div><dt>{{ t.starts }}</dt><dd>{{ appointment.starts }}</dd></div>
+                @if (appointment.ends) {
+                  <div><dt>{{ t.ends }}</dt><dd>{{ appointment.ends }}</dd></div>
+                }
+              </dl>
+            }
           }
           <a class="btn ghost" routerLink="/">{{ t.home }}</a>
         </div>
@@ -357,6 +366,7 @@ export class BookingForm {
   private readonly route = inject(ActivatedRoute);
 
   protected readonly t = BOOKING;
+  protected readonly q = BOOKING_QUEUED;
   protected readonly fields = FIELDS;
   protected readonly kinds = BOOKING_KINDS;
   protected readonly kindText = BOOKING.kindText;
@@ -403,9 +413,8 @@ export class BookingForm {
   private lengthRequest = 0;
   private slotRequest = 0;
 
-  // The Idempotency-Key of the request last sent, and the request (as text) it belongs to.
-  private idempotencyKey = '';
-  private sentSignature = '';
+  // The Idempotency-Key of the request last sent: the same while the request is the same, a new one for any change.
+  private readonly keys = new IdempotencyKeys();
 
   private readonly honeypot = viewChild<ElementRef<HTMLInputElement>>('honeypot');
   private readonly sentHeading = viewChild<ElementRef<HTMLElement>>('sentHeading');
@@ -724,10 +733,10 @@ export class BookingForm {
     this.status.set({ kind: 'sending' });
     try {
       const body = this.payload(chosen);
-      const answer = await firstValueFrom(
-        this.api.post<Record<string, unknown> | null>('appointments', body, { headers: { 'Idempotency-Key': this.keyFor(body) } }),
+      const read = await firstValueFrom(
+        this.api.postRead<Record<string, unknown> | null>('appointments', body, { headers: { 'Idempotency-Key': this.keys.keyFor(body) } }),
       );
-      this.booked.set(this.bookedFrom(answer));
+      this.booked.set(this.bookedFrom(read.body, read.queued));
       this.sent.set(true);
       this.status.set({ kind: 'sent' });
       afterNextRender(() => this.sentHeading()?.nativeElement.focus(), { injector: this.injector });
@@ -741,25 +750,20 @@ export class BookingForm {
     }
   }
 
-  // The same request keeps its key, so a retry the API already saw is answered with the first result; any change to the
-  // request makes a new one.
-  private keyFor(body: object): string {
-    const signature = JSON.stringify(body);
-    if (signature !== this.sentSignature || !this.idempotencyKey) {
-      this.sentSignature = signature;
-      this.idempotencyKey = uuidV4();
-    }
-    return this.idempotencyKey;
+  // The kind and the start of a request the edge queued, as the sentence says them; empty when the answer had neither.
+  protected queuedWhat(booked: Booked): string {
+    return [booked.kindLabel, booked.starts].filter(Boolean).join(', ');
   }
 
-  private bookedFrom(answer: Record<string, unknown> | null): Booked {
-    const reference = typeof answer?.['reference'] === 'string' && DOCUMENT_NUMBER.test(answer['reference']) ? answer['reference'] : '';
+  private bookedFrom(answer: Record<string, unknown> | null, queued: boolean): Booked {
+    // A queued answer has no reference, whatever its body says.
+    const reference = !queued && typeof answer?.['reference'] === 'string' && DOCUMENT_NUMBER.test(answer['reference']) ? answer['reference'] : '';
     const answered = this.kinds.find((kind) => kind.value === answer?.['kind']);
     const kindLabel = (answered ?? this.kinds.find((kind) => kind.value === this.model().kind))?.label ?? '';
     const start = instantWhen(answer?.['startsAt']);
     const end = instantWhen(answer?.['endsAt']);
     const text = (instant: { date: string; time: string } | null): string => (instant ? `${instant.date}, ${instant.time} Central Time` : '');
-    return { reference, kindLabel, starts: text(start), ends: start ? text(end) : '' };
+    return { reference, kindLabel, starts: text(start), ends: start ? text(end) : '', queued };
   }
 
   // What the API accepts: text is trimmed, optional fields left empty are left out, and the trap field is always sent. There is

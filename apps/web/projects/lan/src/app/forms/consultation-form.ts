@@ -9,6 +9,7 @@ import {
   FormStatus,
   type FormStatusError,
   type FormStatusState,
+  IdempotencyKeys,
   SOCIALS,
   isOffline,
   mapFieldErrors,
@@ -31,6 +32,10 @@ const EMPTY: ConsultationModel = { name: '', email: '', phone: '', squareFootage
 
 // POST /api/lan/consultations answers 201 with the request number: eight digits.
 const REQUEST_NUMBER = /^\d{8}$/;
+
+// What the confirmation says when the edge kept the request while the PC is down (an answer queued with X-Queued: true): we have it, nothing
+// else is settled, and there is no number.
+const QUEUED_TEXT = "We have your request. Our booking system isn't answering right now, so we'll email you once it's back.";
 
 // The one sentence for an error that belongs to no field of the form (an unreadable body, the trap field, a path this
 // page doesn't have). The API's own text for it, and its key, are never shown.
@@ -242,13 +247,18 @@ interface FieldInfo {
     <aj-form-status class="cf-status" [state]="status()" [contact]="'You can also email ' + contact.label + '.'">
       <div class="cf-sent">
         <h2 #sentHeading tabindex="-1">Request received</h2>
-        @if (requestNumber(); as number) {
-          <p>Your request number is <strong class="cf-ref">{{ number }}</strong>. Keep it for your records.</p>
+        @if (queued()) {
+          <!-- The edge kept the request while the PC is down (a 202 with X-Queued): nothing is confirmed, and there is no number. -->
+          <p class="cf-queued">{{ queuedText }}</p>
         } @else {
-          <p>Your request was received.</p>
+          @if (requestNumber(); as number) {
+            <p>Your request number is <strong class="cf-ref">{{ number }}</strong>. Keep it for your records.</p>
+          } @else {
+            <p>Your request was received.</p>
+          }
+          <p>We'll review your request and contact you to schedule your consultation.</p>
+          <p>Know what you need? <a class="accent-link" routerLink="/quote">Build a quote</a>.</p>
         }
-        <p>We'll review your request and contact you to schedule your consultation.</p>
-        <p>Know what you need? <a class="accent-link" routerLink="/quote">Build a quote</a>.</p>
         <a class="btn btn-outline btn-lg" routerLink="/">Back to Home</a>
       </div>
     </aj-form-status>
@@ -264,6 +274,7 @@ export class ConsultationForm {
   protected readonly services = CONSULTATION_OPTIONS.interestedServices;
   protected readonly packages = CONSULTATION_OPTIONS.interestedPackage;
   protected readonly contact = CONTACT_EMAIL;
+  protected readonly queuedText = QUEUED_TEXT;
 
   protected readonly model = signal<ConsultationModel>({ ...EMPTY });
   protected readonly f = form(this.model, (path) => {
@@ -288,6 +299,8 @@ export class ConsultationForm {
   // Set by a 201: the form is hidden and the confirmation shown. The number is empty when the answer carried none.
   protected readonly sent = signal(false);
   protected readonly requestNumber = signal('');
+  // Set with `sent` when the edge queued the request: the confirmation then says it is received and nothing more.
+  protected readonly queued = signal(false);
 
   // Set once a submit was tried: from then on every field shows its client error, not only the ones already left.
   private readonly attempted = signal(false);
@@ -295,6 +308,9 @@ export class ConsultationForm {
   private readonly serverErrors = signal<Readonly<Record<string, readonly string[]>>>({});
   // The fields edited since the request went out: the API judged their old values, so its errors for them are dropped.
   private readonly editedWhileSending = new Set<string>();
+
+  // The Idempotency-Key of the request last sent: the same while the request is the same, a new one for any change.
+  private readonly keys = new IdempotencyKeys();
 
   private readonly honeypot = viewChild<ElementRef<HTMLInputElement>>('honeypot');
   private readonly sentHeading = viewChild<ElementRef<HTMLElement>>('sentHeading');
@@ -389,9 +405,14 @@ export class ConsultationForm {
     this.editedWhileSending.clear();
     this.status.set({ kind: 'sending' });
     try {
-      const created = await firstValueFrom(this.api.post<{ requestNumber?: unknown }>('consultations', this.payload()));
+      const body = this.payload();
+      const read = await firstValueFrom(
+        this.api.postRead<{ requestNumber?: unknown } | null>('consultations', body, { headers: { 'Idempotency-Key': this.keys.keyFor(body) } }),
+      );
+      const created = read.body;
       const number = typeof created?.requestNumber === 'string' && REQUEST_NUMBER.test(created.requestNumber) ? created.requestNumber : '';
       this.requestNumber.set(number);
+      this.queued.set(read.queued);
       this.sent.set(true);
       this.status.set({ kind: 'sent' });
       afterNextRender(() => this.sentHeading()?.nativeElement.focus(), { injector: this.injector });

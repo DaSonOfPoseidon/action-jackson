@@ -210,6 +210,34 @@ test.describe('the consultation form, before the API is needed', () => {
     expect(api).toEqual(['POST /api/lan/consultations']);
   });
 
+  // A routed 202 stands in for the edge's queue (a later unit): the answer is what the edge will send while the PC is down, and no request reaches the API.
+  test('a request the edge queued (a routed 202 with X-Queued) says it is received and not confirmed, focuses the heading, and passes axe and contrast @down', async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    const keys: (string | undefined)[] = [];
+    await page.route('**/api/lan/consultations', (route) => {
+      keys.push(route.request().headers()['idempotency-key']);
+      return route.fulfill({ status: 202, contentType: 'application/json', headers: { 'X-Queued': 'true', 'Cache-Control': 'no-store' }, body: '{"queued":true}' });
+    });
+    await open(page);
+    await fillValid(page, 'ada@example.com');
+    await page.getByRole('button', { name: SUBMIT }).click();
+
+    const sent = page.locator('.cf-sent');
+    await expect(sent.getByRole('heading', { level: 2 })).toHaveText('Request received');
+    await expect(sent.getByRole('heading', { level: 2 })).toBeFocused();
+    await expect(sent.locator('p')).toHaveText(["We have your request. Our booking system isn't answering right now, so we'll email you once it's back."]);
+    expect(await sent.innerText()).not.toMatch(/number|reference|confirmed|booked/i);
+    await expect(page.locator('form.cform')).toHaveCount(0);
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    // The answer came from the edge, not the PC: the banner is on.
+    await expect(page.locator('aj-offline-banner [role="status"]')).toHaveText(BANNER);
+    await hydrated(page);
+    expect(await axeViolations(page)).toEqual([]);
+    await settled(page);
+    expect(await contrastFailures(page, browser)).toEqual([]);
+  });
+
   for (const [width, height] of [
     [320, 640],
     [640, 800],
