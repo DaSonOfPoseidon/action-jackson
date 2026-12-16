@@ -3,6 +3,7 @@ export * from './lib/api/api-client';
 export * from './lib/api/api-problem';
 export * from './lib/api/as-of';
 export * from './lib/booking/booking-dates';
+export * from './lib/booking/idempotency-key';
 export * from './lib/booking/open-days';
 export * from './lib/booking/uuid';
 export * from './lib/forms/field-errors';

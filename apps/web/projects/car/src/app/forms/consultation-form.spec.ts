@@ -449,4 +449,57 @@ describe('the car ConsultationForm', () => {
       expect(page.text('[role="alert"]')).toContain('Your request could not be sent');
     });
   });
+
+  describe('the Idempotency-Key', () => {
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+    it('is sent, is the same for a retry of the same request, and is new once a field changed', async () => {
+      const { page, http } = await setup();
+      await page.fillValid();
+      await page.submit();
+      const first = expectPost(http);
+      const key = first.request.headers.get('Idempotency-Key')!;
+      expect(key).toMatch(UUID);
+      first.error(new ProgressEvent('error'));
+      await page.settle();
+
+      await page.submit();
+      const retry = expectPost(http);
+      expect(retry.request.headers.get('Idempotency-Key')).toBe(key);
+      problem(retry, 503, { title: 'Service unavailable' }, { 'retry-after': '30' });
+      await page.settle();
+
+      await page.type('cf-phone', '555-0100');
+      await page.submit();
+      const changed = expectPost(http);
+      const next = changed.request.headers.get('Idempotency-Key')!;
+      expect(next).toMatch(UUID);
+      expect(next).not.toBe(key);
+      changed.error(new ProgressEvent('error'));
+      await page.settle();
+
+      await page.submit();
+      const again = expectPost(http);
+      expect(again.request.headers.get('Idempotency-Key')).toBe(next);
+      again.flush(CREATED, { status: 201, statusText: 'Created' });
+      await page.settle();
+    });
+
+    it('is new when only the trap field changed', async () => {
+      const { page, http } = await setup();
+      await page.fillValid();
+      await page.submit();
+      const first = expectPost(http);
+      const key = first.request.headers.get('Idempotency-Key')!;
+      first.error(new ProgressEvent('error'));
+      await page.settle();
+
+      await page.type('cf-honeypot', 'bot');
+      await page.submit();
+      const second = expectPost(http);
+      expect(second.request.headers.get('Idempotency-Key')).not.toBe(key);
+      second.flush(CREATED, { status: 201, statusText: 'Created' });
+      await page.settle();
+    });
+  });
 });

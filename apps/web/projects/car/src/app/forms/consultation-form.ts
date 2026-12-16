@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRend
 import { FormField, form, maxLength, validate } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { type ApiProblem, ApiClient, FormStatus, type FormStatusState } from '@aj/shared';
+import { type ApiProblem, ApiClient, FormStatus, type FormStatusState, IdempotencyKeys } from '@aj/shared';
 import { CONSULTATION, FIELDS, MESSAGES } from '../data/form-copy';
 import { CAR_LIMITS, CONSULTATION_SERVICES } from '../data/options';
 import { CONTACT_EMAIL, DOCUMENT_NUMBER, type FieldInfo, FormErrors, newestVehicleYear, parseYear } from './form-support';
@@ -299,6 +299,9 @@ export class ConsultationForm {
   protected readonly sent = signal(false);
   protected readonly requestNumber = signal('');
 
+  // The Idempotency-Key of the request last sent: the same while the request is the same, a new one for any change.
+  private readonly keys = new IdempotencyKeys();
+
   private readonly honeypot = viewChild<ElementRef<HTMLInputElement>>('honeypot');
   private readonly sentHeading = viewChild<ElementRef<HTMLElement>>('sentHeading');
   private readonly submitButton = viewChild<ElementRef<HTMLButtonElement>>('submitButton');
@@ -351,7 +354,10 @@ export class ConsultationForm {
     this.errors.sent();
     this.status.set({ kind: 'sending' });
     try {
-      const created = await firstValueFrom(this.api.post<{ requestNumber?: unknown }>('consultations', this.payload()));
+      const body = this.payload();
+      const created = await firstValueFrom(
+        this.api.post<{ requestNumber?: unknown }>('consultations', body, { headers: { 'Idempotency-Key': this.keys.keyFor(body) } }),
+      );
       const number = typeof created?.requestNumber === 'string' && DOCUMENT_NUMBER.test(created.requestNumber) ? created.requestNumber : '';
       this.requestNumber.set(number);
       this.sent.set(true);

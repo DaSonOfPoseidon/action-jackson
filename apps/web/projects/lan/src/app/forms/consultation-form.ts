@@ -9,6 +9,7 @@ import {
   FormStatus,
   type FormStatusError,
   type FormStatusState,
+  IdempotencyKeys,
   SOCIALS,
   isOffline,
   mapFieldErrors,
@@ -296,6 +297,9 @@ export class ConsultationForm {
   // The fields edited since the request went out: the API judged their old values, so its errors for them are dropped.
   private readonly editedWhileSending = new Set<string>();
 
+  // The Idempotency-Key of the request last sent: the same while the request is the same, a new one for any change.
+  private readonly keys = new IdempotencyKeys();
+
   private readonly honeypot = viewChild<ElementRef<HTMLInputElement>>('honeypot');
   private readonly sentHeading = viewChild<ElementRef<HTMLElement>>('sentHeading');
   private readonly submitButton = viewChild<ElementRef<HTMLButtonElement>>('submitButton');
@@ -389,7 +393,10 @@ export class ConsultationForm {
     this.editedWhileSending.clear();
     this.status.set({ kind: 'sending' });
     try {
-      const created = await firstValueFrom(this.api.post<{ requestNumber?: unknown }>('consultations', this.payload()));
+      const body = this.payload();
+      const created = await firstValueFrom(
+        this.api.post<{ requestNumber?: unknown }>('consultations', body, { headers: { 'Idempotency-Key': this.keys.keyFor(body) } }),
+      );
       const number = typeof created?.requestNumber === 'string' && REQUEST_NUMBER.test(created.requestNumber) ? created.requestNumber : '';
       this.requestNumber.set(number);
       this.sent.set(true);

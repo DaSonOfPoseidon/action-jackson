@@ -8,6 +8,7 @@ import {
   type OpenDay,
   ApiClient,
   FormStatus,
+  IdempotencyKeys,
   type FormStatusState,
   OFFLINE_COPY,
   availabilityWindow,
@@ -20,7 +21,6 @@ import {
   mapFieldErrors,
   parseOpenDays,
   retryText,
-  uuidV4,
 } from '@aj/shared';
 import { BOOKING } from '../data/booking-copy';
 import { FIELDS, MESSAGES } from '../data/form-copy';
@@ -403,9 +403,8 @@ export class BookingForm {
   private lengthRequest = 0;
   private slotRequest = 0;
 
-  // The Idempotency-Key of the request last sent, and the request (as text) it belongs to.
-  private idempotencyKey = '';
-  private sentSignature = '';
+  // The Idempotency-Key of the request last sent: the same while the request is the same, a new one for any change.
+  private readonly keys = new IdempotencyKeys();
 
   private readonly honeypot = viewChild<ElementRef<HTMLInputElement>>('honeypot');
   private readonly sentHeading = viewChild<ElementRef<HTMLElement>>('sentHeading');
@@ -725,7 +724,7 @@ export class BookingForm {
     try {
       const body = this.payload(chosen);
       const answer = await firstValueFrom(
-        this.api.post<Record<string, unknown> | null>('appointments', body, { headers: { 'Idempotency-Key': this.keyFor(body) } }),
+        this.api.post<Record<string, unknown> | null>('appointments', body, { headers: { 'Idempotency-Key': this.keys.keyFor(body) } }),
       );
       this.booked.set(this.bookedFrom(answer));
       this.sent.set(true);
@@ -739,17 +738,6 @@ export class BookingForm {
         afterNextRender(() => this.submitButton()?.nativeElement.focus(), { injector: this.injector });
       }
     }
-  }
-
-  // The same request keeps its key, so a retry the API already saw is answered with the first result; any change to the
-  // request makes a new one.
-  private keyFor(body: object): string {
-    const signature = JSON.stringify(body);
-    if (signature !== this.sentSignature || !this.idempotencyKey) {
-      this.sentSignature = signature;
-      this.idempotencyKey = uuidV4();
-    }
-    return this.idempotencyKey;
   }
 
   private bookedFrom(answer: Record<string, unknown> | null): Booked {
