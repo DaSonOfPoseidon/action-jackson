@@ -108,4 +108,18 @@ public class OfflineAvailabilityHeldTests
 
         Assert.Contains("09:00", await StartsAsync(rig, Site.Lan));
     }
+
+    [Fact]
+    public async Task A_queue_that_cannot_be_read_leaves_the_list_the_snapshots_and_is_logged_not_a_500()
+    {
+        await using var rig = await QueueRig.StartAsync();
+        rig.Sql("DROP TABLE queue");
+
+        var starts = await StartsAsync(rig, Site.Lan);
+
+        Assert.Contains("09:00", starts);
+        var line = Assert.Single(rig.Host.Logs.Lines, l => l.Level == Microsoft.Extensions.Logging.LogLevel.Error);
+        Assert.Contains("SqliteException", line.Message);
+        Assert.DoesNotContain("no such table", line.Message);
+    }
 }

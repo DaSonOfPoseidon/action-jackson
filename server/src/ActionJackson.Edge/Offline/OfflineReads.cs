@@ -164,7 +164,23 @@ internal sealed class OfflineReads(EdgeSettings settings, TimeProvider clock, Of
             return TypedResults.Ok(new AvailabilityResponse(BusinessTime.ZoneId, []));
         }
 
-        return TypedResults.Ok(Core.Booking.Availability.Answer(HeldTimes.Rules(snapshot, site, queue.HeldTimes(site, snapshot.AsOf), now), query));
+        return TypedResults.Ok(Core.Booking.Availability.Answer(HeldTimes.Rules(snapshot, site, HeldOrNone(site, snapshot), now), query));
+    }
+
+    // The times the queue holds. A queue that cannot be read (the database failed) must not take a read the snapshot can answer down with it:
+    // the list is the snapshot's alone and the failure is logged (the type only). The intake cannot take a booking then either (it answers 503),
+    // so no request is told "received" for a time this list offered.
+    private IReadOnlyList<BookedSlot> HeldOrNone(Site site, EdgeSnapshot snapshot)
+    {
+        try
+        {
+            return queue.HeldTimes(site, snapshot.AsOf);
+        }
+        catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        {
+            logger.LogError("The queue's held times could not be read ({Exception}); the list is the snapshot's alone.", e.GetType().Name);
+            return [];
+        }
     }
 
     private async Task<IResult> LanCalculateAsync(HttpContext context, SiteSnapshot data, ReadOnlyMemory<byte> body)
