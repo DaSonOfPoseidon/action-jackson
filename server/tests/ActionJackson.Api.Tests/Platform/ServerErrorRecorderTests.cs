@@ -375,6 +375,14 @@ public class ServerErrorRecorderTests(TestDatabase database) : IClassFixture<Tes
         var context = new DefaultHttpContext();
         context.Request.Path = "/fail/quiet";
 
+        // EF's first use in this process (its services and the data model) is in-process work that opens no connection. It is done
+        // before the clock starts, so the recorder's 2 seconds go to waiting for the server, and the failure logged is the
+        // TimeoutException of that wait and not a slow start (issue #88).
+        await using (var warm = scopes.CreateAsyncScope())
+        {
+            Assert.NotNull(warm.ServiceProvider.GetRequiredService<CoreDbContext>().Model);
+        }
+
         // The recorder as production builds it: no Limit set.
         var recorder = new ServerErrorRecorder(scopes, logger);
         var clock = Stopwatch.StartNew();
