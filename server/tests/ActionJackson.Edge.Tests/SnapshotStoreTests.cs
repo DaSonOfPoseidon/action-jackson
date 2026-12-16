@@ -60,13 +60,13 @@ public sealed class SnapshotStoreTests : IDisposable
     }
 
     [Fact]
-    public void A_new_store_has_no_snapshot_and_a_database_in_wal_mode_at_version_1()
+    public void A_new_store_has_no_snapshot_and_a_database_in_wal_mode_at_version_2()
     {
         var store = Open();
 
         Assert.Null(store.Current);
         Assert.Null(store.Usable());
-        Assert.Equal(1, Pragma(Path(data), "user_version"));
+        Assert.Equal(2, Pragma(Path(data), "user_version"));
         using var connection = new SqliteConnection($"Data Source={Path(data)};Pooling=False");
         connection.Open();
         using var command = connection.CreateCommand();
@@ -188,12 +188,29 @@ public sealed class SnapshotStoreTests : IDisposable
     public void A_database_of_a_newer_version_stops_startup_and_is_not_touched()
     {
         Open();
-        Run(Path(data), "PRAGMA user_version = 2");
+        Run(Path(data), "PRAGMA user_version = 3");
 
         var failure = Assert.Throws<InvalidOperationException>(() => Open());
 
         Assert.Contains("Edge:DataDir", failure.Message);
+        Assert.Equal(3, Pragma(Path(data), "user_version"));
+    }
+
+    [Fact]
+    public void A_database_of_version_1_keeps_its_snapshot_through_the_step_that_adds_the_queue()
+    {
+        // What the edge before the queue left in its data folder: the snapshot's table at user_version 1, with a snapshot in it.
+        var snapshot = Snaps.Sample();
+        Run(Path(data), "CREATE TABLE snapshot (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, as_of TEXT NOT NULL, fetched_at TEXT NOT NULL)");
+        Run(Path(data), $"INSERT INTO snapshot (id, json, as_of, fetched_at) VALUES (1, '{snapshot.ToJson()}', 'x', 'y')");
+        Run(Path(data), "PRAGMA user_version = 1");
+
+        var store = Open();
+
+        Assert.Equal(snapshot.ToJson(), store.Current!.ToJson());
         Assert.Equal(2, Pragma(Path(data), "user_version"));
+        Run(Path(data), "SELECT COUNT(*) FROM queue");
+        Assert.Equal(snapshot.ToJson(), Open().Current!.ToJson());
     }
 
     [Fact]

@@ -20,6 +20,40 @@ internal sealed class EdgeDatabase
         connection => Execute(
             connection,
             "CREATE TABLE snapshot (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, as_of TEXT NOT NULL, fetched_at TEXT NOT NULL)"),
+
+        // The queue of requests taken in while the PC was down (QueueStore has what each column is for). The CHECKs hold the promises the
+        // code makes: a request that is not waiting any more keeps no body, address or user agent, and one that waits has its body.
+        connection => Execute(
+            connection,
+            """
+            CREATE TABLE queue (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                idempotency_key TEXT NOT NULL UNIQUE,
+                site TEXT NOT NULL CHECK (site IN ('lan', 'car')),
+                kind TEXT NOT NULL CHECK (kind IN ('consultation', 'booking')),
+                request_hash TEXT NOT NULL,
+                body BLOB,
+                email TEXT NOT NULL,
+                quote_number TEXT,
+                appointment_kind TEXT,
+                starts_at TEXT,
+                ends_at TEXT,
+                client_ip TEXT,
+                user_agent TEXT,
+                received_at TEXT NOT NULL,
+                state TEXT NOT NULL CHECK (state IN ('pending', 'done', 'refused')),
+                attempts INTEGER NOT NULL DEFAULT 0,
+                next_attempt_at TEXT NOT NULL,
+                answered_at TEXT,
+                answer_status INTEGER,
+                appointment_status TEXT,
+                CHECK (state = 'pending' OR (body IS NULL AND client_ip IS NULL AND user_agent IS NULL)),
+                CHECK (state <> 'pending' OR (body IS NOT NULL AND client_ip IS NOT NULL AND user_agent IS NOT NULL)),
+                CHECK (state = 'pending' OR answered_at IS NOT NULL)
+            );
+            CREATE INDEX queue_due ON queue (state, next_attempt_at);
+            CREATE INDEX queue_email ON queue (site, email);
+            """),
     ];
 
     private readonly string connectionString;
