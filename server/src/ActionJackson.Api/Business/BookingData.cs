@@ -1,6 +1,7 @@
 using System.Globalization;
 using ActionJackson.Core;
 using ActionJackson.Core.Booking;
+using ActionJackson.Core.Offline;
 using ActionJackson.Data;
 using ActionJackson.Data.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -160,8 +161,8 @@ internal static class BookingData
         };
 
     internal static IResult TimeTaken() =>
-        Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: "That time isn't available.");
+        Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: PublicRefusals.TimeTakenMessage);
 
     internal static IResult QuoteBooked() =>
-        Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: "This quote already has an appointment.");
+        Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: PublicRefusals.QuoteBookedMessage);
 }

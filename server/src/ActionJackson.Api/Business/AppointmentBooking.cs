@@ -4,6 +4,7 @@ using ActionJackson.Api.Email;
 using ActionJackson.Api.Platform;
 using ActionJackson.Api.Sites;
 using ActionJackson.Core;
+using ActionJackson.Core.Offline;
 using ActionJackson.Core.Booking;
 using ActionJackson.Core.Validation;
 using ActionJackson.Data;
@@ -77,8 +78,8 @@ internal sealed class AppointmentBooking(
 
     private async Task<IResult> CreateAsync(Site site, HttpContext http, string? key, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
     {
-        var endpoint = $"POST /api/{site.Schema()}/appointments";
-        var hash = key is null ? string.Empty : Idempotency.Hash(endpoint, body.Span);
+        var endpoint = IdempotencyKeys.AppointmentEndpoint(site);
+        var hash = key is null ? string.Empty : IdempotencyKeys.Hash(endpoint, body.Span);
 
         // A retry gets the first answer before anything is checked, so the rules below (the 24 hours, the
         // quote that already has an appointment) cannot turn a replay into an error.
@@ -244,7 +245,7 @@ internal sealed class AppointmentBooking(
             return BookingData.QuoteBooked();
         }
 
-        var cutoff = now - TimeSpan.FromHours(24);
+        var cutoff = now - PublicRefusals.BookingInterval;
         var email = request.Email;
         if (await db.Appointments.AnyAsync(
             a => a.CreatedAt > cutoff && db.Customers.Any(c => c.Id == a.CustomerId && c.Email.ToLower() == email),
@@ -252,7 +253,7 @@ internal sealed class AppointmentBooking(
         {
             return Results.Problem(
                 statusCode: StatusCodes.Status429TooManyRequests,
-                detail: "You already booked an appointment in the last 24 hours.");
+                detail: PublicRefusals.BookingIntervalMessage);
         }
 
         // The time. An ordinary request is refused when it is not open; a replay is saved as a NeedsReview instead (replayAt is set), and
@@ -392,16 +393,14 @@ internal sealed class AppointmentBooking(
     }
 
     // The refusal a start's check gives (null for an open one): the one place the sentences of "that time is not open" live.
-    private static IResult? TimeRefusal(SlotCheck check, BookingForm options) => check switch
-    {
-        SlotCheck.Open => null,
-        SlotCheck.Past => Invalid("date", "Choose a date and time that are still ahead."),
-        SlotCheck.TooFarAhead => Invalid("date", $"Appointments can be booked up to {options.Limits.DaysAhead} days ahead."),
-        SlotCheck.Blackout => Invalid("date", "We have no appointments on that date."),
-        SlotCheck.Closed => Invalid("time", "We have no appointments at that time."),
-        SlotCheck.Conflict => BookingData.TimeTaken(),
-        _ => throw new ArgumentOutOfRangeException(nameof(check), check, "unknown slot check"),
-    };
+    // The sentences and the field are Core's (PublicRefusals.ForTime), the same ones the edge gives; this turns them into the answer.
+    private static IResult? TimeRefusal(SlotCheck check, BookingForm options) =>
+        PublicRefusals.ForTime(check, options.Limits.DaysAhead) is { } refusal ? Refused(refusal) : null;
+
+    private static IResult Refused(BookingRefusal refusal) =>
+        refusal.Field is { } field
+            ? Invalid(field, refusal.Message)
+            : Results.Problem(statusCode: refusal.Status, detail: refusal.Message);
 
     // POST /api/car/appointments/length: how long the car install of a quote would take, for the booking page to ask for open times.
     // The quote is found as a booking finds it (its number and the customer's email), and every other case is the one 404 sentence
