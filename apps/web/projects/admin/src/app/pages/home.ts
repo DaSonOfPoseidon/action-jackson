@@ -8,6 +8,7 @@ import { InvoiceQueues } from '../invoices/invoice-queues';
 import { AdminSession } from '../session/admin-session';
 import { HostStatusPanel } from '../status/host-status';
 import { QuoteQueues } from '../quotes/quote-queues';
+import { RefusalQueues } from '../refusals/refusal-queues';
 import { loginUrl } from '../session/next-path';
 import { type AdminStatusState, AdminStatus } from '../ui/admin-status';
 
@@ -24,12 +25,12 @@ interface Queue {
 
 // The admin's home page, behind the session guard. It shows what is waiting: the New consultation requests of each site, from
 // the list endpoint (no endpoint of its own), each linking to the list filtered to that site and New, and the appointments of
-// today and the ones that need review (AppointmentQueues), the Pending quotes of each site (QuoteQueues) and the Draft and Overdue invoices of each (InvoiceQueues). The admin's other
+// today and the ones that need review (AppointmentQueues), the requests refused after an outage (RefusalQueues), the Pending quotes of each site (QuoteQueues) and the Draft and Overdue invoices of each (InvoiceQueues). The admin's other
 // sections arrive in later units. With no answer from the API about the session it says it cannot tell, and offers another try.
 @Component({
   selector: 'aj-admin-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminStatus, AppointmentQueues, HostStatusPanel, InvoiceQueues, QuoteQueues, RouterLink],
+  imports: [AdminStatus, AppointmentQueues, HostStatusPanel, InvoiceQueues, QuoteQueues, RefusalQueues, RouterLink],
   styleUrl: './home.css',
   template: `
     <div class="page-head">
@@ -71,6 +72,7 @@ interface Queue {
       </section>
       <!-- Its own chunk: the home page loads with the app, and the count is a second call anyway. -->
       @defer (on immediate) {
+        <aj-refusal-queues />
         <aj-quote-queues />
         <aj-invoice-queues />
         <aj-appointment-queues />
