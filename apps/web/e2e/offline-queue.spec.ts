@@ -8,7 +8,9 @@
 //      with X-Queued: true and the page says "Request received". The booking names a quote that does not exist, so the API will refuse it
 //      for good: "we have your request" is still true, because the refusal is kept for the admin (offline_refusals), not dropped;
 //   2. the forwarder is restored (POST /restore), and the spec polls, as the admin, until the consultation is in the admin's list and the
-//      booking in the list of refusals the API kept. Nothing is waited for with a sleep: each wait is on the thing it needs.
+//      booking in the list of refusals the API kept; then, in the admin's pages, it finds that refusal by this run's own email, opens it,
+//      reads the reason and the quote number, and marks it as answered (which removes it). Nothing is waited for with a sleep: each wait
+//      is on the thing it needs.
 // The admin's pages run in a browser of their own (a second browser maps the host names to the edge in front of the API and its
 // tunnel listener, the only one the admin's Secure cookies work on), signed in as the run's admin.
 //
@@ -16,12 +18,14 @@
 // for each client, and the API skips its own limits for what the edge replays):
 //   queue edge, the browser's address   1 consultation (of 3), 1 booking (of 5), about 5 reads of the lan price list while the cut is
 //                                       checked (of the 30 a minute) and 1 availability read for the booking page (of 30 a minute)
-//   192.0.2.30 (tunnel listener)        1 sign-in of the shared admin account (E2E_ADMIN_PASSWORD), about 20 admin reads (of 100 in 15 minutes)
+//   192.0.2.30 (tunnel listener)        1 sign-in of the shared admin account (E2E_ADMIN_PASSWORD), about 30 admin calls (of 100 in 15 minutes):
+//                                       the polls (the API's reads of the two lists, one every 2 seconds at most), then the refused requests'
+//                                       list (twice: opened, and again after the removal), the one request, the removal, axe at both pages
 import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import { chromium, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { hydrated } from './lan-helpers';
+import { axeViolations, hydrated } from './lan-helpers';
 import { apiEdgeTunnelOrigin, pageUrl, queueControlOrigin, queueEdgeOrigin } from './sites';
 
 const TOKEN = randomBytes(4).toString('hex');
@@ -148,7 +152,7 @@ test.describe('a request sent while the API is gone is kept by the edge and reac
     expect((await watched.problems()).filter((problem) => !/status of 503/.test(problem))).toEqual([]);
   });
 
-  test('when the API is back the consultation is in the admin\'s list and the refused booking in the list the API kept @queue', async () => {
+  test('when the API is back the consultation is in the admin\'s list, and the refused booking is in the refused requests, where the admin answers it @queue', async () => {
     test.setTimeout(180_000);
     expect(await control('/restore', 'POST')).toBe('up');
 
@@ -196,6 +200,37 @@ test.describe('a request sent while the API is gone is kept by the edge and reac
       expect(refusals[0]).toMatchObject({ site: 'lan', kind: 'booking', status: 404, email: BOOKING_EMAIL });
       // The consultation was taken, not refused: it is not in the list of refusals.
       expect((await read('/api/admin/offline-refusals')).body.items.filter((item) => item['email'] === CONSULTATION_EMAIL)).toEqual([]);
+
+      // The admin's page of refused requests: the row of this run's booking, found by its own email (never by a count: other runs and the
+      // tests of other files may have refusals too).
+      await page.goto(pageUrl('admin.localhost', '/refused-requests'));
+      await hydrated(page);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Refused requests');
+      const row = page.locator('tbody tr', { hasText: BOOKING_EMAIL });
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText('Booking request');
+      expect(await axeViolations(page)).toEqual([]);
+
+      // Its page: who, why (the API's own words for the refusal) and what was asked for, with the quote number in words.
+      await row.getByRole('link', { name: BOOKING_EMAIL }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(BOOKING_EMAIL);
+      await expect(page.locator('[aria-labelledby="why-title"]')).toContainText(String(refusals[0]['title']));
+      const asked = page.locator('[aria-labelledby="asked-title"]');
+      await expect(asked.locator('dt', { hasText: 'Quote number' })).toHaveCount(1);
+      await expect(asked.locator('dd', { hasText: NO_SUCH_QUOTE })).toHaveCount(1);
+      await expect(asked.getByRole('link', { name: `Find quote ${NO_SUCH_QUOTE}` })).toHaveAttribute('href', `/quotes?site=lan&q=${NO_SUCH_QUOTE}`);
+      await page.getByText('The request as it was sent').click();
+      await expect(page.locator('details pre')).toContainText(BOOKING_EMAIL);
+      expect(await axeViolations(page)).toEqual([]);
+
+      // Marking it as answered asks twice, removes it, and goes back to the list, where this run's row is gone.
+      await page.getByRole('button', { name: 'Mark as answered' }).click();
+      await page.getByRole('button', { name: 'Yes, remove it' }).click();
+      await expect(page).toHaveURL(pageUrl('admin.localhost', '/refused-requests'));
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Refused requests');
+      await expect(page.getByText('Loading refused requests…')).toHaveCount(0);
+      await expect(page.locator('tbody tr', { hasText: BOOKING_EMAIL })).toHaveCount(0);
+      expect((await read('/api/admin/offline-refusals')).body.items.filter((item) => item['email'] === BOOKING_EMAIL)).toEqual([]);
     } finally {
       await browser.close();
     }

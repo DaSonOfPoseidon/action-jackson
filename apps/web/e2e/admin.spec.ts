@@ -24,17 +24,17 @@
 //   192.0.2.15  3 sign-ins (the three unsafe `next` values)
 //   192.0.2.16  2 sign-ins (axe, at two widths)
 //   192.0.2.17  1 sign-in of the shared account, then the consultation test: 1 public consultation (1 of the 3 per 15 minutes),
-//               about 25 admin calls (of 100): the home counts, the list and its search, the request, two saves, reloads, axe
+//               about 28 admin calls (of 100): the home counts, the list and its search, the request, two saves, reloads, axe
 //   192.0.2.18  1 sign-in of the shared account, then the appointment test: 1 public lan quote (1 of the 3 per 15 minutes), 1 public
 //               booking (1 of the 5), 1 availability read (of 30 a minute), about 45 admin calls (of 100): the list, the week, the
 //               detail with its open starts, three saves, the availability page, one blackout date added and removed, axe. It
 //               never saves the opening rules: the lan booking specs run in parallel against the same rules.
 //   192.0.2.19  1 sign-in of the shared account, then the quote test: 1 public whole-home quote (1 of the 3 per 15 minutes), a
-//               handful of calculate calls (of 30 a minute: one per settled change of the builder, about 6), about 35 admin calls (of
+//               handful of calculate calls (of 30 a minute: one per settled change of the builder, about 6), about 38 admin calls (of
 //               100): the home counts, the list and its search, the quote, its catalog, the prices, one save of its lines, one
 //               move, a reload, axe. It makes no booking, and posts no other public form.
 //   192.0.2.20  1 sign-in of the shared account, then the invoice test: 1 public whole-home quote (1 of the 3 per 15 minutes), a handful
-//               of calculate calls (of 30 a minute: about 3), about 45 admin calls (of 100): the quote, its catalog, the price, one save of
+//               of calculate calls (of 30 a minute: about 3), about 48 admin calls (of 100): the quote, its catalog, the price, one save of
 //               its lines, one move, the invoice made from it, one move of the invoice, two payments, the lists, the home counts, axe.
 //               It makes no booking, and posts no other public form.
 //   192.0.2.21  1 sign-in of the shared account (a superadmin: --create-admin makes one unless told otherwise), then the catalog test:
@@ -52,11 +52,13 @@
 //   192.0.2.24  1 sign-in of the shared account, then the performance test: 1 beacon post of the dev site (1 of the 60 a minute), about 30
 //               admin calls (of 100): the performance page, asked again every 3 seconds until the five samples and a request of the
 //               API are in it (at most about 12 reads), the host status (1 read), axe at two widths. It posts no public form.
-//   192.0.2.25  1 sign-in of the shared account, then the vehicle price test: no public form posted, about 50 admin calls (of 100): the
+//   192.0.2.25  1 sign-in of the shared account, then the vehicle price test: no public form posted, about 53 admin calls (of 100): the
 //               home page's counts, the vehicle price list and its filters (about 8 reads), two entries made and one refused, one save, one
 //               turn off, two deletes, the pages read again, axe at two widths. It makes labor-only entries of a make of its own and no car
 //               catalog item (the catalog test asserts that the car site has none, and the tests run in parallel), and never sets the car
 //               labor rate (the entries then say the API's reason for not pricing, which the test reads from the API's own answer).
+// The home page makes 3 more admin calls than it once did (a refused-request count of each site, and the past appointments that still
+// need review), which the figures above include.
 // Wrong passwords of the real account are 1 in the whole run: five in a row would lock it for 30 minutes, and any sign-in
 // resets the count. The 429 test uses an unknown email so it can never lock the account everyone else signs in with.
 import { readFileSync } from 'node:fs';
