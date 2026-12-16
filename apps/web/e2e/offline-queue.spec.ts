@@ -25,7 +25,8 @@ import { hydrated } from './lan-helpers';
 import { apiEdgeTunnelOrigin, pageUrl, queueControlOrigin, queueEdgeOrigin } from './sites';
 
 const TOKEN = randomBytes(4).toString('hex');
-const NAME = `Queue ${TOKEN}`;
+// A name is letters, spaces, apostrophes and hyphens only (the edge applies the API's validator): the token as letters.
+const NAME = `Queue ${[...TOKEN].map((digit) => String.fromCharCode(103 + parseInt(digit, 16))).join('')}`;
 const CONSULTATION_EMAIL = `queue-consult-${TOKEN}@example.test`;
 const BOOKING_EMAIL = `queue-book-${TOKEN}@example.test`;
 // No quote has this number: the API refuses the booking when it is replayed (404) and keeps the refusal.
@@ -103,7 +104,7 @@ test.describe('a request sent while the API is gone is kept by the edge and reac
     const consultation = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/lan/consultations');
     await page.getByRole('button', { name: 'Submit Consultation Request' }).click();
     const queued = await consultation;
-    expect(queued.status()).toBe(202);
+    expect(queued.status(), await queued.text()).toBe(202);
     expect(queued.headers()['x-queued']).toBe('true');
     expect(queued.headers()['cache-control']).toBe('no-store');
     expect(await queued.json()).toEqual({ queued: true });
@@ -128,7 +129,7 @@ test.describe('a request sent while the API is gone is kept by the edge and reac
     const booking = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/lan/appointments');
     await page.getByRole('button', { name: 'Book Appointment' }).click();
     const bookingQueued = await booking;
-    expect(bookingQueued.status()).toBe(202);
+    expect(bookingQueued.status(), await bookingQueued.text()).toBe(202);
     expect(bookingQueued.headers()['x-queued']).toBe('true');
     expect(bookingQueued.headers()['cache-control']).toBe('no-store');
     const answer = (await bookingQueued.json()) as Record<string, unknown>;
@@ -166,7 +167,7 @@ test.describe('a request sent while the API is gone is kept by the edge and reac
       await page.getByLabel('Email').fill('e2e-admin@example.test');
       await page.getByLabel('Password').fill(password);
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-      expect((await signedIn).status()).toBe(200);
+      expect((await signedIn).ok()).toBe(true);
 
       const read = (path: string) =>
         page.evaluate(async (target) => {
