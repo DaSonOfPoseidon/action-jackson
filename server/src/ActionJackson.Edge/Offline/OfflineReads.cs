@@ -228,7 +228,7 @@ internal sealed class OfflineReads(EdgeSettings settings, TimeProvider clock, Of
 
     // A 400 about a value is a validation problem keyed by its JSON path; the other refusals are a problem with their sentence. This is
     // the API's own mapping (Api/Business/JsonBody.Result), so the documents are the same.
-    private static IResult ProblemResult(BodyProblem problem) => problem switch
+    internal static IResult ProblemResult(BodyProblem problem) => problem switch
     {
         { Errors: { } errors } => Results.ValidationProblem(errors.ToDictionary(error => error.Key, error => error.Value)),
         _ => Results.Problem(statusCode: problem.Status, detail: problem.Detail),

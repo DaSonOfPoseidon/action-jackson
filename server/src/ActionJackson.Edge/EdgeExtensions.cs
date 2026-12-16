@@ -36,11 +36,17 @@ internal static class EdgeExtensions
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<EdgeDatabase>();
         builder.Services.AddSingleton<SnapshotStore>();
+        builder.Services.AddSingleton<QueueStore>();
         builder.Services.AddSingleton<SnapshotRefresher>();
         builder.Services.AddSingleton<ApiHealth>();
         builder.Services.AddHostedService<OfflineWorker>();
-        builder.Services.AddSingleton(_ => new OfflineRateLimits(RatePolicies.CatalogRead, RatePolicies.QuoteCalculate));
+        builder.Services.AddSingleton(_ => new OfflineRateLimits(
+            RatePolicies.CatalogRead,
+            RatePolicies.QuoteCalculate,
+            RatePolicies.ConsultationCreate,
+            RatePolicies.Booking));
         builder.Services.AddSingleton<OfflineReads>();
+        builder.Services.AddSingleton<OfflineIntake>();
         builder.Services.AddSingleton<ApiProxy>();
         return builder;
     }

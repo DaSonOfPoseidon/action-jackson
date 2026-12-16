@@ -1,5 +1,6 @@
 using System.Net;
 using ActionJackson.Core.Http;
+using ActionJackson.Core.Offline;
 using ActionJackson.Edge.Offline;
 using ActionJackson.Edge.Platform;
 using Microsoft.AspNetCore.Mvc;
@@ -14,6 +15,11 @@ namespace ActionJackson.Edge.Proxy;
 // is not too old: when the breaker (ApiHealth) says Down, or when the forward of one of them fails before the response starts. Every
 // other request, and one of the five with no usable snapshot, gets the 503 it always had. The proxy also asks the refresher for a fresh
 // snapshot after a forwarded write the API answered with a 2xx.
+//
+// Four public writes (a consultation request or a booking, lan or car) are taken in by OfflineIntake while the API is down, and sent again
+// when it is back: when the breaker says Down, or when the forward failed before the request was sent (the connection could not be made,
+// or its connect timed out). Never after an activity timeout, a reset or an answer that was cut: the API may have done the work, so the
+// request stays the 503 (and its retry carries the same key).
 internal sealed class ApiProxy : IDisposable
 {
     private readonly IHttpForwarder forwarder;
@@ -22,6 +28,7 @@ internal sealed class ApiProxy : IDisposable
     private readonly ApiHealth health;
     private readonly SnapshotRefresher refresher;
     private readonly OfflineReads offline;
+    private readonly OfflineIntake intake;
     private readonly ILogger<ApiProxy> logger;
     private readonly HttpMessageInvoker client;
     private readonly ForwarderRequestConfig requestConfig;
@@ -34,6 +41,7 @@ internal sealed class ApiProxy : IDisposable
         ApiHealth health,
         SnapshotRefresher refresher,
         OfflineReads offline,
+        OfflineIntake intake,
         ILogger<ApiProxy> logger)
     {
         this.forwarder = forwarder;
@@ -42,6 +50,7 @@ internal sealed class ApiProxy : IDisposable
         this.health = health;
         this.refresher = refresher;
         this.offline = offline;
+        this.intake = intake;
         this.logger = logger;
         client = new HttpMessageInvoker(new SocketsHttpHandler
         {
@@ -58,11 +67,12 @@ internal sealed class ApiProxy : IDisposable
     public async Task HandleAsync(HttpContext context)
     {
         var read = OfflineReads.Match(context.Request);
+        var write = OfflineIntake.Match(context.Request);
         ReadOnlyMemory<byte> body = default;
-        if (read is { } needsBody && offline.NeedsBody(needsBody))
+        if ((read is { } needsBody && offline.NeedsBody(needsBody)) || write is not null)
         {
-            // A price check carries a small JSON body. It is read first (at most 32 KB and one byte) so that it can still be forwarded,
-            // whole, and still answered from the snapshot when the forward fails.
+            // A price check or a public write carries a small JSON body. It is read first (at most 32 KB and one byte) so that it can still
+            // be forwarded, whole, and still be answered from the snapshot or taken in when the forward fails.
             try
             {
                 body = await BufferBodyAsync(context);
@@ -79,6 +89,18 @@ internal sealed class ApiProxy : IDisposable
         {
             await offline.AnswerAsync(context, known, held, body);
             return;
+        }
+
+        // The breaker says Down: the write is taken in without a forward. When it cannot be (no database, a full queue, a car install, a
+        // booking with no snapshot) it is forwarded as it always was, which is the 503 when the API is really down.
+        var intakeAsked = false;
+        if (write is { } queued && health.IsDown)
+        {
+            intakeAsked = true;
+            if (await intake.AnswerAsync(context, queued, body))
+            {
+                return;
+            }
         }
 
         var error = await forwarder.SendAsync(context, settings.ApiUrl, client, requestConfig, transformer);
@@ -110,6 +132,16 @@ internal sealed class ApiProxy : IDisposable
         // YARP's own 502 and 504 are never relayed. A response already on its way cannot be replaced.
         if (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
         {
+            // The request never reached the API (its connection could not be made): taken in, once (an attempt that was refused above is
+            // not asked again, since the rate limit counts each ask).
+            if (write is { } failed
+                && !intakeAsked
+                && RequestNotSent(error, feature?.Exception)
+                && await intake.AnswerAsync(context, failed, body))
+            {
+                return;
+            }
+
             if (read is { } fallback && ApiDidNotAnswer(error, feature?.Exception) && store.Usable() is { } snapshot)
             {
                 await offline.AnswerAsync(context, fallback, snapshot, body);
@@ -127,6 +159,35 @@ internal sealed class ApiProxy : IDisposable
     internal static bool ApiDidNotAnswer(ForwarderError error, Exception? exception) =>
         error == ForwarderError.RequestTimedOut
         || (error is ForwarderError.Request or ForwarderError.RequestCanceled && (CouldNotConnect(exception) || TimedOutConnecting(exception)));
+
+    // The forward failed before the API was sent the request: the connection could not be made (refused, no route, the name did not
+    // resolve), or the handler's connect timed out. These are the only failures after which the API cannot have done the work, so they
+    // are the only ones a write is taken in after. YARP reports a connect timeout and an activity timeout alike as RequestTimedOut (the
+    // API got the request and is slow, which is the second), so the error alone says nothing: the exception does. A request that was
+    // canceled, reset, cut off or answered badly is never one, whatever its exception holds.
+    internal static bool RequestNotSent(ForwarderError error, Exception? exception) =>
+        error is ForwarderError.Request or ForwarderError.RequestTimedOut && (CouldNotConnect(exception) || ConnectTimedOut(exception));
+
+    // The handler's own connect timeout: a TimeoutException that says so ("A connection could not be established within the configured
+    // ConnectTimeout"), with nothing in the failure from a connection that was made (an IOException or a SocketException is a read or a
+    // write on a transport, so the request may have been sent). An activity timeout has no such exception and a read that timed out has
+    // an IOException; a TimeoutException of any other text is not taken for a connect timeout. If the runtime ever words it differently
+    // the write is the 503 and the probe turns the breaker Down within Edge:HealthInterval, which is the safe way to be wrong.
+    internal static bool ConnectTimedOut(Exception? exception)
+    {
+        var timedOut = false;
+        for (; exception is not null; exception = exception.InnerException)
+        {
+            if (exception is IOException or System.Net.Sockets.SocketException)
+            {
+                return false;
+            }
+
+            timedOut |= exception is TimeoutException && exception.Message.Contains("ConnectTimeout", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return timedOut;
+    }
 
     // The connection handler's own connect timeout is a TimeoutException somewhere in the failure.
     private static bool TimedOutConnecting(Exception? exception)
@@ -226,8 +287,9 @@ internal sealed class EdgeTransformer(EdgeSettings settings) : HttpTransformer
         "Forwarded",
     ];
 
-    // The edge's own answers carry X-Data-As-Of and a proxied one never does: an upstream value of it is dropped, so a page that reads
-    // the header knows the edge wrote it.
+    // The edge's own answers carry X-Data-As-Of and X-Queued and a proxied one never does: an upstream value of either is dropped, so a page
+    // that reads the header knows the edge wrote it. X-Refusal-Kept is for the edge's own replay (the API's answer to a trusted replay):
+    // it is never sent on to a visitor.
     public override async ValueTask<bool> TransformResponseAsync(
         HttpContext httpContext,
         HttpResponseMessage? proxyResponse,
@@ -235,6 +297,8 @@ internal sealed class EdgeTransformer(EdgeSettings settings) : HttpTransformer
     {
         var result = await base.TransformResponseAsync(httpContext, proxyResponse, cancellationToken);
         httpContext.Response.Headers.Remove(OfflineReads.AsOfHeader);
+        httpContext.Response.Headers.Remove(OfflineIntake.QueuedHeader);
+        httpContext.Response.Headers.Remove(RefusalKept.Header);
         return result;
     }
 

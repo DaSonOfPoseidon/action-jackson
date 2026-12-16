@@ -236,7 +236,7 @@ public class OfflineReadsTests
         await rig.Api.DisposeAsync();
         var host = rig.Host;
 
-        using var post = await host.Client.SendAsync(Post(host, "/api/lan/consultations"));
+        using var post = await host.Client.SendAsync(Post(host, "/api/lan/quotes"));
         using var get = await host.GetAsync("/api/lan/quotes", Lan);
 
         foreach (var response in new[] { post, get })
@@ -262,9 +262,8 @@ public class OfflineReadsTests
 
         foreach (var (method, path) in new[]
         {
-            ("POST", "/api/lan/consultations"),
             ("POST", "/api/lan/quotes"),
-            ("POST", "/api/lan/appointments"),
+            ("POST", "/api/car/quotes"),
             ("POST", "/api/car/appointments/length"),
             ("GET", "/api/lan/quotes/calculate"),
             ("POST", "/api/lan/availability"),
