@@ -17,7 +17,9 @@ public sealed record BookingRequest(
     string? Phone,
     string? Notes)
 {
-    public DateTimeOffset EndsAt => StartsAt + Duration;
+    // The end of the booking. A start so near the end of the calendar that its end does not fit is the last instant there is: the request
+    // is outside the booking window (a 400 on the date) before anything uses this, and a sum that threw would be a 500 for it (docs/pitfalls.md).
+    public DateTimeOffset EndsAt => StartsAt > DateTimeOffset.MaxValue - Duration ? DateTimeOffset.MaxValue : StartsAt + Duration;
 }
 
 // The errors of a booking request and, when there are none, the checked request.

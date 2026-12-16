@@ -473,6 +473,42 @@ public class OfflineIntakeTests
         Assert.Empty(rig.Rows());
     }
 
+    // The ends of the calendar, and the times of their days that overflow when a length or the offset is added: the answer is the 400 on the
+    // date (a request outside the window), never a 500 from arithmetic done before the date is checked (docs/pitfalls.md).
+    [Theory]
+    [InlineData("0001-01-01", "00:00", "survey", "Choose a date and time that are still ahead.")]
+    [InlineData("0001-01-01", "23:59", "whole-home-install", "Choose a date and time that are still ahead.")]
+    [InlineData("9999-12-30", "23:59", "whole-home-install", "Appointments can be booked up to 90 days ahead.")]
+    [InlineData("9999-12-31", "00:00", "survey", "Appointments can be booked up to 90 days ahead.")]
+    [InlineData("9999-12-31", "12:00", "whole-home-install", "Appointments can be booked up to 90 days ahead.")]
+    [InlineData("9999-12-31", "23:59", "whole-home-install", "Appointments can be booked up to 90 days ahead.")]
+    [InlineData("9999-12-31", "23:59", "survey", "Appointments can be booked up to 90 days ahead.")]
+    public async Task A_date_at_the_ends_of_the_calendar_is_the_400_on_the_date_and_never_a_500(string date, string time, string kind, string message)
+    {
+        await using var rig = await QueueRig.StartAsync();
+
+        using var response = await rig.Book(Site.Lan, Email, kind: kind, date: date, time: time);
+
+        var problem = await AssertRefusedAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal([message], problem.GetProperty("errors").GetProperty("date").EnumerateArray().Select(e => e.GetString()));
+        Assert.Empty(rig.Rows());
+    }
+
+    [Fact]
+    public async Task A_date_at_the_end_of_the_calendar_is_refused_after_the_quote_and_the_24_hour_rules_as_the_api_orders_them()
+    {
+        await using var rig = await QueueRig.StartAsync();
+        using var first = await rig.Book(Site.Lan, Email, quote: "11111111", time: "09:00");
+
+        using var sameQuote = await rig.Book(Site.Lan, "other@example.test", quote: "11111111", kind: "whole-home-install", date: "9999-12-31", time: "23:59");
+        using var sameEmail = await rig.Book(Site.Lan, Email, quote: "22222222", kind: "whole-home-install", date: "9999-12-31", time: "23:59");
+
+        AssertQueued(first);
+        Assert.Equal(PublicRefusals.QuoteBookedMessage, (await AssertRefusedAsync(sameQuote, HttpStatusCode.Conflict)).GetProperty("detail").GetString());
+        Assert.Equal(PublicRefusals.BookingIntervalMessage, (await AssertRefusedAsync(sameEmail, HttpStatusCode.TooManyRequests)).GetProperty("detail").GetString());
+        Assert.Single(rig.Rows());
+    }
+
     [Fact]
     public async Task A_blackout_date_in_the_snapshot_is_the_400_on_the_date()
     {

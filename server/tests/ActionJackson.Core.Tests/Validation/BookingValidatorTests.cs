@@ -31,6 +31,25 @@ public class BookingValidatorTests
         Assert.Equal("Side gate is open", request.Notes);
     }
 
+    // The dates the shape check lets through at the ends of the calendar: checking them, and asking a valid request for its end, never throw
+    // (the window refuses them as a 400 on the date afterwards).
+    [Theory]
+    [InlineData("0001-01-01", "00:00", BookingKinds.WholeHomeInstall)]
+    [InlineData("0001-01-01", "23:59", BookingKinds.Survey)]
+    [InlineData("9999-12-31", "00:00", BookingKinds.Survey)]
+    [InlineData("9999-12-31", "12:00", BookingKinds.WholeHomeInstall)]
+    [InlineData("9999-12-31", "23:59", BookingKinds.WholeHomeInstall)]
+    [InlineData("9999-12-31", "23:59", BookingKinds.DropsOnlyInstall)]
+    public void A_date_at_the_ends_of_the_calendar_is_checked_and_its_end_never_throws(string date, string time, string kind)
+    {
+        var result = Check(Valid() with { Date = date, Time = time, Kind = kind });
+
+        var request = result.Request!;
+        Assert.True(result.Errors.IsValid);
+        Assert.True(request.EndsAt >= request.StartsAt);
+        Assert.NotEqual(SlotCheck.Open, BookingRules.CheckWindow(request.Date, new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero), 90));
+    }
+
     [Fact]
     public void The_minimum_request_is_valid()
     {

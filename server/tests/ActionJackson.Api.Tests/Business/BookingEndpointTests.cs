@@ -183,15 +183,19 @@ public class BookingEndpointTests(TestDatabase database) : IClassFixture<TestDat
     // The ends of the calendar are answered like any other date outside the window (a 400 on date), not a 500
     // from the arithmetic that builds the query window around the date.
     [DbTheory]
-    [InlineData("0001-01-01")]
-    [InlineData("0001-01-02")]
-    [InlineData("9999-12-30")]
-    [InlineData("9999-12-31")]
-    public async Task A_date_at_the_ends_of_the_calendar_is_a_400_on_date(string date)
+    [InlineData("0001-01-01", "00:00")]
+    [InlineData("0001-01-01", "23:59")]
+    [InlineData("0001-01-02", "09:00")]
+    [InlineData("9999-12-30", "09:00")]
+    [InlineData("9999-12-31", "00:00")]
+    [InlineData("9999-12-31", "09:00")]
+    [InlineData("9999-12-31", "23:59")]
+    public async Task A_date_at_the_ends_of_the_calendar_is_a_400_on_date(string date, string time)
     {
         var quote = await Bookings.NewQuote(database);
         var body = Bookings.Body(quote, new DateOnly(2026, 11, 24));
         body["date"] = date;
+        body["time"] = time;
 
         using var response = await host.Post(Bookings.Path, body);
 
