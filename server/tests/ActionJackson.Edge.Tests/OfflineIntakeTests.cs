@@ -791,7 +791,9 @@ public class OfflineIntakeTests
         AssertQueued(response);
         var kept = (string)Assert.Single(rig.Rows())["user_agent"]!;
         Assert.True(kept.Length <= 200);
-        Assert.StartsWith("Mozilla/5.0 (X11; caf  ) aaa", kept.Replace("é", " ").Length > 0 ? "Mozilla/5.0 (X11; caf  ) aaa" : "");
+        // The bytes over 127 are gone and nothing else is touched.
+        Assert.StartsWith("Mozilla/5.0 (X11; caf ) aaa", kept);
+        Assert.Equal(200, kept.Length);
         Assert.All(kept, c => Assert.InRange(c, ' ', '~'));
         // And HttpClient takes it as a header value.
         using var message = new HttpRequestMessage();
@@ -804,7 +806,7 @@ public class OfflineIntakeTests
         var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
         context.Request.Headers.UserAgent = "a\u0001b\u007fcÿde\tf  ";
 
-        Assert.Equal("abcdef", OfflineIntake.UserAgentOf(context.Request).Replace("\t", string.Empty));
+        Assert.Equal("abcdef", OfflineIntake.UserAgentOf(context.Request));
         context.Request.Headers.UserAgent = string.Empty;
         Assert.Equal(string.Empty, OfflineIntake.UserAgentOf(context.Request));
     }

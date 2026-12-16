@@ -583,7 +583,7 @@ public class OfflineReplayerTests
         await rig.Replayer.RunPassAsync(CancellationToken.None);
 
         Assert.Equal("done", Row(rig, id)["state"]);
-        Assert.False(rig.Api.Forwarded.Single().Has("User-Agent") && rig.Api.Forwarded.Single().Header("User-Agent")!.Contains('\u00e9'));
+        Assert.False(rig.Api.Forwarded.Single().Has("User-Agent"));
     }
 
     [Fact]
