@@ -30,6 +30,7 @@ internal sealed class SnapshotStore
     private readonly object writer = new();
     private volatile EdgeSnapshot? current;
     private bool persistent;
+    private DateTimeOffset? persistedAsOf;
 
     public SnapshotStore(EdgeDatabase database, EdgeSettings settings, TimeProvider clock, ILogger<SnapshotStore> logger)
     {
@@ -43,6 +44,7 @@ internal sealed class SnapshotStore
             try
             {
                 current = LoadStored();
+                persistedAsOf = current?.AsOf;
                 persistent = true;
             }
             catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException)
@@ -56,6 +58,20 @@ internal sealed class SnapshotStore
 
     // The snapshot held now, whatever its age, or null.
     public EdgeSnapshot? Current => current;
+
+    // The as-of of the newest snapshot that is on disk (read at start, or written by Offer), or null for none. A snapshot used from memory
+    // because its write failed is not this: a restart loads the one on disk, so what depends on a snapshot surviving one (the queue's holds
+    // of booked times: QueueStore.DeleteOld) asks this and not Current.
+    public DateTimeOffset? PersistedAsOf
+    {
+        get
+        {
+            lock (writer)
+            {
+                return persistedAsOf;
+            }
+        }
+    }
 
     // The snapshot the offline answers may use: the one held, when it is not older than Edge:SnapshotMaxAge by the edge's clock (a
     // snapshot from the API's own future is not too old), else null and the caller answers as it does with none.
@@ -90,6 +106,7 @@ internal sealed class SnapshotStore
                 try
                 {
                     Save(snapshot, json);
+                    persistedAsOf = snapshot.AsOf;
                 }
                 catch (SqliteException e)
                 {

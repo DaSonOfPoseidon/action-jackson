@@ -50,9 +50,9 @@ request leaves the disk only when the API has booked it or kept its refusal.** C
   `QueueStore.DeleteOld` (only rows that are not waiting and were answered more than 48 hours ago; until then the key answers a late retry and the email feeds the 24 hours, which
   look back a day at most). At 48 hours the row's **email and quote number are always cleared**, so nothing that identifies the customer outlives it. The row is then deleted,
   **unless it still holds a time**: a `Scheduled` booking whose end is ahead and for which no snapshot is held that is as of 5 minutes or more after its answer (the same test as
-  Held times, above; with no snapshot held at all it holds). That row stays, with the key, the hash and the times only, until such a snapshot is held or its end has passed, so a
+  Held times, above, but for a snapshot **on disk**: one that only reached memory because its write failed is gone at a restart, which loads the older one; with none on disk it holds). That row stays, with the key, the hash and the times only, until such a snapshot is held or its end has passed, so a
   booking the API took while the edge's snapshot could not know it is never offered and taken twice, however long the API stays down. A `NeedsReview` or refused row, and a
-  consultation, hold nothing and go at 48 hours. The loop runs it before every pass (`OfflineReplayer.DeleteOld`, with the snapshot held, usable or not). Nothing deletes a waiting row.
+  consultation, hold nothing and go at 48 hours. The loop runs it before every pass (`OfflineReplayer.DeleteOld`, with `SnapshotStore.PersistedAsOf`, usable or not). Nothing deletes a waiting row.
 - **For the admin's page of refusals (the next unit):** a refusal is kept only for a request the customer was told "received" for, and the page is the only place they hear back, so
   every one needs an answer by hand. What lands there from this queue: a booking whose quote does not exist (404, the common one, since the edge cannot know), one for a quote that
   cannot be booked, a second one within 24 hours or for a quote that already has an appointment (409, 429: the edge checks them against its own queue only), a 400 the

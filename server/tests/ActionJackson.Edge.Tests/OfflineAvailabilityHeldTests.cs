@@ -3,6 +3,7 @@ using System.Text.Json;
 using ActionJackson.Core;
 using ActionJackson.Core.Booking;
 using ActionJackson.Edge.Offline;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ActionJackson.Edge.Tests;
 
@@ -103,6 +104,27 @@ public class OfflineAvailabilityHeldTests
         rig.Replayer.DeleteOld();
 
         Assert.Empty(rig.Rows());
+    }
+
+    // A snapshot that only reached memory is gone at a restart, which loads the older one from disk: the hold may be given up only for one on disk.
+    [Fact]
+    public async Task A_snapshot_that_could_not_be_written_to_disk_does_not_let_a_booked_time_go()
+    {
+        await using var rig = await QueueRig.StartAsync();
+        using var booked = await rig.Book(Site.Lan, "a@example.test", quote: "11111111", date: "2026-12-21", time: "09:00");
+        var id = Convert.ToInt64(rig.Rows()[0]["id"]);
+        var answered = rig.Time.GetUtcNow();
+        rig.Queue.Answer(id, QueueState.Done, answered, 201, "Scheduled");
+        rig.Sql("DROP TABLE snapshot");
+        var snapshot = Snaps.Sample(asOf: answered.AddMinutes(5));
+        rig.Api.Text = () => snapshot.ToJson();
+        await rig.Host.Refresher.RefreshAsync(CancellationToken.None);
+        Assert.Equal(snapshot.AsOf, rig.Host.Services.GetRequiredService<SnapshotStore>().Current!.AsOf);
+
+        rig.Time.Advance(TimeSpan.FromHours(49));
+        rig.Replayer.DeleteOld();
+
+        Assert.Single(rig.Rows());
     }
 
     [Fact]

@@ -122,9 +122,10 @@ internal sealed class OfflineReplayer : IDisposable
         }
     }
 
-    // Clears and deletes what was answered more than 48 hours ago (QueueStore.DeleteOld has the rule). The snapshot held, usable or not, is
-    // what tells whether the API's bookings are in it: a booked time stays held until one made 5 minutes after its answer is held.
-    public void DeleteOld() => queue.DeleteOld(clock.GetUtcNow(), snapshots.Current?.AsOf);
+    // Clears and deletes what was answered more than 48 hours ago (QueueStore.DeleteOld has the rule). The snapshot that is on disk, usable or
+    // not, is what tells whether the API's bookings are in it for good: a booked time stays held until one made 5 minutes after its answer is
+    // on disk (one only in memory is gone at a restart, which loads the older one).
+    public void DeleteOld() => queue.DeleteOld(clock.GetUtcNow(), snapshots.PersistedAsOf);
 
     // One pass over the requests that are due. Public so a test can drive it.
     public async Task<ReplayPass> RunPassAsync(CancellationToken cancellationToken)

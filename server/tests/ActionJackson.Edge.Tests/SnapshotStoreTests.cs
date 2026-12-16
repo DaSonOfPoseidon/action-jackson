@@ -88,6 +88,25 @@ public sealed class SnapshotStoreTests : IDisposable
     }
 
     [Fact]
+    public void The_persisted_snapshot_is_the_one_on_disk_and_a_write_that_fails_leaves_it_where_it_was()
+    {
+        var store = Open();
+        Assert.Null(store.PersistedAsOf);
+        var first = Snaps.Sample();
+        store.Offer(first, first.ToJson());
+        Assert.Equal(first.AsOf, store.PersistedAsOf);
+        Assert.Equal(first.AsOf, Open().PersistedAsOf);
+
+        // The disk refuses the next one: it is used from memory, but a restart would have the first.
+        Run(Path(data), "DROP TABLE snapshot");
+        var second = Snaps.Sample(asOf: Snaps.AsOf.AddMinutes(10));
+        Assert.Equal(OfferResult.Taken, store.Offer(second, second.ToJson()));
+
+        Assert.Equal(second.AsOf, store.Current!.AsOf);
+        Assert.Equal(first.AsOf, store.PersistedAsOf);
+    }
+
+    [Fact]
     public void A_snapshot_that_is_not_newer_by_the_apis_clock_is_not_taken()
     {
         var store = Open();
