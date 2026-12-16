@@ -7,6 +7,7 @@ using ActionJackson.Core;
 using ActionJackson.Data;
 using ActionJackson.Data.Tests;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -141,22 +142,41 @@ public class ServerErrorRecorderTests(TestDatabase database) : IClassFixture<Tes
         });
     }
 
-    // A host on the test database is warmed first: its data model is built and a pooled connection is open, as on a running API.
-    // The recorder has a 2 second limit of its own, and a test that reads the row it wrote must not lose it to a cold
-    // start on a busy machine (issue #65). A host on another connection string (a database that is down) is left cold.
+    // The limit of a recorder in these tests that is meant to finish its write. The production limit (2 s) is the recorder's own
+    // behaviour and is tested on its own, below: elsewhere a busy machine (a cold data model, a first connection, a slow disk) must
+    // not turn a slow write into a missing row (issues #65 and #132), so a miss here is a real failure.
+    private static readonly TimeSpan LongLimit = TimeSpan.FromSeconds(60);
+
+    // A host on the test database records with LongLimit: its one recorder is replaced by one that has it, so an error is
+    // still recorded once. A host on another connection string (a database that is down) keeps the production recorder and its
+    // 2 second limit, since what it shows is that a 500 is still answered in time.
     private async Task<PlatformHost> StartAsync(string? connectionString = null)
     {
-        var host = await PlatformHost.StartAsync(
+        return await PlatformHost.StartAsync(
             PlatformHost.NewKey(),
             Map,
-            builder => builder.Services.AddActionJacksonData(connectionString ?? database.ConnectionString));
-        if (connectionString is null)
-        {
-            await using var scope = host.Services.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<CoreDbContext>().ServerErrors.AsNoTracking().AnyAsync();
-        }
+            builder =>
+            {
+                builder.Services.AddActionJacksonData(connectionString ?? database.ConnectionString);
+                if (connectionString is null)
+                {
+                    UseLongLimit(builder.Services);
+                }
+            });
+    }
 
-        return host;
+    // Removes exactly the platform's registration of the recorder (AddExceptionHandler adds one entry per handler type) and
+    // adds the same recorder, built from the host's own services, with LongLimit.
+    private static void UseLongLimit(IServiceCollection services)
+    {
+        var registered = services.Single(d => d.ServiceType == typeof(IExceptionHandler) && d.ImplementationType == typeof(ServerErrorRecorder));
+        services.Remove(registered);
+        services.AddSingleton<IExceptionHandler>(provider => new ServerErrorRecorder(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            provider.GetRequiredService<ILogger<ServerErrorRecorder>>())
+        {
+            Limit = LongLimit,
+        });
     }
 
     private async Task<List<ActionJackson.Data.Entities.ServerError>> RowsAsync(string pathPrefix)
@@ -285,6 +305,25 @@ public class ServerErrorRecorderTests(TestDatabase database) : IClassFixture<Tes
     }
 
     [DbFact]
+    public async Task A_host_on_the_test_database_waits_out_a_write_that_is_slow()
+    {
+        await using var host = await StartAsync();
+        // Another connection holds the table for 3 seconds, longer than the production limit of 2: a slow write, as on a busy machine.
+        await using var locker = database.Core();
+        await using var transaction = await locker.Database.BeginTransactionAsync();
+        await locker.Database.ExecuteSqlRawAsync("LOCK TABLE core.server_errors IN ACCESS EXCLUSIVE MODE");
+
+        var request = host.Client.GetAsync("/fail/slow-write");
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        await transaction.CommitAsync();
+        using var response = await request;
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        var rows = await RowsAsync("/fail/slow-write");
+        Assert.True(rows.Count == 1, $"expected one row, found {rows.Count}; log: {string.Join(" || ", host.Logs.Lines)}");
+    }
+
+    [DbFact]
     public async Task A_client_abort_records_nothing_and_still_returns_false()
     {
         await using var host = await StartAsync();
@@ -304,14 +343,13 @@ public class ServerErrorRecorderTests(TestDatabase database) : IClassFixture<Tes
     public async Task A_cancellation_that_is_not_a_client_abort_is_recorded()
     {
         await using var host = await StartAsync();
-        // The production limit (2 s) is the recorder's own behaviour, and The_limit_is_2_seconds_and_cuts_off_a_server_that_goes_quiet
-        // tests it. Here a cold host on a busy machine must not turn a slow first write into a missing row (issue #65), so the limit is long: a miss is then
-        // a real failure, and the host's log, which holds the recorder's own reason, is in the message.
+        // This one is built by hand to be called directly with a context that is not a client abort. Its limit is LongLimit, as the
+        // host's own recorder has, so a miss is a real failure, and the host's log, which holds the recorder's own reason, is in the message.
         var recorder = new ServerErrorRecorder(
             host.Services.GetRequiredService<IServiceScopeFactory>(),
             host.Services.GetRequiredService<ILogger<ServerErrorRecorder>>())
         {
-            Limit = TimeSpan.FromSeconds(60),
+            Limit = LongLimit,
         };
         var context = new DefaultHttpContext();
         context.Request.Path = "/fail/not-aborted";
