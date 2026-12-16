@@ -3,6 +3,7 @@ using ActionJackson.Api.Email;
 using ActionJackson.Api.Platform;
 using ActionJackson.Api.Sites;
 using ActionJackson.Core;
+using ActionJackson.Core.Offline;
 using ActionJackson.Core.Pricing;
 using ActionJackson.Core.Validation;
 using ActionJackson.Data;
@@ -28,7 +29,7 @@ internal sealed partial class PublicForms(
     ILogger<PublicForms> logger)
 {
     // The same email may submit again after this long.
-    internal static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan Cooldown = PublicRefusals.ConsultationCooldown;
 
     // The unique indexes of the numbers (see the Initial migration of the business schemas).
     internal const string ConsultationNumberIndex = "ix_consultation_requests_request_number";
@@ -79,8 +80,8 @@ internal sealed partial class PublicForms(
 
     private async Task<IResult> ConsultAsync(Site site, HttpContext http, string? key, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
     {
-        var endpoint = $"POST /api/{site.Schema()}/consultations";
-        var hash = key is null ? string.Empty : Idempotency.Hash(endpoint, body.Span);
+        var endpoint = IdempotencyKeys.ConsultationEndpoint(site);
+        var hash = key is null ? string.Empty : IdempotencyKeys.Hash(endpoint, body.Span);
 
         // A retry gets the first answer before anything is checked.
         if (key is not null && await Idempotency.FindAsync(core, key, cancellationToken) is { } stored)
@@ -489,7 +490,7 @@ internal sealed partial class PublicForms(
     private static IResult TooSoon() =>
         Results.Problem(
             statusCode: StatusCodes.Status429TooManyRequests,
-            detail: "Please wait 10 minutes between requests.");
+            detail: PublicRefusals.CooldownMessage);
 
     // The catalog cannot price the request (a deposit item is missing or inactive). It is a fault of ours,
     // not the client's: say so, log it, and save nothing. A zero deposit is never guessed.

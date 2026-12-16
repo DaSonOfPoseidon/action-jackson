@@ -3,6 +3,7 @@ using ActionJackson.Api.Email;
 using ActionJackson.Api.Platform;
 using ActionJackson.Api.Sites;
 using ActionJackson.Core;
+using ActionJackson.Core.Offline;
 using ActionJackson.Core.Pricing;
 using ActionJackson.Core.Validation;
 using ActionJackson.Data.Entities;
@@ -34,8 +35,8 @@ internal sealed partial class PublicForms
 
     private async Task<IResult> CarConsultAsync(HttpContext http, string? key, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
     {
-        const string endpoint = "POST /api/car/consultations";
-        var hash = key is null ? string.Empty : Idempotency.Hash(endpoint, body.Span);
+        var endpoint = IdempotencyKeys.ConsultationEndpoint(Car);
+        var hash = key is null ? string.Empty : IdempotencyKeys.Hash(endpoint, body.Span);
         if (key is not null && await Idempotency.FindAsync(core, key, cancellationToken) is { } stored)
         {
             return Idempotency.Answer(stored, Car, endpoint, hash, http.Response);

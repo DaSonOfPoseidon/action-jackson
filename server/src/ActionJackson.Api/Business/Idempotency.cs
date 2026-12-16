@@ -1,6 +1,6 @@
-using System.Security.Cryptography;
 using System.Text;
 using ActionJackson.Core;
+using ActionJackson.Core.Offline;
 using ActionJackson.Data;
 using ActionJackson.Data.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -13,52 +13,26 @@ namespace ActionJackson.Api.Business;
 // a second booking. The key is untrusted input: a UUID or a 400.
 internal static class Idempotency
 {
-    public const string KeyHeader = "Idempotency-Key";
-    public const string ReplayedHeader = "Idempotent-Replayed";
-
     // The receipt's primary key (see the Initial migration of core).
     internal const string ReceiptKeyConstraint = "pk_edge_receipts";
 
-    // The key of the request: null with no header, a failure for anything that is not one UUID in its
-    // hyphenated form (a second header, an empty value, braces, no hyphens). The key is kept lower-case, so
-    // 0F8F... and 0f8f... are one key.
+    // The key of the request (IdempotencyKeys.Read has the rules): null with no header, a failure for anything that is not one UUID.
     public static (string? Key, IResult? Failure) ReadKey(HttpRequest request)
     {
-        var values = request.Headers[KeyHeader];
-        if (values.Count == 0)
-        {
-            return (null, null);
-        }
-
-        var text = values.Count == 1 ? values[0] : null;
-        if (text is { Length: 36 } && Guid.TryParseExact(text, "D", out var key))
-        {
-            return (key.ToString("D"), null);
-        }
-
-        return (null, Results.ValidationProblem(new Dictionary<string, string[]>
-        {
-            [KeyHeader] = ["The Idempotency-Key header must be one UUID."],
-        }));
-    }
-
-    // SHA-256, in lower-case hex, of the endpoint and the raw request body (not the parsed JSON, so a
-    // changed byte is a different request).
-    public static string Hash(string endpoint, ReadOnlySpan<byte> body)
-    {
-        var endpointBytes = Encoding.UTF8.GetBytes(endpoint);
-        var input = new byte[endpointBytes.Length + 1 + body.Length];
-        endpointBytes.CopyTo(input, 0);
-        input[endpointBytes.Length] = 0;
-        body.CopyTo(input.AsSpan(endpointBytes.Length + 1));
-        return Convert.ToHexStringLower(SHA256.HashData(input));
+        var read = IdempotencyKeys.Read(request.Headers[IdempotencyKeys.Header]);
+        return read.Valid
+            ? (read.Key, null)
+            : (null, Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                [IdempotencyKeys.Header] = [IdempotencyKeys.BadKeyMessage],
+            }));
     }
 
     // A replayed request must carry a key: it is what makes sending it again safe. The edge always sends one.
     public static IResult MissingKey() =>
         Results.ValidationProblem(new Dictionary<string, string[]>
         {
-            [KeyHeader] = ["A replayed request needs an Idempotency-Key header."],
+            [IdempotencyKeys.Header] = [IdempotencyKeys.MissingKeyMessage],
         });
 
     // Held until the transaction ends: two requests with one idempotency key take turns, whatever their email or endpoint. In the
@@ -82,10 +56,10 @@ internal static class Idempotency
         {
             return Results.Problem(
                 statusCode: StatusCodes.Status422UnprocessableEntity,
-                detail: "This idempotency key was used for a different request.");
+                detail: IdempotencyKeys.DifferentRequestMessage);
         }
 
-        response.Headers[ReplayedHeader] = "true";
+        response.Headers[IdempotencyKeys.ReplayedHeader] = "true";
         return Results.Text(receipt.ResponseBody, "application/json", Encoding.UTF8, receipt.ResponseStatus);
     }
 
