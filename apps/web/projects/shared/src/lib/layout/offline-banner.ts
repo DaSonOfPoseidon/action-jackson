@@ -8,11 +8,12 @@ export const OFFLINE_COPY =
 
 const EMAIL = SOCIALS.find((social) => social.key === 'email')!;
 
-// What the page banner says. True whether or not the edge holds a snapshot: while the PC is down a request or a booking is refused,
-// whatever data a page shows. It promises no phone (the sites publish none), nothing saved or queued, and no email being sent.
+// What the page banner says. True whether or not the edge holds a snapshot: while the PC is down the edge keeps a consultation request
+// (and a booking the forms say so for) and answers it once the PC is back, and every other request may not go through. It promises no
+// phone (the sites publish none), and no email being sent.
 // The address is the socials list's email, linked; this is the text before it, and the text as a reader gets it is OFFLINE_BANNER_TEXT.
 export const OFFLINE_BANNER_LEAD =
-  "We can't reach our booking system right now, so requests and bookings can't be sent. You can still browse. Please try again later, or email us at";
+  "We can't reach our booking system right now. You can still browse and send us a consultation request, and we'll answer once it's back. Other requests may not go through, so please try again later, or email us at";
 export const OFFLINE_BANNER_TEXT = `${OFFLINE_BANNER_LEAD} ${EMAIL.label}.`;
 
 // Shown while the API is unreachable (a 503 from the edge, or no answer). The live region is always in the page and

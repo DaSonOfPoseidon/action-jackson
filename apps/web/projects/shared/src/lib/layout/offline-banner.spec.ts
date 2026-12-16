@@ -45,9 +45,9 @@ describe('OfflineBanner', () => {
     expect(root.querySelector('[role="status"]')!.textContent!.trim()).toBe(OFFLINE_BANNER_TEXT);
   });
 
-  it('says what is true with or without a snapshot: nothing can be sent, browsing works, try later or email', () => {
+  it('says what is true with or without a snapshot: a consultation request is kept, other requests may not go, browsing works, try later or email', () => {
     expect(OFFLINE_BANNER_TEXT).toBe(
-      "We can't reach our booking system right now, so requests and bookings can't be sent. You can still browse. Please try again later, or email us at jackson@actionjacksoninstalls.com.",
+      "We can't reach our booking system right now. You can still browse and send us a consultation request, and we'll answer once it's back. Other requests may not go through, so please try again later, or email us at jackson@actionjacksoninstalls.com.",
     );
   });
 
@@ -57,7 +57,7 @@ describe('OfflineBanner', () => {
     );
   });
 
-  it('links the address from the socials list, as a mailto, and never promises a phone or a saved request', async () => {
+  it('links the address from the socials list, as a mailto, and never promises a phone or a booking', async () => {
     const { root, call } = await setup();
     await call(503);
     const links = root.querySelectorAll<HTMLAnchorElement>('[role="status"] a');
@@ -66,7 +66,7 @@ describe('OfflineBanner', () => {
     expect(links[0].getAttribute('href')).toBe(email.href);
     expect(links[0].textContent).toBe(email.label);
     const text = root.querySelector('[role="status"]')!.textContent!;
-    expect(text).not.toMatch(/phone|call us|\d{3}[-. ]\d{4}|saved|queued|sent to us/i);
+    expect(text).not.toMatch(/phone|call us|\d{3}[-. ]\d{4}|booked|confirmed/i);
   });
 
   it('hides the notice again after a later success', async () => {

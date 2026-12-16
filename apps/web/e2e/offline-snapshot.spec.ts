@@ -21,7 +21,7 @@ import { pageUrl } from './sites';
 
 const OFFLINE = "We can't reach our booking system right now. You can still browse; please try again later.";
 const BANNER =
-  "We can't reach our booking system right now, so requests and bookings can't be sent. You can still browse. Please try again later, or email us at jackson@actionjacksoninstalls.com.";
+  "We can't reach our booking system right now. You can still browse and send us a consultation request, and we'll answer once it's back. Other requests may not go through, so please try again later, or email us at jackson@actionjacksoninstalls.com.";
 const BECAUSE = "because our booking system isn't answering right now.";
 
 // The edge writes the snapshot's instant as UTC ISO 8601 with 7 fraction digits and a Z.
