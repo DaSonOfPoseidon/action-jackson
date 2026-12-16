@@ -53,7 +53,7 @@ request leaves the disk only when the API has booked it or kept its refusal.** C
   Held times, above, but for a snapshot **on disk**: one that only reached memory because its write failed is gone at a restart, which loads the older one; with none on disk it holds). That row stays, with the key, the hash and the times only, until such a snapshot is held or its end has passed, so a
   booking the API took while the edge's snapshot could not know it is never offered and taken twice, however long the API stays down. A `NeedsReview` or refused row, and a
   consultation, hold nothing and go at 48 hours. The loop runs it before every pass (`OfflineReplayer.DeleteOld`, with `SnapshotStore.PersistedAsOf`, usable or not). Nothing deletes a waiting row.
-- **For the admin's page of refusals (the next unit):** a refusal is kept only for a request the customer was told "received" for, and the page is the only place they hear back, so
+- **For the admin's page of refusals (`/refused-requests`, built):** a refusal is kept only for a request the customer was told "received" for, and the page is the only place they hear back, so
   every one needs an answer by hand. What lands there from this queue: a booking whose quote does not exist (404, the common one, since the edge cannot know), one for a quote that
   cannot be booked, a second one within 24 hours or for a quote that already has an appointment (409, 429: the edge checks them against its own queue only), a 400 the
   edge's validator did not catch (the mail library's addresses), a 422, and a 429 or 413 the API gave a replay. A booking refused only for its time is not here: it is a
