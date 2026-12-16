@@ -68,7 +68,7 @@ internal sealed partial class PublicForms(
 
     // A consultation request takes the booking's optional Idempotency-Key (see Idempotency): the edge replays the ones it queued while the
     // API was down, and a retry gets the first 201. The key is read, and the body hashed, before anything is checked, so a retry cannot
-    // be turned into an error by the cooldown. A replay (OfflineReplays) skips the public limit and has its refusal kept.
+    // be turned into an error by the cooldown. A replay (OfflineReplays) skips the public limit and the cooldown, and has its other refusals kept.
     public Task<IResult> CreateConsultationAsync(Site site, HttpContext http, CancellationToken cancellationToken) =>
         replays.RunAsync(
             site,
@@ -126,7 +126,7 @@ internal sealed partial class PublicForms(
             key,
             endpoint,
             hash,
-            http.Response,
+            http,
             (assigned, now) =>
             {
                 db.ConsultationRequests.Add(new ConsultationRequest
@@ -171,10 +171,13 @@ internal sealed partial class PublicForms(
         string? key,
         string endpoint,
         string hash,
-        HttpResponse response,
+        HttpContext http,
         Action<string, DateTimeOffset> stage,
         CancellationToken cancellationToken)
     {
+        // A trusted replay (OfflineReplays) was told "received" when the edge took it in, and the cooldown compares with the time of this
+        // request, not the edge's, so the cooldown is not applied to it: the edge applies it at intake. Whatever else refuses stays.
+        var replayed = http.GetReplayReceivedAt() is not null;
         IResult? answered = null;
         try
         {
@@ -189,14 +192,14 @@ internal sealed partial class PublicForms(
                     await Idempotency.LockKeyAsync(db, site, key, token);
                     if (await Idempotency.FindAsync(core, key, token) is { } stored)
                     {
-                        answered = Idempotency.Answer(stored, site, endpoint, hash, response);
+                        answered = Idempotency.Answer(stored, site, endpoint, hash, http.Response);
                         return;
                     }
                 }
 
                 var now = clock.GetUtcNow();
                 var cutoff = now - Cooldown;
-                if (await db.ConsultationRequests.AnyAsync(row => row.Email.ToLower() == email && row.CreatedAt > cutoff, token))
+                if (!replayed && await db.ConsultationRequests.AnyAsync(row => row.Email.ToLower() == email && row.CreatedAt > cutoff, token))
                 {
                     throw new CooldownException();
                 }
@@ -238,7 +241,7 @@ internal sealed partial class PublicForms(
                 throw;
             }
 
-            return Idempotency.Answer(winner, site, endpoint, hash, response);
+            return Idempotency.Answer(winner, site, endpoint, hash, http.Response);
         }
     }
 
