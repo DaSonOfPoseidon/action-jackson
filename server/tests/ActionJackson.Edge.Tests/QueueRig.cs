@@ -28,6 +28,8 @@ internal sealed class QueueRig : IAsyncDisposable
 
     public QueueStore Queue => Host.Services.GetRequiredService<QueueStore>();
 
+    public OfflineReplayer Replayer => Host.Services.GetRequiredService<OfflineReplayer>();
+
     public string DatabaseFile => Path.Combine(Host.Data.Path, EdgeDatabase.FileName);
 
     public static async Task<QueueRig> StartAsync(

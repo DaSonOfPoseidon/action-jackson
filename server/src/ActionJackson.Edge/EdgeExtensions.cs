@@ -39,6 +39,7 @@ internal static class EdgeExtensions
         builder.Services.AddSingleton<QueueStore>();
         builder.Services.AddSingleton<SnapshotRefresher>();
         builder.Services.AddSingleton<ApiHealth>();
+        builder.Services.AddSingleton<OfflineReplayer>();
         builder.Services.AddHostedService<OfflineWorker>();
         builder.Services.AddSingleton(_ => new OfflineRateLimits(
             RatePolicies.CatalogRead,
