@@ -16,11 +16,17 @@ namespace ActionJackson.Api.Email;
 // What a failed send means for its row.
 internal enum SendFailure
 {
-    // Try again later (a timeout, a 4xx reply, a dropped connection mid-session).
+    // Try again later (a 4xx reply).
     Transient,
 
     // Retrying cannot help (a 5xx reply to this email's recipient or content).
     Permanent,
+
+    // The server or the session broke while this row was being sent (a timeout, a dropped connection, a
+    // protocol error, the send deadline). The same server would break the next row too, so the batch
+    // stops and gives the rest back untouched. Whether this row is charged an attempt depends on whether
+    // it is the row's doing: see ChargeSessionFailure.
+    Session,
 
     // The connection, the login or the sender address failed: true of every email, not of this row. The
     // whole batch stops, and the row is never marked Failed for it and never charged an attempt, however
@@ -49,6 +55,19 @@ public sealed class EmailSenderService(
     private const int MaxLastError = 2000;
 
     internal static readonly TimeSpan ResultWriteTimeout = TimeSpan.FromSeconds(10);
+
+    // How many batches in a row stopped on a Session or Connection failure, and when the last one did. Only
+    // the one loop in ExecuteAsync touches them (this is a singleton), so they need no lock. A send that
+    // works resets the streak, and so does a gap with no stop (see StreakExpired).
+    private int outageStreak;
+    private DateTimeOffset? lastStopAt;
+
+    // How many emails this service has sent, and the rows that broke a session: row id -> sentCount when it
+    // last did. A Session failure is charged to a row only if it broke the session before and some other
+    // email has been sent since (see ChargeSessionFailure). In memory on purpose: a restart, or the clear
+    // when the map grows past BatchSize * 50, only makes the next failure of a row uncharged, the safe side.
+    private long sentCount;
+    private readonly Dictionary<Guid, long> suspects = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -104,6 +123,11 @@ public sealed class EmailSenderService(
             return false;
         }
 
+        // A row that broke the session before goes last (the sort is stable, so the rest keep their order).
+        // Otherwise the oldest such row would stop every batch before the rows behind it were tried: nothing
+        // else would be sent, so it would never be charged (ChargeSessionFailure) and the queue never drains.
+        rows = [.. rows.OrderBy(r => suspects.ContainsKey(r.Id))];
+
         var transport = scope.ServiceProvider.GetRequiredService<IEmailTransport>();
         var clock = Stopwatch.StartNew();
         for (var i = 0; i < rows.Count; i++)
@@ -123,18 +147,44 @@ public sealed class EmailSenderService(
             if (failure is null)
             {
                 await FinishAsync(core, row.Id, EmailStatus.Sent, row.Attempts + 1, DateTimeOffset.UtcNow, null, DateTimeOffset.UtcNow);
+                outageStreak = 0;
+                sentCount++;
+                suspects.Remove(row.Id);
                 logger.LogInformation("Email {EmailId} ({Template}) was sent.", row.Id, row.Template);
                 continue;
             }
 
             var kind = failure.Value.Kind;
+            var stopsBatch = kind is SendFailure.Session or SendFailure.Connection;
+            if (stopsBatch)
+            {
+                var now = DateTimeOffset.UtcNow;
+                if (lastStopAt is { } last && StreakExpired(outageStreak, now - last))
+                {
+                    outageStreak = 0;
+                }
+
+                outageStreak++;
+                lastStopAt = now;
+            }
+
+            // How long a stopped batch's rows wait: a minute, doubling with each batch in a row that stopped.
+            var outageDelay = EmailBackoff.Delay(OutageStep(outageStreak));
 
             // A connection failure is not an attempt at this email: it is true of every email, so it is
             // never charged to the row (however long the outage, the row keeps the tries it had), and the
-            // row waits one base backoff, not a growing one.
-            var attempts = kind == SendFailure.Connection ? row.Attempts : row.Attempts + 1;
-            var failed = kind == SendFailure.Permanent || (kind == SendFailure.Transient && attempts >= settings.MaxAttempts);
-            var next = DateTimeOffset.UtcNow + EmailBackoff.Delay(kind == SendFailure.Connection ? 1 : attempts);
+            // row waits out the outage backoff, which grows with consecutive stops (to about 32 minutes).
+            // A session failure is charged only when it is the row's doing (ChargeSessionFailure).
+            var charged = kind switch
+            {
+                SendFailure.Connection => false,
+                SendFailure.Session => ChargeSessionFailure(suspects, row.Id, sentCount, settings.BatchSize * 50),
+                _ => true,
+            };
+            var attempts = charged ? row.Attempts + 1 : row.Attempts;
+            var failed = kind == SendFailure.Permanent
+                || ((kind is SendFailure.Transient or SendFailure.Session) && charged && attempts >= settings.MaxAttempts);
+            var next = DateTimeOffset.UtcNow + (charged ? EmailBackoff.Delay(attempts) : outageDelay);
             await FinishAsync(
                 core,
                 row.Id,
@@ -151,12 +201,22 @@ public sealed class EmailSenderService(
                 attempts,
                 settings.MaxAttempts,
                 failed ? EmailStatus.Failed : EmailStatus.Pending);
+            if (failed)
+            {
+                suspects.Remove(row.Id);
+            }
 
-            if (kind == SendFailure.Connection)
+            if (stopsBatch)
             {
                 // Do not let every remaining row burn an attempt on the same broken server: they wait out
-                // the same backoff, with their attempt counts untouched.
-                await ReleaseAsync(core, rows.Skip(i + 1), next);
+                // the outage backoff, with their attempt counts untouched.
+                var given = rows.Skip(i + 1).ToList();
+                await ReleaseAsync(core, given, DateTimeOffset.UtcNow + outageDelay);
+                logger.LogWarning(
+                    "The email sender stopped the batch after {ErrorType}; gave back {Count} rows for {Delay}.",
+                    failure.Value.Error.GetType().Name,
+                    given.Count,
+                    outageDelay);
                 return false;
             }
         }
@@ -304,6 +364,33 @@ public sealed class EmailSenderService(
             .ExecuteUpdateAsync(set => set.SetProperty(m => m.NextAttemptAt, at), limit.Token);
     }
 
+    // The step into EmailBackoff for the batches that stopped on an outage: 1, 2, 4, 8, 16, then 32 minutes at most.
+    internal static int OutageStep(int streak) => Math.Clamp(streak, 1, 6);
+
+    // Whether the streak is over: the last stop was more than twice its base delay ago (2 x 1 min x 2^(step-1)),
+    // so no stop happened in the time the released rows would have been retried, and the outage ended.
+    internal static bool StreakExpired(int streak, TimeSpan sinceLastStop) =>
+        streak > 0 && sinceLastStop > 2 * EmailBackoff.Delay(OutageStep(streak), 0);
+
+    // Whether a Session failure of row `id` counts as one of its attempts, and notes that it happened. While
+    // the server is down nothing is sent, so a failure is the server's: no row is ever charged for an outage,
+    // however long. A row is charged only when it broke the session before AND some other email has been sent
+    // since (`sentCount` grew), which shows the server works and this email is what breaks it: it then still
+    // ends as Failed after MaxAttempts such rounds. The accepted gap: an email that always breaks the session
+    // and is the only one queued is never charged, and is retried at the capped outage step (about 32 minutes).
+    // The map is cleared when it grows past `limit`; losing suspicion only makes a failure uncharged.
+    internal static bool ChargeSessionFailure(Dictionary<Guid, long> suspects, Guid id, long sentCount, int limit)
+    {
+        if (suspects.Count > limit)
+        {
+            suspects.Clear();
+        }
+
+        var charged = suspects.TryGetValue(id, out var at) && sentCount > at;
+        suspects[id] = sentCount;
+        return charged;
+    }
+
     // Whether a batch that started `elapsed` ago can still send one more row before its claims run out.
     internal static bool HasTimeToSend(TimeSpan elapsed, TimeSpan lease, TimeSpan sendTimeout) => elapsed + sendTimeout + ResultWriteTimeout < lease;
 
@@ -325,6 +412,15 @@ public sealed class EmailSenderService(
             if (e is SmtpCommandException { ErrorCode: SmtpErrorCode.SenderNotAccepted })
             {
                 return SendFailure.Connection;
+            }
+
+            // The server or the session broke mid-send. The shutdown never gets here (TrySendAsync rethrows it),
+            // so an OperationCanceledException is the send deadline running out. A hung connect or login that the
+            // deadline cancels is not this: MailKitTransport wraps it in a TransportConnectionException, checked
+            // first at each level (A_deadline_that_expires_while_connecting_is_a_connection_failure_that_uses_no_attempt).
+            if (e is TimeoutException or IOException or SmtpProtocolException or OperationCanceledException)
+            {
+                return SendFailure.Session;
             }
 
             if (e is SmtpCommandException { StatusCode: >= (SmtpStatusCode)500 })
