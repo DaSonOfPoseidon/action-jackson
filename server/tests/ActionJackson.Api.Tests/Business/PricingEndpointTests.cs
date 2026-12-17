@@ -21,10 +21,10 @@ public class PricingEndpointTests(TestDatabase database) : IClassFixture<TestDat
         var raw = await response.Content.ReadAsStringAsync();
         var body = JsonSerializer.Deserialize<JsonElement>(raw);
         var runs = body.GetProperty("runs");
-        Assert.Equal(100m, runs.GetProperty("cat6").GetDecimal());
-        Assert.Equal(150m, runs.GetProperty("cat6a").GetDecimal());
-        Assert.Equal(150m, runs.GetProperty("coax").GetDecimal());
-        Assert.Equal(150m, runs.GetProperty("fiber").GetDecimal());
+        Assert.Equal(150m, runs.GetProperty("cat6").GetDecimal());
+        Assert.Equal(200m, runs.GetProperty("cat6a").GetDecimal());
+        Assert.Equal(125m, runs.GetProperty("coax").GetDecimal());
+        Assert.Equal(300m, runs.GetProperty("fiber").GetDecimal());
         Assert.Equal(50m, body.GetProperty("services").GetProperty("apMounts").GetDecimal());
         Assert.Equal(25m, body.GetProperty("services").GetProperty("ethernetRelocations").GetDecimal());
         var centralization = body.GetProperty("centralization");
@@ -54,15 +54,15 @@ public class PricingEndpointTests(TestDatabase database) : IClassFixture<TestDat
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var raw = await response.Content.ReadAsStringAsync();
         var body = JsonSerializer.Deserialize<JsonElement>(raw);
-        Assert.Equal(700m, body.GetProperty("subtotal").GetDecimal());
-        Assert.Equal(700m, body.GetProperty("total").GetDecimal());
+        Assert.Equal(925m, body.GetProperty("subtotal").GetDecimal());
+        Assert.Equal(925m, body.GetProperty("total").GetDecimal());
         Assert.Equal(20m, body.GetProperty("deposit").GetDecimal());
         var lines = body.GetProperty("lines").EnumerateArray().ToList();
         Assert.Equal(6, lines.Count);
         Assert.Equal("CAT6-RUN", lines[0].GetProperty("code").GetString());
         Assert.Equal(2, lines[0].GetProperty("quantity").GetInt32());
-        Assert.Equal(100m, lines[0].GetProperty("unitPrice").GetDecimal());
-        Assert.Equal(200m, lines[0].GetProperty("lineTotal").GetDecimal());
+        Assert.Equal(150m, lines[0].GetProperty("unitPrice").GetDecimal());
+        Assert.Equal(300m, lines[0].GetProperty("lineTotal").GetDecimal());
         Assert.False(string.IsNullOrWhiteSpace(lines[0].GetProperty("description").GetString()));
         Assert.DoesNotContain("catalogItemId", raw, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("\"id\"", raw, StringComparison.OrdinalIgnoreCase);
@@ -80,7 +80,7 @@ public class PricingEndpointTests(TestDatabase database) : IClassFixture<TestDat
         using var response = await host.Post("/api/lan/quotes/calculate", body);
 
         var result = await FormsHost.Json(response);
-        Assert.Equal(600m, result.GetProperty("total").GetDecimal());
+        Assert.Equal(825m, result.GetProperty("total").GetDecimal());
     }
 
     [DbFact]
@@ -92,7 +92,7 @@ public class PricingEndpointTests(TestDatabase database) : IClassFixture<TestDat
 
         using var response = await host.Post("/api/lan/quotes/calculate", body);
 
-        Assert.Equal(700m, (await FormsHost.Json(response)).GetProperty("total").GetDecimal());
+        Assert.Equal(925m, (await FormsHost.Json(response)).GetProperty("total").GetDecimal());
     }
 
     [DbFact]
@@ -118,7 +118,7 @@ public class PricingEndpointTests(TestDatabase database) : IClassFixture<TestDat
         using var response = await host.Post("/api/lan/quotes/calculate", body);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(5000m + 150m + 150m + 50m + 50m + 100m, (await FormsHost.Json(response)).GetProperty("total").GetDecimal());
+        Assert.Equal(7500m + 125m + 300m + 50m + 50m + 100m, (await FormsHost.Json(response)).GetProperty("total").GetDecimal());
     }
 
     [DbFact]

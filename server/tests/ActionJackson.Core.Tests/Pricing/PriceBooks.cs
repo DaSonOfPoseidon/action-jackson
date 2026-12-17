@@ -7,10 +7,10 @@ internal static class PriceBooks
 {
     public static readonly IReadOnlyDictionary<string, decimal> SeededPrices = new Dictionary<string, decimal>
     {
-        [PriceCodes.Cat6] = 100m,
-        [PriceCodes.Cat6a] = 150m,
-        [PriceCodes.Coax] = 150m,
-        [PriceCodes.Fiber] = 150m,
+        [PriceCodes.Cat6] = 150m,
+        [PriceCodes.Cat6a] = 200m,
+        [PriceCodes.Coax] = 125m,
+        [PriceCodes.Fiber] = 300m,
         [PriceCodes.ApMount] = 50m,
         [PriceCodes.EthernetRelocation] = 25m,
         [PriceCodes.MediaPanel] = 100m,

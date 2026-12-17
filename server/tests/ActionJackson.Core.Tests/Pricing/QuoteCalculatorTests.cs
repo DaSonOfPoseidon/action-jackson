@@ -29,20 +29,20 @@ public class QuoteCalculatorTests
     [Fact]
     public void Matches_the_legacy_formula_with_the_seeded_prices()
     {
-        // routes/quotes.js:187-215 with the seeded prices: 2 cat6 (200) + 1 coax (150) + 1 fiber (150)
-        // + 1 AP mount (50) + 2 ethernet relocations (50) + a new media panel (100) = 700.
+        // The formula of routes/quotes.js:187-215 with the seeded prices (the lan service pages'): 2 cat6 (300) + 1 coax (125)
+        // + 1 fiber (300) + 1 AP mount (50) + 2 ethernet relocations (50) + a new media panel (100) = 925.
         var result = QuoteCalculator.Calculate(
             PriceBooks.Seeded(),
             Selection(cat6: 2, coax: 1, fiber: 1, ap: 1, ethernet: 2, centralization: "media-panel"));
 
-        Assert.Equal(700m, result.Subtotal);
-        Assert.Equal(700m, result.Total);
+        Assert.Equal(925m, result.Subtotal);
+        Assert.Equal(925m, result.Total);
         Assert.Equal(20m, result.Deposit);
         Assert.Equal(
             [
-                ("CAT6-RUN", 2, 100m, 200m),
-                ("COAX-RUN", 1, 150m, 150m),
-                ("FIBER-RUN", 1, 150m, 150m),
+                ("CAT6-RUN", 2, 150m, 300m),
+                ("COAX-RUN", 1, 125m, 125m),
+                ("FIBER-RUN", 1, 300m, 300m),
                 ("AP-INSTALL", 1, 50m, 50m),
                 ("ETH-RELOCATION", 2, 25m, 50m),
                 ("INSTALL-MPANEL", 1, 100m, 100m),
@@ -60,13 +60,15 @@ public class QuoteCalculatorTests
         var line = Assert.Single(result.Lines);
         Assert.Equal(book.Find(PriceCodes.Cat6a)!.Id, line.CatalogItemId);
         Assert.Equal("CAT6A-RUN item", line.Description);
-        Assert.Equal(450m, result.Total);
+        Assert.Equal(600m, result.Total);
     }
 
     [Fact]
     public void A_total_exactly_at_the_threshold_has_no_deposit_and_one_cent_over_has()
     {
-        var atThreshold = QuoteCalculator.Calculate(PriceBooks.Seeded(), Selection(cat6: 1));
+        var atThreshold = QuoteCalculator.Calculate(
+            PriceBooks.Seeded(prices => prices[PriceCodes.Cat6] = 100m),
+            Selection(cat6: 1));
         var over = QuoteCalculator.Calculate(
             PriceBooks.Seeded(prices => prices[PriceCodes.Cat6] = 100.01m),
             Selection(cat6: 1));
@@ -98,25 +100,25 @@ public class QuoteCalculatorTests
         var result = QuoteCalculator.Calculate(book, Selection(cat6: 3, coax: 1));
 
         Assert.Equal(99.99m, result.Lines[0].LineTotal);
-        Assert.Equal(249.99m, result.Subtotal);
-        Assert.Equal(249.99m, result.Total);
+        Assert.Equal(224.99m, result.Subtotal);
+        Assert.Equal(224.99m, result.Total);
     }
 
     [Fact]
     public void A_deposit_follows_the_discounted_total_not_the_subtotal()
     {
-        // 150 is over the threshold; at 50% off it is 75, which is not.
+        // 125 is over the threshold; at 50% off it is 62.5, which is not.
         var full = QuoteCalculator.Calculate(PriceBooks.Seeded(), Selection(coax: 1));
         var half = QuoteCalculator.Calculate(PriceBooks.Seeded(), Selection(coax: 1), discountPercent: 50m);
 
         Assert.Equal(20m, full.Deposit);
-        Assert.Equal(75m, half.Total);
-        Assert.Equal(150m, half.Subtotal);
+        Assert.Equal(62.5m, half.Total);
+        Assert.Equal(125m, half.Subtotal);
         Assert.Equal(0m, half.Deposit);
     }
 
     [Theory]
-    [InlineData(0, 700)]
+    [InlineData(0, 925)]
     [InlineData(100, 0)]
     public void The_discount_bounds_are_accepted(int discount, int expectedTotal)
     {
@@ -148,7 +150,7 @@ public class QuoteCalculatorTests
         Assert.Equal(0m, panel.UnitPrice);
         Assert.Equal(0m, panel.LineTotal);
         Assert.Equal(1, panel.Quantity);
-        Assert.Equal(100m, result.Total);
+        Assert.Equal(150m, result.Total);
     }
 
     [Fact]
@@ -157,9 +159,9 @@ public class QuoteCalculatorTests
         var patch = QuoteCalculator.Calculate(PriceBooks.Seeded(), Selection(cat6: 1, centralization: "patch-panel"));
         var loose = QuoteCalculator.Calculate(PriceBooks.Seeded(), Selection(cat6: 1, centralization: "loose-termination"));
 
-        Assert.Equal(125m, patch.Total);
+        Assert.Equal(175m, patch.Total);
         Assert.Equal("INSTALL-PPANEL", patch.Lines[^1].Code);
-        Assert.Equal(100m, loose.Total);
+        Assert.Equal(150m, loose.Total);
         var line = loose.Lines[^1];
         Assert.Equal("LOOSE-TERM", line.Code);
         Assert.Equal(0m, line.LineTotal);

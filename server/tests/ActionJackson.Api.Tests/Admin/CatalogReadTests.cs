@@ -34,7 +34,7 @@ public class CatalogReadTests(SharedAdminHost shared) : CatalogTestBase(shared)
         Assert.False(camera.GetProperty("protected").GetBoolean());
         Assert.True(camera.GetProperty("seeded").GetBoolean());
         Assert.False(camera.GetProperty("canDelete").GetBoolean());
-        Assert.Equal(50m, camera.GetProperty("price").GetDecimal());
+        Assert.Equal(150m, camera.GetProperty("price").GetDecimal());
         Assert.Equal("PerUnit", camera.GetProperty("unitType").GetString());
         Assert.True(camera.GetProperty("isActive").GetBoolean());
         Assert.Equal(0, camera.GetProperty("componentCount").GetInt32());

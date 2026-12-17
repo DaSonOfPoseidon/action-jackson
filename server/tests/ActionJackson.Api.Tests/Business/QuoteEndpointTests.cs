@@ -30,8 +30,8 @@ public class QuoteEndpointTests(TestDatabase database) : IClassFixture<TestDatab
         var number = body.GetProperty("quoteNumber").GetString()!;
         Assert.Matches("^[0-9]{8}$", number);
         Assert.Equal("drops-only", body.GetProperty("kind").GetString());
-        Assert.Equal(700m, body.GetProperty("subtotal").GetDecimal());
-        Assert.Equal(700m, body.GetProperty("total").GetDecimal());
+        Assert.Equal(925m, body.GetProperty("subtotal").GetDecimal());
+        Assert.Equal(925m, body.GetProperty("total").GetDecimal());
         Assert.Equal(20m, body.GetProperty("deposit").GetDecimal());
         Assert.Equal(5, body.EnumerateObject().Count());
         Assert.DoesNotContain("\"id\"", raw, StringComparison.OrdinalIgnoreCase);
@@ -41,15 +41,15 @@ public class QuoteEndpointTests(TestDatabase database) : IClassFixture<TestDatab
         Assert.Equal(QuoteStatus.Pending, quote.Status);
         Assert.Equal(QuoteKinds.DropsOnly, quote.Kind);
         Assert.Equal(0m, quote.DiscountPercent);
-        Assert.Equal((700m, 700m, 20m), (quote.Subtotal, quote.Total, quote.Deposit));
+        Assert.Equal((925m, 925m, 20m), (quote.Subtotal, quote.Total, quote.Deposit));
         Assert.Equal(host.Time.GetUtcNow(), quote.CreatedAt);
 
         Assert.Equal(6, quote.Lines.Count);
         var lines = quote.Lines.OrderBy(l => l.SortOrder).ToList();
         Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, lines.Select(l => l.SortOrder));
         Assert.Equal(new[] { 2m, 1m, 1m, 1m, 2m, 1m }, lines.Select(l => l.Quantity));
-        Assert.Equal(new[] { 100m, 150m, 150m, 50m, 25m, 100m }, lines.Select(l => l.UnitPrice));
-        Assert.Equal(new[] { 200m, 150m, 150m, 50m, 50m, 100m }, lines.Select(l => l.LineTotal));
+        Assert.Equal(new[] { 150m, 125m, 300m, 50m, 25m, 100m }, lines.Select(l => l.UnitPrice));
+        Assert.Equal(new[] { 300m, 125m, 300m, 50m, 50m, 100m }, lines.Select(l => l.LineTotal));
         Assert.All(lines, line =>
         {
             Assert.NotNull(line.CatalogItemId);
@@ -93,7 +93,7 @@ public class QuoteEndpointTests(TestDatabase database) : IClassFixture<TestDatab
         var row = Assert.Single(rows);
         Assert.Equal("quote-admin", row.Template);
         Assert.Equal(FormsHost.AdminAddress, row.ToAddress);
-        Assert.Contains("$700.00", row.TextBody);
+        Assert.Contains("$925.00", row.TextBody);
         Assert.Contains("$20.00", row.TextBody);
         Assert.False(await core.EmailOutbox.AnyAsync(m => m.ToAddress == email));
     }
@@ -181,7 +181,7 @@ public class QuoteEndpointTests(TestDatabase database) : IClassFixture<TestDatab
         using var response = await host.Post(Path, request);
 
         var body = await FormsHost.Json(response);
-        Assert.Equal(700m, body.GetProperty("total").GetDecimal());
+        Assert.Equal(925m, body.GetProperty("total").GetDecimal());
         Assert.NotEqual("00000001", body.GetProperty("quoteNumber").GetString());
         await using var lan = database.Lan();
         var quote = await lan.Quotes.SingleAsync(q => q.QuoteNumber == body.GetProperty("quoteNumber").GetString());

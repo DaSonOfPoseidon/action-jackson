@@ -623,18 +623,18 @@ test.describe('the admin sign-in against the real API', () => {
     // A catalog line and a labor line. The page adds nothing up: every amount waits for the API's answer.
     await page.getByRole('button', { name: 'Add a catalog line' }).click();
     const first = page.locator('li.line').nth(0);
-    await first.getByLabel('Item').selectOption({ label: 'PoE Camera Install ($50.00 per camera)' });
-    await first.getByLabel('Quantity').fill('3');
+    await first.getByLabel('Item').selectOption({ label: 'PoE Camera Install ($150.00 per camera)' });
+    await first.getByLabel('Quantity').fill('1');
     await page.getByRole('button', { name: 'Add a labor line' }).click();
     const second = page.locator('li.line').nth(1);
     await expect(second).toContainText('Labor is charged at $50.00 an hour.');
     await second.getByLabel('Hours').fill('2');
     await second.getByLabel('What the labor is for').fill('Site survey');
-    // 3 x $50 and 2 hours x $50: $250, and the whole-home deposit.
+    // 1 x $150 and 2 hours x $50: $250, and the whole-home deposit.
     const totals = page.locator('.totals');
     await expect(totals).toContainText('Total$250.00');
     await expect(totals).toContainText('Deposit$200.00');
-    await expect(first.locator('.amount')).toHaveText('3 at $50.00 = $150.00');
+    await expect(first.locator('.amount')).toHaveText('1 at $150.00 = $150.00');
     await expect(second.locator('.amount')).toHaveText('2 at $50.00 = $100.00');
     expect(await axeViolations(page)).toEqual([]);
 
@@ -691,8 +691,8 @@ test.describe('the admin sign-in against the real API', () => {
     // One catalog line, priced by the API, saved, and approved.
     await page.getByRole('button', { name: 'Add a catalog line' }).click();
     const line = page.locator('li.line').nth(0);
-    await line.getByLabel('Item').selectOption({ label: 'PoE Camera Install ($50.00 per camera)' });
-    await line.getByLabel('Quantity').fill('3');
+    await line.getByLabel('Item').selectOption({ label: 'PoE Camera Install ($150.00 per camera)' });
+    await line.getByLabel('Quantity').fill('1');
     await expect(page.locator('.totals')).toContainText('Total$150.00');
     await page.getByRole('button', { name: 'Save lines and price' }).click();
     await expect(page.locator('aj-quote-builder .save-status .confirm')).toHaveText('Saved: the lines and the price.');
@@ -810,7 +810,7 @@ test.describe('the admin sign-in against the real API', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Catalog');
     const camera = page.locator('tbody tr', { hasText: 'CAMERA-INSTALL' });
     await expect(camera).toContainText('PoE Camera Install');
-    await expect(camera).toContainText('$50.00');
+    await expect(camera).toContainText('$150.00');
     await expect(camera).toContainText('On');
     await expect(camera).not.toContainText('Needed by the public quote');
     await expect(page.locator('tbody tr', { hasText: 'CAT6-RUN' })).toContainText('Needed by the public quote');
