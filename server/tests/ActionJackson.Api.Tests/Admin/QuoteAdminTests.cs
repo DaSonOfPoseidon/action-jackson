@@ -848,7 +848,7 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         Assert.DoesNotContain(deposit, ids);
         Assert.DoesNotContain(items, item => item.GetProperty("code").GetString()!.StartsWith("DEPOSIT-", StringComparison.Ordinal));
         var camera = items.Single(item => item.GetProperty("code").GetString() == "CAMERA-INSTALL");
-        Assert.Equal(50m, Number(camera, "price"));
+        Assert.Equal(150m, Number(camera, "price"));
         Assert.Equal("Services", camera.GetProperty("category").GetString());
         Assert.False(string.IsNullOrEmpty(camera.GetProperty("unitLabel").GetString()));
 
@@ -1221,17 +1221,17 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         using var response = await Calculate(session, "lan", row.Number, Priced(10m, Cat(camera, 3m), Labor("Run cable", 2.5m)));
 
         var body = await Body(response);
-        // 3 x 50 = 150 and 2.5 h x 50 = 125: 275 less 10% is 247.50, over the drops threshold, so the 20 deposit.
-        Assert.Equal(275m, Number(body, "subtotal"));
+        // 3 x 150 = 450 and 2.5 h x 50 = 125: 575 less 10% is 517.50, over the drops threshold, so the 20 deposit.
+        Assert.Equal(575m, Number(body, "subtotal"));
         Assert.Equal(10m, Number(body, "discountPercent"));
-        Assert.Equal(247.5m, Number(body, "total"));
+        Assert.Equal(517.5m, Number(body, "total"));
         Assert.Equal(20m, Number(body, "deposit"));
         Assert.True(body.GetProperty("priced").GetBoolean());
         var lines = body.GetProperty("lines").EnumerateArray().ToList();
         Assert.Equal(2, lines.Count);
         Assert.Equal(camera.ToString(), lines[0].GetProperty("catalogItemId").GetString());
-        Assert.Equal(150m, Number(lines[0], "lineTotal"));
-        Assert.Equal(50m, Number(lines[0], "unitPrice"));
+        Assert.Equal(450m, Number(lines[0], "lineTotal"));
+        Assert.Equal(150m, Number(lines[0], "unitPrice"));
         Assert.Equal(JsonValueKind.Null, lines[1].GetProperty("catalogItemId").ValueKind);
         Assert.True(lines[1].GetProperty("isLabor").GetBoolean());
         Assert.Equal(2.5m, Number(lines[1], "laborHours"));
@@ -1270,7 +1270,7 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         // It writes nothing, so it also works for a quote whose lines can no longer be saved.
         using var response = await Calculate(session, "lan", row.Number, Priced(0, Cat(camera, 1m)));
 
-        Assert.Equal(50m, Number(await Body(response), "total"));
+        Assert.Equal(150m, Number(await Body(response), "total"));
     }
 
     [DbFact]
@@ -1302,9 +1302,9 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         using var response = await Put(session, "lan", row.Number, Save("Pending", 10m, Base, Cat(camera, 3m), Labor("  Run cable  ", 2.5m)));
 
         var body = await Body(response);
-        Assert.Equal(275m, Number(body, "subtotal"));
+        Assert.Equal(575m, Number(body, "subtotal"));
         Assert.Equal(10m, Number(body, "discountPercent"));
-        Assert.Equal(247.5m, Number(body, "total"));
+        Assert.Equal(517.5m, Number(body, "total"));
         Assert.Equal(20m, Number(body, "deposit"));
         Assert.Equal(host.Time.GetUtcNow(), body.GetProperty("updatedAt").GetDateTimeOffset());
         Assert.Equal("Pending", body.GetProperty("status").GetString());
@@ -1314,7 +1314,7 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         var stored = await StoredLines(Site.Lan, row.Id);
         Assert.Equal(2, stored.Count);
         Assert.Equal(camera, stored[0].CatalogItemId);
-        Assert.Equal((3m, 50m, 150m, false, null), (stored[0].Quantity, stored[0].UnitPrice, stored[0].LineTotal, stored[0].IsLabor, stored[0].LaborHours));
+        Assert.Equal((3m, 150m, 450m, false, null), (stored[0].Quantity, stored[0].UnitPrice, stored[0].LineTotal, stored[0].IsLabor, stored[0].LaborHours));
         Assert.Null(stored[1].CatalogItemId);
         Assert.Equal("Run cable", stored[1].Description);
         Assert.Equal((2.5m, 50m, 125m, true, (decimal?)2.5m), (stored[1].Quantity, stored[1].UnitPrice, stored[1].LineTotal, stored[1].IsLabor, stored[1].LaborHours));
@@ -1322,7 +1322,7 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         await using (var db = database.Lan())
         {
             var quote = await db.Quotes.AsNoTracking().SingleAsync(q => q.Id == row.Id);
-            Assert.Equal((275m, 10m, 247.5m, 20m), (quote.Subtotal, quote.DiscountPercent, quote.Total, quote.Deposit));
+            Assert.Equal((575m, 10m, 517.5m, 20m), (quote.Subtotal, quote.DiscountPercent, quote.Total, quote.Deposit));
             Assert.Equal(host.Time.GetUtcNow(), quote.UpdatedAt);
         }
 
@@ -1333,7 +1333,7 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         var data = JsonDocument.Parse(audit.Data).RootElement;
         Assert.Equal(2, data.GetProperty("lineCount").GetInt32());
         Assert.Equal(20m, data.GetProperty("fromTotal").GetDecimal());
-        Assert.Equal(247.5m, data.GetProperty("toTotal").GetDecimal());
+        Assert.Equal(517.5m, data.GetProperty("toTotal").GetDecimal());
         Assert.Equal(10m, data.GetProperty("discountPercent").GetDecimal());
         Assert.DoesNotContain("Run cable", audit.Data, StringComparison.Ordinal);
     }
@@ -1349,7 +1349,7 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
 
         var body = await Body(response);
         Assert.True(body.GetProperty("priced").GetBoolean());
-        Assert.Equal(2000m, Number(body, "total"));
+        Assert.Equal(6000m, Number(body, "total"));
         Assert.Equal(200m, Number(body, "deposit"));
     }
 
@@ -1484,9 +1484,9 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
     // ---- amounts ----
 
     [DbTheory]
-    [InlineData("0.01", "0.50")]
-    [InlineData("9999.99", "499999.50")]
-    [InlineData("2.5", "125.00")]
+    [InlineData("0.01", "1.50")]
+    [InlineData("9999.99", "1499998.50")]
+    [InlineData("2.5", "375.00")]
     public async Task Quantities_from_a_cent_to_9999_99_are_priced_exactly(string quantity, string total)
     {
         var (session, _) = await SignedIn();
@@ -1785,8 +1785,8 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
 
         foreach (var body in new[] { calculated, saved })
         {
-            Assert.Equal(50m, Number(body, "subtotal"));
-            Assert.Equal(50m, Number(body, "total"));
+            Assert.Equal(150m, Number(body, "subtotal"));
+            Assert.Equal(150m, Number(body, "total"));
             Assert.Equal(0m, Number(body.GetProperty("lines")[0], "unitPrice"));
             Assert.Equal(0m, Number(body.GetProperty("lines")[0], "lineTotal"));
         }
@@ -1795,7 +1795,7 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         Assert.Equal(panel, stored[0].CatalogItemId);
         Assert.EndsWith("(existing panel)", stored[0].Description, StringComparison.Ordinal);
         Assert.Equal((0m, 0m), (stored[0].UnitPrice, stored[0].LineTotal));
-        Assert.Equal(50m, stored[1].UnitPrice);
+        Assert.Equal(150m, stored[1].UnitPrice);
     }
 
     [DbFact]

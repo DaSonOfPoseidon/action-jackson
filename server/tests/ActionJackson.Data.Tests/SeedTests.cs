@@ -48,13 +48,28 @@ public class SeedTests(TestDatabase database) : IClassFixture<TestDatabase>
         Assert.Equal("Cable Runs", run.Category);
         Assert.Equal(CatalogUnitType.PerRun, run.UnitType);
         Assert.Equal(CatalogUnitType.PerFoot, run.CostUnitType);
-        Assert.Equal(100m, run.Price);
+        Assert.Equal(150m, run.Price);
         Assert.Equal(0.2m, run.MaterialCost);
         Assert.Equal(CatalogUnitType.Threshold, deposit.UnitType);
         Assert.Equal(100m, deposit.ThresholdAmount);
         Assert.Equal(20m, deposit.Price);
         Assert.Equal(CatalogUnitType.FlatFee, loose.UnitType);
         Assert.Equal(0m, loose.Price);
+    }
+
+    // What the lan service pages (apps/web/projects/lan/src/app/data/services.ts) advertise, so the quote calculator charges it.
+    [DbFact]
+    public async Task The_prices_match_the_lan_service_pages()
+    {
+        await using var lan = database.Lan();
+
+        var prices = await lan.CatalogItems.ToDictionaryAsync(i => i.Code, i => i.Price);
+
+        Assert.Equal(150m, prices["CAT6-RUN"]);
+        Assert.Equal(200m, prices["CAT6A-RUN"]);
+        Assert.Equal(125m, prices["COAX-RUN"]);
+        Assert.Equal(300m, prices["FIBER-RUN"]);
+        Assert.Equal(150m, prices["CAMERA-INSTALL"]);
     }
 
     [DbFact]
@@ -93,6 +108,19 @@ public class SeedTests(TestDatabase database) : IClassFixture<TestDatabase>
         Assert.Equal(50m, catalog.LaborRate);
         Assert.Equal(4, catalog.Items.Count(i => i.Components.Count > 0));
         Assert.Equal(21, catalog.Items.Select(i => i.Code).Distinct().Count());
+    }
+
+    // The Core tests hold their own copy of the seeded prices (PriceBooks.SeededPrices): it must not drift from the file.
+    [Fact]
+    public void The_core_tests_copy_of_the_seeded_prices_matches_the_embedded_file()
+    {
+        var file = LanCatalog.Load().Items.ToDictionary(item => item.Code, item => item.Price);
+
+        foreach (var (code, price) in Core.Tests.Pricing.PriceBooks.SeededPrices)
+        {
+            Assert.True(file.TryGetValue(code, out var seeded), $"{code} is not in lan-catalog.json");
+            Assert.Equal(seeded, price);
+        }
     }
 
     [Theory]

@@ -336,7 +336,7 @@ test.describe('lan pages', () => {
         expect(text, `${path} ${price}`).toContain(price);
       }
       // Every FAQ about buying equipment keeps the acquisition fee, as decided.
-      expect(text, path).toContain('20% acquisition and stocking fee');
+      expect(text, path).toContain('10% acquisition and stocking fee');
     }
   });
 

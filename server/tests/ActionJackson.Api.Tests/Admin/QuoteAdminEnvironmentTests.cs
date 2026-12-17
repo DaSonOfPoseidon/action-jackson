@@ -170,7 +170,7 @@ public class QuoteAdminEnvironmentTests(SharedAdminHost shared) : IClassFixture<
             }
 
             Assert.Equal(HttpStatusCode.OK, catalogOnly.StatusCode);
-            Assert.Equal(50m, (await AdminSession.Json(catalogOnly)).GetProperty("total").GetDecimal());
+            Assert.Equal(150m, (await AdminSession.Json(catalogOnly)).GetProperty("total").GetDecimal());
         }
         finally
         {
