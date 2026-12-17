@@ -828,6 +828,21 @@ public class EmailSenderTests(TestDatabase database) : IClassFixture<TestDatabas
     }
 
     [Fact]
+    public void A_connection_failure_anywhere_in_the_chain_beats_a_session_failure_above_it()
+    {
+        // A reset that wraps a socket error is the network's doing, never the row's: it stays uncharged.
+        Assert.Equal(
+            SendFailure.Connection,
+            EmailSenderService.Classify(new IOException("reset", new System.Net.Sockets.SocketException())));
+        Assert.Equal(
+            SendFailure.Connection,
+            EmailSenderService.Classify(new SmtpProtocolException("dropped", new System.Net.Sockets.SocketException())));
+        Assert.Equal(
+            SendFailure.Connection,
+            EmailSenderService.Classify(new TimeoutException("slow", new IOException("reset", new System.Net.Sockets.SocketException()))));
+    }
+
+    [Fact]
     public void A_5xx_reply_stays_Permanent_and_a_4xx_stays_Transient()
     {
         Assert.Equal(

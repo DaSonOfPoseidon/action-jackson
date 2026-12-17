@@ -123,6 +123,14 @@ public sealed class EmailSenderService(
             return false;
         }
 
+        // Whether the last stop is long past is judged here, before any send: a hung send can itself take
+        // SendTimeout, and that time is not a gap in the outage.
+        if (lastStopAt is { } last && StreakExpired(outageStreak, DateTimeOffset.UtcNow - last))
+        {
+            outageStreak = 0;
+            lastStopAt = null;
+        }
+
         // A row that broke the session before goes last (the sort is stable, so the rest keep their order).
         // Otherwise the oldest such row would stop every batch before the rows behind it were tried: nothing
         // else would be sent, so it would never be charged (ChargeSessionFailure) and the queue never drains.
@@ -158,14 +166,8 @@ public sealed class EmailSenderService(
             var stopsBatch = kind is SendFailure.Session or SendFailure.Connection;
             if (stopsBatch)
             {
-                var now = DateTimeOffset.UtcNow;
-                if (lastStopAt is { } last && StreakExpired(outageStreak, now - last))
-                {
-                    outageStreak = 0;
-                }
-
                 outageStreak++;
-                lastStopAt = now;
+                lastStopAt = DateTimeOffset.UtcNow;
             }
 
             // How long a stopped batch's rows wait: a minute, doubling with each batch in a row that stopped.
@@ -397,7 +399,9 @@ public sealed class EmailSenderService(
     // Looks through the whole exception chain, because MailKit and the socket layer wrap each other.
     internal static SendFailure Classify(Exception error)
     {
-        var permanent = false;
+        // The first of Session or Permanent met going down the chain is the answer, unless a Connection failure
+        // sits anywhere below it: that one wins, so a reset that wraps a socket error is never charged to a row.
+        SendFailure? first = null;
         var depth = 0;
         for (var e = error; e is not null && depth < 8; e = e.InnerException, depth++)
         {
@@ -420,16 +424,15 @@ public sealed class EmailSenderService(
             // first at each level (A_deadline_that_expires_while_connecting_is_a_connection_failure_that_uses_no_attempt).
             if (e is TimeoutException or IOException or SmtpProtocolException or OperationCanceledException)
             {
-                return SendFailure.Session;
+                first ??= SendFailure.Session;
             }
-
-            if (e is SmtpCommandException { StatusCode: >= (SmtpStatusCode)500 })
+            else if (e is SmtpCommandException { StatusCode: >= (SmtpStatusCode)500 })
             {
-                permanent = true;
+                first ??= SendFailure.Permanent;
             }
         }
 
-        return permanent ? SendFailure.Permanent : SendFailure.Transient;
+        return first ?? SendFailure.Transient;
     }
 
     // "Type: message", with the SMTP password removed if a server or library echoed it, cut to 2000
