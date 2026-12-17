@@ -72,6 +72,42 @@ public class EmailSenderTests(TestDatabase database) : IClassFixture<TestDatabas
         }
     }
 
+    // A claimed row waits out the 5 minute lease; a row given back waits at most a few minutes (one to 32, here
+    // the early steps), and one not yet due is due within seconds: so "between 20 seconds and 4 minutes" is "given back".
+    private Task WaitForGivenBackAsync(Guid id) => WaitForAsync(async () =>
+    {
+        var next = (await RowAsync(id)).NextAttemptAt;
+        return next > DateTimeOffset.UtcNow.AddSeconds(20) && next < DateTimeOffset.UtcNow.AddMinutes(4);
+    });
+
+    private static int StoppedBatches(PlatformHost host) =>
+        host.Logs.Lines.Count(l => l.Message.Contains("stopped the batch after"));
+
+    private static SmtpCommandException Reply451() =>
+        new(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.ErrorInProcessing, "451 try again later");
+
+    // Makes rows due now, whatever wait they were given.
+    private async Task MakeDueAsync(params Guid[] ids)
+    {
+        await using var core = database.Core();
+        var at = DateTimeOffset.UtcNow.AddSeconds(-5);
+        await core.EmailOutbox
+            .Where(m => ids.Contains(m.Id))
+            .ExecuteUpdateAsync(set => set.SetProperty(m => m.NextAttemptAt, at));
+    }
+
+    // Two due rows, the first (oldest) one breaks the session every time it is sent, the other is fine.
+    private async Task<(EmailOutboxMessage Poison, EmailOutboxMessage Other, FakeTransport Transport)> PoisonRowsAsync(int attempts)
+    {
+        var poison = await AddAsync(due: DateTimeOffset.UtcNow.AddSeconds(-30), attempts: attempts);
+        var other = await AddAsync(due: DateTimeOffset.UtcNow.AddSeconds(-20));
+        var transport = new FakeTransport
+        {
+            Fail = m => m.MessageId!.StartsWith(poison.Id.ToString()) ? new IOException("connection reset by peer") : null,
+        };
+        return (poison, other, transport);
+    }
+
     private Task<PlatformHost> StartAsync(
         FakeTransport transport,
         Action<SmtpOptions>? smtp = null,
@@ -166,7 +202,10 @@ public class EmailSenderTests(TestDatabase database) : IClassFixture<TestDatabas
     public async Task A_transient_failure_counts_an_attempt_and_backs_off_a_minute()
     {
         var row = await AddAsync();
-        var transport = new FakeTransport { Fail = _ => new IOException("connection reset " + new string('x', 5000)) };
+        var transport = new FakeTransport
+        {
+            Fail = _ => new SmtpCommandException(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.ErrorInProcessing, "451 connection reset " + new string('x', 5000)),
+        };
         await using var host = await StartAsync(transport);
         var started = DateTimeOffset.UtcNow;
 
@@ -178,7 +217,7 @@ public class EmailSenderTests(TestDatabase database) : IClassFixture<TestDatabas
         Assert.Equal(1, after.Attempts);
         Assert.Null(after.SentAt);
         Assert.InRange(after.NextAttemptAt, started.AddSeconds(45), DateTimeOffset.UtcNow.AddSeconds(75));
-        Assert.StartsWith("IOException: connection reset", after.LastError);
+        Assert.StartsWith("SmtpCommandException: 451 connection reset", after.LastError);
         Assert.Equal(2000, after.LastError!.Length);
         Assert.Equal(1, transport.Calls);
     }
@@ -187,7 +226,7 @@ public class EmailSenderTests(TestDatabase database) : IClassFixture<TestDatabas
     public async Task The_max_attempts_th_transient_failure_marks_the_row_failed()
     {
         var row = await AddAsync(attempts: 2);
-        var transport = new FakeTransport { Fail = _ => new IOException("down") };
+        var transport = new FakeTransport { Fail = _ => Reply451() };
         await using var host = await StartAsync(transport, email: o => o.MaxAttempts = 3);
 
         await WaitForAsync(async () => (await RowAsync(row.Id)).Status == EmailStatus.Failed);
@@ -201,7 +240,7 @@ public class EmailSenderTests(TestDatabase database) : IClassFixture<TestDatabas
     public async Task One_transient_failure_before_the_max_leaves_the_row_pending()
     {
         var row = await AddAsync(attempts: 1);
-        var transport = new FakeTransport { Fail = _ => new IOException("down") };
+        var transport = new FakeTransport { Fail = _ => Reply451() };
         await using var host = await StartAsync(transport, email: o => o.MaxAttempts = 3);
 
         await WaitForAsync(async () => (await RowAsync(row.Id)).Attempts == 2);
@@ -314,6 +353,201 @@ public class EmailSenderTests(TestDatabase database) : IClassFixture<TestDatabas
     }
 
     [DbFact]
+    public async Task A_first_mid_session_failure_charges_nobody_and_gives_the_rest_back_untouched()
+    {
+        var first = await AddAsync(due: DateTimeOffset.UtcNow.AddSeconds(-30));
+        var second = await AddAsync(due: DateTimeOffset.UtcNow.AddSeconds(-20));
+        var third = await AddAsync(due: DateTimeOffset.UtcNow.AddSeconds(-10));
+        var transport = new FakeTransport { Fail = _ => new IOException("connection reset by peer") };
+        await using var host = await StartAsync(transport, email: o => o.BatchSize = 3);
+
+        await WaitForAsync(async () => (await RowAsync(first.Id)).LastError is not null);
+        await Task.Delay(400);
+
+        Assert.Equal(1, transport.Calls);
+        var one = await RowAsync(first.Id);
+        Assert.Equal(EmailStatus.Pending, one.Status);
+        Assert.Equal(0, one.Attempts);
+        Assert.StartsWith("IOException:", one.LastError);
+        foreach (var id in new[] { second.Id, third.Id })
+        {
+            var released = await RowAsync(id);
+            Assert.Equal(0, released.Attempts);
+            Assert.Equal(EmailStatus.Pending, released.Status);
+            Assert.Null(released.LastError);
+            Assert.InRange(released.NextAttemptAt, DateTimeOffset.UtcNow.AddSeconds(30), DateTimeOffset.UtcNow.AddSeconds(80));
+        }
+
+        Assert.Contains(
+            host.Logs.Lines,
+            l => l.Message.Contains("stopped the batch after IOException") && l.Message.Contains("gave back 2 rows"));
+    }
+
+    [DbFact]
+    public async Task An_outage_never_charges_any_row_however_many_batches_it_stops()
+    {
+        var rows = new List<EmailOutboxMessage>();
+        for (var i = 0; i < 3; i++)
+        {
+            rows.Add(await AddAsync(due: DateTimeOffset.UtcNow.AddSeconds(-30 + i), attempts: 7));
+        }
+
+        var transport = new FakeTransport { Fail = _ => new IOException("connection reset by peer") };
+        await using var host = await StartAsync(transport, email: o => o.BatchSize = 3);
+
+        for (var round = 1; round <= 3; round++)
+        {
+            await WaitForAsync(() => Task.FromResult(StoppedBatches(host) >= round));
+            await MakeDueAsync(rows.Select(r => r.Id).ToArray());
+        }
+
+        await WaitForAsync(() => Task.FromResult(StoppedBatches(host) >= 4));
+        foreach (var row in rows)
+        {
+            var after = await RowAsync(row.Id);
+            Assert.Equal(7, after.Attempts);
+            Assert.Equal(EmailStatus.Pending, after.Status);
+        }
+    }
+
+    [DbFact]
+    public async Task A_row_that_breaks_the_session_while_others_go_through_is_charged_on_its_second_round()
+    {
+        var (poison, other, transport) = await PoisonRowsAsync(attempts: 0);
+        await using var host = await StartAsync(transport, email: o => o.BatchSize = 2);
+
+        // Round 1: the poison row breaks the session first, uncharged; the other row is given back.
+        await WaitForAsync(async () => (await RowAsync(poison.Id)).LastError is not null);
+        await WaitForGivenBackAsync(other.Id);
+        Assert.Equal(0, (await RowAsync(poison.Id)).Attempts);
+        Assert.Equal(0, (await RowAsync(other.Id)).Attempts);
+
+        // Round 2: the other row goes through, so the server works.
+        await MakeDueAsync(other.Id);
+        await WaitForAsync(async () => (await RowAsync(other.Id)).Status == EmailStatus.Sent);
+        Assert.Equal(0, (await RowAsync(poison.Id)).Attempts);
+
+        // Round 3: the poison row breaks it again after another email went through: now it is charged.
+        await MakeDueAsync(poison.Id);
+        await WaitForAsync(async () => (await RowAsync(poison.Id)).Attempts == 1);
+        Assert.Equal(EmailStatus.Pending, (await RowAsync(poison.Id)).Status);
+    }
+
+    [DbFact]
+    public async Task A_row_that_broke_the_session_goes_last_so_the_rows_due_with_it_are_still_sent()
+    {
+        // Without this the oldest row would stop every batch before the rows behind it were tried: nothing
+        // else would ever be sent, so it would never be charged and the queue would never drain.
+        var (poison, other, transport) = await PoisonRowsAsync(attempts: 0);
+        await using var host = await StartAsync(transport, email: o => o.BatchSize = 2);
+
+        await WaitForAsync(async () => (await RowAsync(poison.Id)).LastError is not null);
+        await WaitForGivenBackAsync(other.Id);
+
+        // Both come due at once, as they do when their waits end together: the poison row is the older one.
+        await MakeDueAsync(poison.Id, other.Id);
+        await WaitForAsync(async () => (await RowAsync(other.Id)).Status == EmailStatus.Sent);
+        await WaitForAsync(async () => (await RowAsync(poison.Id)).Attempts == 1);
+
+        Assert.Equal(EmailStatus.Pending, (await RowAsync(poison.Id)).Status);
+    }
+
+    [DbFact]
+    public async Task A_row_that_breaks_the_session_every_time_still_ends_as_failed()
+    {
+        var (poison, other, transport) = await PoisonRowsAsync(attempts: 7);
+        await using var host = await StartAsync(transport, email: o => { o.BatchSize = 2; o.MaxAttempts = 8; });
+
+        await WaitForAsync(async () => (await RowAsync(poison.Id)).LastError is not null);
+        await WaitForGivenBackAsync(other.Id);
+        await MakeDueAsync(other.Id);
+        await WaitForAsync(async () => (await RowAsync(other.Id)).Status == EmailStatus.Sent);
+        await MakeDueAsync(poison.Id);
+        await WaitForAsync(async () => (await RowAsync(poison.Id)).Status == EmailStatus.Failed);
+
+        var after = await RowAsync(poison.Id);
+        Assert.Equal(8, after.Attempts);
+        Assert.StartsWith("IOException:", after.LastError);
+    }
+
+    [DbFact]
+    public async Task A_row_that_breaks_the_session_once_and_is_then_sent_is_not_held_against_it()
+    {
+        var (flaky, other, _) = await PoisonRowsAsync(attempts: 0);
+        var breaking = 1;
+        var transport = new FakeTransport
+        {
+            Fail = m => Volatile.Read(ref breaking) == 1 && m.MessageId!.StartsWith(flaky.Id.ToString()) ? new IOException("reset") : null,
+        };
+        await using var host = await StartAsync(transport, email: o => o.BatchSize = 2);
+
+        await WaitForAsync(async () => (await RowAsync(flaky.Id)).LastError is not null);
+        await WaitForGivenBackAsync(other.Id);
+        await MakeDueAsync(other.Id);
+        await WaitForAsync(async () => (await RowAsync(other.Id)).Status == EmailStatus.Sent);
+        Volatile.Write(ref breaking, 0);
+        await MakeDueAsync(flaky.Id);
+        await WaitForAsync(async () => (await RowAsync(flaky.Id)).Status == EmailStatus.Sent);
+
+        Assert.Equal(1, (await RowAsync(flaky.Id)).Attempts);
+    }
+
+    [DbFact]
+    public async Task A_send_cut_off_by_the_deadline_charges_nobody_the_first_time_and_gives_the_rest_back()
+    {
+        var first = await AddAsync(due: DateTimeOffset.UtcNow.AddSeconds(-30));
+        var second = await AddAsync(due: DateTimeOffset.UtcNow.AddSeconds(-20));
+        var transport = new FakeTransport { Block = true };
+        await using var host = await StartAsync(transport, email: o => o.SendTimeout = TimeSpan.FromMilliseconds(200));
+
+        await WaitForAsync(async () => (await RowAsync(first.Id)).LastError is not null);
+        await Task.Delay(400);
+
+        Assert.Equal(1, transport.Calls);
+        var one = await RowAsync(first.Id);
+        Assert.Equal(EmailStatus.Pending, one.Status);
+        Assert.Equal(0, one.Attempts);
+        Assert.Contains("Cancel", one.LastError);
+        var two = await RowAsync(second.Id);
+        Assert.Equal(0, two.Attempts);
+        Assert.Null(two.LastError);
+        Assert.True(two.NextAttemptAt > DateTimeOffset.UtcNow.AddSeconds(30));
+    }
+
+    [DbFact]
+    public async Task Consecutive_stopped_batches_make_the_released_rows_wait_longer_and_a_success_resets_it()
+    {
+        var failing = 1;
+        var transport = new FakeTransport { Fail = _ => Volatile.Read(ref failing) == 1 ? new IOException("connection reset by peer") : null };
+        await using var host = await StartAsync(transport, email: o => o.BatchSize = 2);
+
+        // First stop: the released row waits about a minute.
+        var due = DateTimeOffset.UtcNow.AddSeconds(2);
+        await AddAsync(due: due);
+        var releasedOne = await AddAsync(due: due);
+        await WaitForGivenBackAsync(releasedOne.Id);
+        Assert.InRange((await RowAsync(releasedOne.Id)).NextAttemptAt, DateTimeOffset.UtcNow.AddSeconds(40), DateTimeOffset.UtcNow.AddSeconds(80));
+
+        // Second stop in a row: about two minutes.
+        due = DateTimeOffset.UtcNow.AddSeconds(2);
+        await AddAsync(due: due);
+        var releasedTwo = await AddAsync(due: due);
+        await WaitForGivenBackAsync(releasedTwo.Id);
+        Assert.InRange((await RowAsync(releasedTwo.Id)).NextAttemptAt, DateTimeOffset.UtcNow.AddSeconds(90), DateTimeOffset.UtcNow.AddSeconds(150));
+
+        // A send that works ends the streak: the next stop waits a minute again.
+        Volatile.Write(ref failing, 0);
+        var sent = await AddAsync(due: DateTimeOffset.UtcNow.AddSeconds(-20));
+        await WaitForAsync(async () => (await RowAsync(sent.Id)).Status == EmailStatus.Sent);
+        Volatile.Write(ref failing, 1);
+        due = DateTimeOffset.UtcNow.AddSeconds(2);
+        await AddAsync(due: due);
+        var releasedThree = await AddAsync(due: due);
+        await WaitForGivenBackAsync(releasedThree.Id);
+        Assert.InRange((await RowAsync(releasedThree.Id)).NextAttemptAt, DateTimeOffset.UtcNow.AddSeconds(40), DateTimeOffset.UtcNow.AddSeconds(80));
+    }
+
+    [DbFact]
     public async Task Two_senders_over_ten_rows_send_each_row_exactly_once()
     {
         var ids = new List<Guid>();
@@ -385,7 +619,10 @@ public class EmailSenderTests(TestDatabase database) : IClassFixture<TestDatabas
     public async Task Logs_name_the_row_and_template_but_never_the_address_subject_or_body()
     {
         var row = await AddAsync(to: "private.person@example.com");
-        var transport = new FakeTransport { Fail = _ => new IOException("550 private.person@example.com rejected") };
+        var transport = new FakeTransport
+        {
+            Fail = _ => new SmtpCommandException(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.ErrorInProcessing, "451 private.person@example.com try later"),
+        };
         await using var host = await StartAsync(transport);
 
         await WaitForAsync(async () => (await RowAsync(row.Id)).Attempts == 1);
@@ -423,10 +660,11 @@ public class EmailSenderTests(TestDatabase database) : IClassFixture<TestDatabas
         var transport = new FakeTransport { Block = true };
         await using var host = await StartAsync(transport, email: o => o.SendTimeout = TimeSpan.FromMilliseconds(200));
 
-        await WaitForAsync(async () => (await RowAsync(row.Id)).Attempts == 1);
+        await WaitForAsync(async () => (await RowAsync(row.Id)).LastError is not null);
 
         var after = await RowAsync(row.Id);
         Assert.Equal(EmailStatus.Pending, after.Status);
+        Assert.Equal(0, after.Attempts);
         Assert.Contains("Cancel", after.LastError);
         Assert.True(after.NextAttemptAt > DateTimeOffset.UtcNow.AddSeconds(30));
     }
@@ -552,7 +790,121 @@ public class EmailSenderTests(TestDatabase database) : IClassFixture<TestDatabas
         Assert.Equal(
             SendFailure.Transient,
             EmailSenderService.Classify(new SmtpCommandException(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.InsufficientStorage, "452")));
-        Assert.Equal(SendFailure.Transient, EmailSenderService.Classify(new IOException("reset")));
+        Assert.Equal(SendFailure.Session, EmailSenderService.Classify(new IOException("reset")));
+    }
+
+    [Theory]
+    [InlineData("io", false)]
+    [InlineData("io", true)]
+    [InlineData("timeout", false)]
+    [InlineData("timeout", true)]
+    [InlineData("protocol", false)]
+    [InlineData("protocol", true)]
+    [InlineData("cancelled", false)]
+    [InlineData("cancelled", true)]
+    public void Classify_mid_session_failures_are_Session(string kind, bool wrapped)
+    {
+        Exception error = kind switch
+        {
+            "io" => new IOException("reset by peer"),
+            "timeout" => new TimeoutException("slow"),
+            "protocol" => new SmtpProtocolException("unexpected disconnect"),
+            _ => new OperationCanceledException("the send deadline"),
+        };
+        if (wrapped)
+        {
+            error = new InvalidOperationException("outer", error);
+        }
+
+        Assert.Equal(SendFailure.Session, EmailSenderService.Classify(error));
+    }
+
+    [Fact]
+    public void A_transport_connection_failure_wrapping_an_io_error_stays_Connection()
+    {
+        var error = new TransportConnectionException("could not connect", new IOException("reset"));
+
+        Assert.Equal(SendFailure.Connection, EmailSenderService.Classify(error));
+    }
+
+    [Fact]
+    public void A_connection_failure_anywhere_in_the_chain_beats_a_session_failure_above_it()
+    {
+        // A reset that wraps a socket error is the network's doing, never the row's: it stays uncharged.
+        Assert.Equal(
+            SendFailure.Connection,
+            EmailSenderService.Classify(new IOException("reset", new System.Net.Sockets.SocketException())));
+        Assert.Equal(
+            SendFailure.Connection,
+            EmailSenderService.Classify(new SmtpProtocolException("dropped", new System.Net.Sockets.SocketException())));
+        Assert.Equal(
+            SendFailure.Connection,
+            EmailSenderService.Classify(new TimeoutException("slow", new IOException("reset", new System.Net.Sockets.SocketException()))));
+    }
+
+    [Fact]
+    public void A_5xx_reply_stays_Permanent_and_a_4xx_stays_Transient()
+    {
+        Assert.Equal(
+            SendFailure.Permanent,
+            EmailSenderService.Classify(new SmtpCommandException(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxUnavailable, "550")));
+        Assert.Equal(
+            SendFailure.Transient,
+            EmailSenderService.Classify(new SmtpCommandException(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.ErrorInProcessing, "451")));
+    }
+
+    [Theory]
+    [InlineData(1, 119, false)]
+    [InlineData(1, 121, true)]
+    [InlineData(3, 7 * 60, false)]
+    [InlineData(3, 9 * 60, true)]
+    [InlineData(10, 63 * 60, false)]
+    [InlineData(10, 65 * 60, true)]
+    [InlineData(0, 100000, false)]
+    public void A_streak_ends_when_no_stop_came_in_twice_its_base_delay(int streak, int seconds, bool expired)
+    {
+        Assert.Equal(expired, EmailSenderService.StreakExpired(streak, TimeSpan.FromSeconds(seconds)));
+    }
+
+    [Fact]
+    public void A_session_failure_is_charged_only_after_the_row_broke_it_before_and_another_email_went_through()
+    {
+        var suspects = new Dictionary<Guid, long>();
+        var row = Guid.NewGuid();
+
+        Assert.False(EmailSenderService.ChargeSessionFailure(suspects, row, 0, 1000));
+        Assert.False(EmailSenderService.ChargeSessionFailure(suspects, row, 0, 1000));
+        Assert.True(EmailSenderService.ChargeSessionFailure(suspects, row, 1, 1000));
+        Assert.False(EmailSenderService.ChargeSessionFailure(suspects, row, 1, 1000));
+        Assert.True(EmailSenderService.ChargeSessionFailure(suspects, row, 5, 1000));
+    }
+
+    [Fact]
+    public void The_suspect_map_is_cleared_when_it_grows_past_its_limit_and_that_only_makes_failures_uncharged()
+    {
+        var suspects = new Dictionary<Guid, long>();
+        var row = Guid.NewGuid();
+        EmailSenderService.ChargeSessionFailure(suspects, row, 0, 2);
+        for (var i = 0; i < 4; i++)
+        {
+            suspects[Guid.NewGuid()] = 0;
+        }
+
+        Assert.False(EmailSenderService.ChargeSessionFailure(suspects, row, 3, 2));
+        Assert.Single(suspects);
+    }
+
+    [Theory]
+    [InlineData(-3, 1)]
+    [InlineData(0, 1)]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(6, 6)]
+    [InlineData(7, 6)]
+    [InlineData(int.MaxValue, 6)]
+    public void The_outage_step_grows_with_consecutive_stops_and_stops_at_six(int streak, int step)
+    {
+        Assert.Equal(step, EmailSenderService.OutageStep(streak));
     }
 
     [Fact]
