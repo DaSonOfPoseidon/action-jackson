@@ -53,9 +53,10 @@ Track* or *Global Privacy Control* sends nothing at all.
 
 ## Contrast you can read
 
-Every pair of text and background colour on these sites is checked against the strictest level of the web accessibility
-guidelines (WCAG AAA, a contrast of at least 7:1 for normal text). The check runs as a test, so a new colour that is too
-faint fails the build before anyone sees it.
+The colours the sites' text is drawn in come from one shared palette, and every text and background pair in it is
+checked against the strictest level of the web accessibility guidelines (WCAG AAA, a contrast of at least 7:1 for
+normal text). The check runs with the tests on every change, so a palette colour that is too faint is caught before
+it reaches the sites.
 
 ## What is next
 
