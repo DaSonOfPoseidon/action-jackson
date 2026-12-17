@@ -3,7 +3,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { provideSite } from '@aj/shared';
+import { addDays, todayInChicago } from '../appointments/appointment-models';
 import { listItem, problem } from '../consultations/consultation-fixtures';
+import { item } from '../refusals/refusal-fixtures';
 import { AdminSession } from '../session/admin-session';
 import { hostStatus } from '../status/host-status-fixtures';
 import { adminUnauthorizedInterceptor } from '../session/unauthorized.interceptor';
@@ -14,8 +16,10 @@ const LIST = (r: { url: string }) => r.url === '/api/admin/consultations';
 const APPOINTMENTS = (r: { url: string }) => r.url === '/api/admin/appointments';
 const QUOTES = (r: { url: string }) => r.url === '/api/admin/quotes';
 const INVOICES = (r: { url: string }) => r.url === '/api/admin/invoices';
+const REFUSALS = (r: { url: string }) => r.url === '/api/admin/offline-refusals';
 const STATUS = (r: { url: string }) => r.url === '/api/admin/status';
 const HEALTHZ = (r: { url: string }) => r.url === '/healthz';
+const refusal = () => item();
 const ME = { email: 'admin@example.test', roles: ['superadmin'] };
 
 // The page as the router opens it: the guard has already asked who is signed in, so `signedIn` makes the session know the
@@ -41,10 +45,12 @@ async function setup(signedIn = false) {
     await fixture.whenStable();
   };
   // The host status is its own component too, with two calls: the API's status and the edge's health.
-  // The quote, invoice and appointment counts are their own components, loaded when the page is shown: each makes its list calls,
-  // answered with nothing.
+  // The refused-request, quote, invoice and appointment counts are their own components, loaded when the page is shown: each makes its
+  // list calls, answered with nothing (the appointments' three: today, needing review from today, and needing review in the past days).
   const queues = async () => {
     await settle();
+    http.expectOne((r) => REFUSALS(r) && r.params.get('site') === 'lan').flush({ items: [], next: null });
+    http.expectOne((r) => REFUSALS(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
     http.expectOne((r) => QUOTES(r) && r.params.get('site') === 'lan').flush({ items: [], next: null });
     http.expectOne((r) => QUOTES(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
     for (const site of ['lan', 'car']) {
@@ -53,7 +59,8 @@ async function setup(signedIn = false) {
       }
     }
     http.expectOne((r) => APPOINTMENTS(r) && !r.params.has('status')).flush({ items: [], truncated: false });
-    http.expectOne((r) => APPOINTMENTS(r) && r.params.get('status') === 'NeedsReview').flush({ items: [], truncated: false });
+    http.expectOne((r) => APPOINTMENTS(r) && r.params.get('status') === 'NeedsReview' && r.params.get('from') === todayInChicago()).flush({ items: [], truncated: false });
+    http.expectOne((r) => APPOINTMENTS(r) && r.params.get('status') === 'NeedsReview' && r.params.get('to') === addDays(todayInChicago(), -1)).flush({ items: [], truncated: false });
     http.expectOne(STATUS).flush(hostStatus());
     http.expectOne(HEALTHZ).flush({ status: 'ok' });
     await settle();
@@ -81,6 +88,34 @@ describe('Home', () => {
     expect(root.textContent).toContain('Signed in as admin@example.test.');
     const lines = [...root.querySelectorAll('section[aria-labelledby="waiting-title"] .queues li')].map((li) => li.textContent!.replace(/\s+/g, ' ').trim());
     expect(lines).toEqual(['3 new consultation requests Networking', '1 new consultation request Car audio']);
+  });
+
+  it('shows the refused requests right after the new consultation requests, each count linking to its site', async () => {
+    const { root, http, settle } = await setup(true);
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'lan').flush({ items: [], next: null });
+    http.expectOne((r) => LIST(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
+    await settle();
+    await settle();
+    http.expectOne((r) => REFUSALS(r) && r.params.get('site') === 'lan').flush({ items: [refusal(), refusal()], next: null });
+    http.expectOne((r) => REFUSALS(r) && r.params.get('site') === 'car').flush({ items: Array.from({ length: 100 }, () => refusal()), next: 'MORE' });
+    http.expectOne((r) => QUOTES(r) && r.params.get('site') === 'lan').flush({ items: [], next: null });
+    http.expectOne((r) => QUOTES(r) && r.params.get('site') === 'car').flush({ items: [], next: null });
+    for (const site of ['lan', 'car']) {
+      for (const status of ['Draft', 'Overdue']) {
+        http.expectOne((r) => INVOICES(r) && r.params.get('site') === site && r.params.get('status') === status).flush({ items: [], next: null });
+      }
+    }
+    for (const request of http.match(APPOINTMENTS)) {
+      request.flush({ items: [], truncated: false });
+    }
+    http.expectOne(STATUS).flush(hostStatus());
+    http.expectOne(HEALTHZ).flush({ status: 'ok' });
+    await settle();
+
+    const panels = [...root.querySelectorAll('section.panel > h2')].map((h2) => h2.textContent);
+    expect(panels.slice(0, 3)).toEqual(['Waiting for an answer', 'Refused after an outage', 'Quotes']);
+    const lines = [...root.querySelectorAll('section[aria-labelledby="refusals-title"] .queues li')].map((li) => li.textContent!.replace(/\s+/g, ' ').trim());
+    expect(lines).toEqual(['2 refused requests Networking', '100+ refused requests Car audio']);
   });
 
   it('shows the host status below the counts, asked once the page is shown', async () => {
@@ -148,6 +183,7 @@ describe('Home', () => {
     expect(root.textContent).not.toContain('Signed in as');
     expect(root.querySelector('.queues')).toBeNull();
     expect(root.querySelector('aj-appointment-queues')).toBeNull();
+    expect(root.querySelector('aj-refusal-queues')).toBeNull();
     expect(root.querySelector('aj-quote-queues')).toBeNull();
     expect(root.querySelector('aj-invoice-queues')).toBeNull();
     expect(root.querySelector('aj-host-status')).toBeNull();

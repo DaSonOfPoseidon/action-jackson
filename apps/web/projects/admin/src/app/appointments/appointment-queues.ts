@@ -19,7 +19,9 @@ interface Queue {
 
 // What the admin may want to act on today, on the home page: the appointments of each site that start today, and the ones
 // that need review (a booking that clashed with another, which an admin has to settle), each linking to the appointment list
-// filtered to it. The counts come from the list endpoint (no endpoint of its own) and are Chicago-day counts.
+// filtered to it. A site also gets a line for the ones that need review whose time has already passed (an outage makes those: a
+// booking the system took in later for a time that was gone by then), when it has any. The counts come from the list endpoint (no
+// endpoint of its own) and are Chicago-day counts.
 @Component({
   selector: 'aj-appointment-queues',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -66,9 +68,13 @@ export class AppointmentQueues {
     // The most the list takes in one call, counted from today: "needs review" looks as far ahead as it can.
     const horizon = addDays(today, MAX_RANGE_DAYS);
     this.status.set({ kind: 'working', text: 'Counting appointments…' });
-    const [todays, reviews] = await Promise.all([
+    // The days before today, as far back as the list can look: today's own are never past, so the range ends yesterday.
+    const lookBack = addDays(today, -MAX_RANGE_DAYS);
+    const yesterday = addDays(today, -1);
+    const [todays, reviews, pastReviews] = await Promise.all([
       this.api.list({ site: null, status: null, q: '', from: today, to: today }),
       this.api.list({ site: null, status: 'NeedsReview', q: '', from: today, to: horizon }),
+      this.api.list({ site: null, status: 'NeedsReview', q: '', from: lookBack, to: yesterday }),
     ]);
     if (run !== this.run) {
       return;
@@ -81,6 +87,11 @@ export class AppointmentQueues {
     if (reviews.kind !== 'ok') {
       this.queues.set([]);
       this.status.set(statusOf(reviews, 'count of appointments'));
+      return;
+    }
+    if (pastReviews.kind !== 'ok') {
+      this.queues.set([]);
+      this.status.set(statusOf(pastReviews, 'count of appointments'));
       return;
     }
     this.status.set({ kind: 'idle' });
@@ -96,6 +107,17 @@ export class AppointmentQueues {
           to: horizon,
         }),
       );
+      const late = queue(site, 'past', 'past appointments needing review', pastReviews.value.items, pastReviews.value.truncated, {
+        view: 'list',
+        site,
+        status: 'NeedsReview',
+        from: lookBack,
+        to: yesterday,
+      });
+      // A site with none has no line. When the list was cut off, a site's own count may be above what it shows, so it keeps its line.
+      if (late.number > 0 || pastReviews.value.truncated) {
+        rows.push(late);
+      }
     }
     this.queues.set(rows);
   }

@@ -75,4 +75,6 @@ Read before working on the admin's consultations, appointments or opening hours.
   sentence with Reload, and what the admin types while a save is out is kept. `/availability?site=` has a row for each day (a
   checkbox on one line with its label, then first start, last start and the minutes between starts), saved with `expectedVersion`
   and refused in the page, with the API's sentence, when no day is open, and the blackout dates with add and remove. The home page
-  counts each site's appointments today and the ones needing review. The site, the id and the dates in the address are untrusted.
+  counts each site's appointments today and the ones needing review, and a site that has any gets a line for the ones needing review whose
+  day has already passed (from 62 days back to yesterday, never today: an outage makes them, when a booking the edge took in is
+  replayed for a time that has gone by since; today's own are in the other line, and a list cut off at 1000 keeps a site's line as "0+"). The site, the id and the dates in the address are untrusted.

@@ -61,6 +61,16 @@ export const routes: Routes = [
         title: `Appointment · ${SUFFIX}`,
       },
       {
+        path: 'refused-requests',
+        loadComponent: () => import('./refusals/refusal-list').then((m) => m.RefusalList),
+        title: `Refused requests · ${SUFFIX}`,
+      },
+      {
+        path: 'refused-requests/:site/:id',
+        loadComponent: () => import('./refusals/refusal-detail').then((m) => m.RefusalDetailPage),
+        title: `Refused request · ${SUFFIX}`,
+      },
+      {
         path: 'availability',
         loadComponent: () => import('./availability/availability-page').then((m) => m.AvailabilityPage),
         title: `Availability · ${SUFFIX}`,

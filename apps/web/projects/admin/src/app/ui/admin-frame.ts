@@ -14,6 +14,7 @@ export const ADMIN_NAV: readonly { readonly label: string; readonly path: string
   { label: 'Quotes', path: '/quotes', exact: false },
   { label: 'Invoices', path: '/invoices', exact: false },
   { label: 'Appointments', path: '/appointments', exact: false },
+  { label: 'Refused requests', path: '/refused-requests', exact: false },
   { label: 'Availability', path: '/availability', exact: false },
   { label: 'Catalog', path: '/catalog', exact: false },
   { label: 'Vehicle prices', path: '/vehicle-prices', exact: false },
