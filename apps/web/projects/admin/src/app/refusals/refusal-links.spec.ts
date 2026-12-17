@@ -7,6 +7,21 @@ describe('refusal links', () => {
       expect(mailtoHref('first.last+tag@sub.example.test')).toBe('mailto:first.last+tag@sub.example.test');
     });
 
+    it('encodes a character that would start a fragment or a path in the URL', () => {
+      expect(mailtoHref('jane#work@example.test')).toBe('mailto:jane%23work@example.test');
+      expect(mailtoHref('a/b@c.d')).toBe('mailto:a%2Fb@c.d');
+      expect(mailtoHref("o'neil@c.d")).toBe("mailto:o'neil@c.d");
+    });
+
+    it('never lets a hash, a question mark or a percent change the recipient', () => {
+      // `#` is encoded; `?` and `%` are refused, so none of them can start a fragment, a header or an escape.
+      for (const email of ['jane#work@example.test', 'jane?x@example.test', 'jane%40x@example.test']) {
+        const href = mailtoHref(email);
+        expect(href === null || !/[#?]/.test(href.slice('mailto:'.length))).toBe(true);
+        expect(href === null || !href.includes('%40')).toBe(true);
+      }
+    });
+
     it.each([
       ['a header in the address', 'a@b.co?bcc=x@y.z'],
       ['two addresses with a comma', 'a@b.co,c@d.e'],

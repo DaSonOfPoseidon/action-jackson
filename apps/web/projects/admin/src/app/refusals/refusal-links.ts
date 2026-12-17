@@ -10,7 +10,9 @@ export function mailtoHref(email: string | null): string | null {
   if (email === null || NOT_IN_AN_ADDRESS.test(email) || !ONE_ADDRESS.test(email)) {
     return null;
   }
-  return `mailto:${email}`;
+  // A character the check allows may still mean something in a URL (`#` starts a fragment, which would cut the recipient short), so
+  // the address is percent-encoded; the `@` and `+` stay readable.
+  return `mailto:${encodeURIComponent(email).replace(/%40/g, '@').replace(/%2B/gi, '+')}`;
 }
 
 // A number a phone can dial: digits and a leading plus only.
