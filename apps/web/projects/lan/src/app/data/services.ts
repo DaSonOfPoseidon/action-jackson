@@ -192,7 +192,7 @@ export const SERVICES: readonly Service[] =[
     faqs: [
       {
         question: 'Do I need to buy my own hardware?',
-        answer: "You can purchase hardware yourself or have us source it. We recommend specific models based on your home's size and device count. Hardware is billed separately from labor. If we purchase equipment on your behalf, a 20% acquisition and stocking fee applies.",
+        answer: "You can purchase hardware yourself or have us source it. We recommend specific models based on your home's size and device count. Hardware is billed separately from labor. If we purchase equipment on your behalf, a 10% acquisition and stocking fee applies.",
       },
       {
         question: 'Will this work with my ISP?',
@@ -324,7 +324,7 @@ export const SERVICES: readonly Service[] =[
       },
       {
         question: 'Do I need to buy my own equipment?',
-        answer: "You can purchase hardware yourself or have us source it. We recommend specific switches, access points, and hubs based on your home's size and device count. Hardware is billed separately from labor. If we purchase equipment on your behalf, a 20% acquisition and stocking fee applies.",
+        answer: "You can purchase hardware yourself or have us source it. We recommend specific switches, access points, and hubs based on your home's size and device count. Hardware is billed separately from labor. If we purchase equipment on your behalf, a 10% acquisition and stocking fee applies.",
       },
     ],
     pricing: {
@@ -455,7 +455,7 @@ export const SERVICES: readonly Service[] =[
       },
       {
         question: 'Do I need to buy my own equipment?',
-        answer: 'You can purchase cameras and NVR hardware yourself or have us source it. We recommend specific models based on your property layout and recording requirements. Hardware is billed separately from labor. If we purchase equipment on your behalf, a 20% acquisition and stocking fee applies.',
+        answer: 'You can purchase cameras and NVR hardware yourself or have us source it. We recommend specific models based on your property layout and recording requirements. Hardware is billed separately from labor. If we purchase equipment on your behalf, a 10% acquisition and stocking fee applies.',
       },
     ],
     pricing: {
@@ -596,7 +596,7 @@ export const SERVICES: readonly Service[] =[
       },
       {
         question: 'Do I need to buy my own materials?',
-        answer: 'You can purchase cable, keystones, and wall plates yourself or have us source everything. We recommend specific brands and grades based on your project requirements. Materials are billed separately from labor. If we purchase equipment or materials on your behalf, a 20% acquisition and stocking fee applies.',
+        answer: 'You can purchase cable, keystones, and wall plates yourself or have us source everything. We recommend specific brands and grades based on your project requirements. Materials are billed separately from labor. If we purchase equipment or materials on your behalf, a 10% acquisition and stocking fee applies.',
       },
     ],
     pricing: {
