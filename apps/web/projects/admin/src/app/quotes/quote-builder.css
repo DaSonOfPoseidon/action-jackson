@@ -151,9 +151,14 @@
     grid-column: 1;
   }
 
-  /* Purchased equipment has a second small field (the quantity and our cost), so its row has four columns. */
+  /* Purchased equipment has four parts: the description takes a row of its own, and the quantity, our cost and the amount share the
+     next, so the description keeps its width on a narrow screen. */
   .equipment-fields {
-    grid-template-columns: minmax(0, 1fr) 7rem 9rem minmax(0, 14rem);
+    grid-template-columns: 7rem 9rem minmax(0, 1fr);
+  }
+
+  .equipment-fields .grow {
+    grid-column: 1 / -1;
   }
 
   .amount {

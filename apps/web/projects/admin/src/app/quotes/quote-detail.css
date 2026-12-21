@@ -84,7 +84,8 @@
   }
 }
 
-/* What we paid for purchased equipment, under the line's description. */
+/* What we paid for purchased equipment, under the line's description. The cell holds one block (.line-name), because below 48rem a
+   cell is a flex row and each child of it would sit beside the next. */
 .cost {
   display: block;
 }

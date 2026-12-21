@@ -1868,7 +1868,7 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
             Priced(0m, Cat(camera, 1m), Labor("Survey", 1m), Equipment("Camera kit", 4m, 100m), Equipment("Cheap part", 3m, 33.33m)));
 
         var body = await Body(response);
-        // 150 + 50 + 4 x 110 + 3 x 36.66 = 750 less nothing, and equipment alone is over the drops threshold anyway.
+        // 150 + 50 + 4 x 110 + 3 x 36.66 = 749.98, with no discount.
         Assert.Equal(749.98m, Number(body, "subtotal"));
         Assert.Equal(749.98m, Number(body, "total"));
         var lines = body.GetProperty("lines").EnumerateArray().ToList();

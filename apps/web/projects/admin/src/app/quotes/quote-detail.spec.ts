@@ -286,6 +286,11 @@ describe('QuoteDetailPage', () => {
       expect(rows[0]).toContain('Camera kit (equipment)');
       expect(rows[0]).toContain('Our cost $400.00 for one, fee $40.00');
       expect(rows[0]).toContain('$440.00');
+      // The description and what we paid are one block in one cell (a cell is a flex row on a phone: each child would sit beside the next).
+      const cell = root.querySelector('tbody tr td')!;
+      expect(cell.children).toHaveLength(1);
+      expect(cell.children[0].classList.contains('line-name')).toBe(true);
+      expect(cell.querySelector('.cost')!.parentElement).toBe(cell.children[0]);
       expect(rows[1]).not.toContain('equipment');
       expect(rows[1]).not.toContain('Our cost');
     });
