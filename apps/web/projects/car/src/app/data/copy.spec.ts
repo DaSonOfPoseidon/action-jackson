@@ -77,13 +77,13 @@ describe('the car copy', () => {
   // saved request, no queue, no email (the edge refuses a quote or a booking while the PC is down).
   it('says of a snapshot answer only that it is from the last update, with the time when there is one', () => {
     expect(QUOTE.snapshotNote('Monday, November 23, 2026 at 12:00 PM Central Time')).toBe(
-      "This answer is from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system isn't answering right now.",
+      "This answer is from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system wasn't answering when we checked.",
     );
-    expect(QUOTE.snapshotNote(null)).toBe("This answer is from our last update because our booking system isn't answering right now.");
+    expect(QUOTE.snapshotNote(null)).toBe("This answer is from our last update because our booking system wasn't answering when we checked.");
     expect(BOOKING.snapshotNote('Monday, November 23, 2026 at 12:00 PM Central Time')).toBe(
-      "These open times are from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system isn't answering right now.",
+      "These open times are from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system wasn't answering when we checked.",
     );
-    expect(BOOKING.snapshotNote(null)).toBe("These open times are from our last update because our booking system isn't answering right now.");
+    expect(BOOKING.snapshotNote(null)).toBe("These open times are from our last update because our booking system wasn't answering when we checked.");
   });
 
   // The booking copy says "hours" (a consultation is one hour, an install's length is the API's), but promises no email, reminder or time.

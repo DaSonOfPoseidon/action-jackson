@@ -715,7 +715,7 @@ describe('BookingForm', () => {
 
     describe('open times the edge wrote from its snapshot', () => {
       const SNAPSHOT = { 'X-Data-As-Of': '2026-11-23T18:00:00.0000000Z' };
-      const NOTE = "These open times are from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system isn't answering right now.";
+      const NOTE = "These open times are from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system wasn't answering when we checked.";
       const snapshotAnswer = (req: TestRequest, headers: Record<string, string> = SNAPSHOT, days = OPEN): void =>
         req.flush({ timeZone: 'America/Chicago', days }, { status: 200, statusText: 'OK', headers });
 
@@ -734,7 +734,7 @@ describe('BookingForm', () => {
         await page.kind(CAR_CONSULT);
         snapshotAnswer(expectAvailability(http), { 'X-Data-As-Of': 'x' });
         await page.settle();
-        expect(page.text('.bf-slots-note')).toBe("These open times are from our last update because our booking system isn't answering right now.");
+        expect(page.text('.bf-slots-note')).toBe("These open times are from our last update because our booking system wasn't answering when we checked.");
       });
 
       it('says it with no days too, next to the "no open times" line', async () => {

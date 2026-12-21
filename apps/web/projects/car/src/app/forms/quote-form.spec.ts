@@ -640,7 +640,7 @@ describe('the car QuoteForm', () => {
 
     describe('an answer the edge wrote from its snapshot', () => {
       const SNAPSHOT = { 'X-Data-As-Of': '2026-11-23T18:00:00.0000000Z' };
-      const NOTE = "This answer is from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system isn't answering right now.";
+      const NOTE = "This answer is from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system wasn't answering when we checked.";
       const snapshot = (req: TestRequest, body: object, headers: Record<string, string> = SNAPSHOT): void =>
         req.flush(body, { status: 200, statusText: 'OK', headers });
 
@@ -673,7 +673,7 @@ describe('the car QuoteForm', () => {
         await page.tick(500);
         snapshot(expectCalculate(http), CALCULATED, { 'X-Data-As-Of': 'later' });
         await page.settle();
-        expect(page.text('.qf-price-asof')).toBe("This answer is from our last update because our booking system isn't answering right now.");
+        expect(page.text('.qf-price-asof')).toBe("This answer is from our last update because our booking system wasn't answering when we checked.");
       });
 
       it('shows no such sentence for the PC\'s own answer', async () => {

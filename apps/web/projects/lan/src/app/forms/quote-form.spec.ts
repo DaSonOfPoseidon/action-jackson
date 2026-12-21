@@ -745,7 +745,7 @@ describe('QuoteForm', () => {
 
     describe('an answer the edge wrote from its snapshot', () => {
       const SNAPSHOT = { 'X-Data-As-Of': '2026-11-23T18:00:00.0000000Z' };
-      const NOTE = "These prices are from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system isn't answering right now.";
+      const NOTE = "These prices are from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system wasn't answering when we checked.";
 
       it('shows the price with a sentence that says when it is from, next to the price', async () => {
         const { page, http } = await dropsSetup();
@@ -766,7 +766,7 @@ describe('QuoteForm', () => {
         await page.tick(500);
         expectCalculate(http).flush(CALCULATED, { status: 200, statusText: 'OK', headers: { 'X-Data-As-Of': 'last tuesday' } });
         await page.settle();
-        expect(page.text('.qf-price-asof')).toBe("These prices are from our last update because our booking system isn't answering right now.");
+        expect(page.text('.qf-price-asof')).toBe("These prices are from our last update because our booking system wasn't answering when we checked.");
       });
 
       it('shows no such sentence for the PC\'s own answer', async () => {
