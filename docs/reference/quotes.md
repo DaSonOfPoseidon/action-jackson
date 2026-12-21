@@ -32,7 +32,7 @@ Read before working on the admin's quotes or the quote builder. The public quote
   rejection that waits finds the appointment). `Business/BookingData.LockQuoteAsync` is that lock; an admin moving an appointment
   of a Rejected quote into a holding status (Scheduled, Confirmed, InProgress) takes it too and is refused with a 409 ("Reopen the
   quote first."), so a Rejected quote never has an active appointment. `POST .../quotes/{quoteNumber}/calculate` and `PUT .../quotes/{quoteNumber}/lines`
-  take `{ discountPercent, lines: [ { catalogItemId, quantity, existingPanel? } | { labor: { description, hours } } ] }` in order (the PUT also
+  take `{ discountPercent, lines: [ { catalogItemId, quantity, existingPanel? } | { labor: { description, hours } } | { equipment: { description, quantity, unitCost } } ] }` in order (the PUT also
   `expectedStatus` and `expectedUpdatedAt`; the body is at most 192 KiB, the weight of 100 labor lines of 200 escaped characters,
   against the 32 KB of the public forms); the builder **re-prices an existing quote and never makes one or allocates a number**.
   The calculate endpoint writes nothing and answers the amounts a save would store; the PUT replaces the whole set of lines, the
@@ -48,13 +48,26 @@ Read before working on the admin's quotes or the quote builder. The public quote
   A stored line is one when it is for the media panel and costs nothing (`QuoteCalculator.IsExistingPanelLine`), so the detail's lines
   carry `existingPanel` and the builder's items `canBeExistingPanel`, and a public line at no charge round-trips through a save at no
   charge;
+  **purchased equipment** (lan only) is a third kind of line, for what we buy for a customer (the lan FAQs promise a 10% acquisition and
+  stocking fee). The customer's line has one price with the fee inside it: the unit price is `Money.Round(unitCost x 1.10)` (10 is
+  `QuoteCalculator.EquipmentFeePercent`, a constant, never a setting; one $400 camera kit is a $440 line), and the line total is the
+  whole quantity times that price, so every amount is rounded once and the customer's quantity x price always equals the line total.
+  **The quantity is whole** (1 to 9999) for that reason; cheap parts are entered as one lot on one line. The unit cost is over 0, at most
+  `Money.Max`, with at most 2 decimals. The fee the admin sees (`fee` on the line, null on other kinds) is the line total less quantity x
+  cost, computed on read and never stored or typed. The discount and the drops-only deposit work on the subtotal as for any line, and
+  an amount over `Money.Max` once the fee is in is the same 400 "The amounts are too large.". The cost is stored in
+  `quote_lines.unit_cost` (null on every other line; the check `ck_quote_lines_unit_cost` allows it only on a line with no catalog item
+  that is not labor, and over 0) and returned as `unitCost` and `fee` by the detail and the calculate answer, **never** by a public
+  answer, and **never copied to an invoice line**: an invoice is what the customer gets. On car a line with `equipment` is a 400 at
+  `lines[i].equipment` (the builder answers `equipmentFeePercent`: 10 for lan, null for car, and the page offers the button only for a
+  number); a line of two kinds, or none, is a 400 at `lines[i]`; no labor rate is needed;
   the subtotal is the exact sum of those rounded line totals; the total is the subtotal less the discount, rounded once; the deposit
   is the kind's, from the same price book as the public path (drops-only: owed over the threshold; whole-home: the whole-home
   price; a missing deposit item is the same 503 as the public quote). Validation is a 400 keyed by JSON path (`lines[2].quantity`):
   0 to 100 lines, quantity and hours over 0 and at most 9999.99 with at most 2 decimals, a discount of 0 to 100 with at most 2
   decimals (never rounded for the client), a catalog item of this site that may be a line, a labor description of 1 to 200
   characters, "The labor rate is not set." on a labor line when the site has no usable rate, and "The amounts are too large." when a
-  line or the subtotal would not fit `numeric(12,2)`. There is no migration for any of it, and **no email** is queued for an admin's
+  line or the subtotal would not fit `numeric(12,2)`. The only migration is the nullable `unit_cost` column (`AddQuoteLineUnitCost`, in both business schemas, no backfill), and **no email** is queued for an admin's
   quote change (SMTP may be off, issue #15, and nothing promises one).
 
 ## Pages
@@ -78,6 +91,11 @@ Read before working on the admin's quotes or the quote builder. The public quote
   the stored lines at today's catalog prices**. A media panel the customer already has loads with its box ticked ("The customer
   already has this panel (no charge)", a checkbox on one line with its label, offered only for an item the API says
   `canBeExistingPanel`) and is sent as `existingPanel: true`, so it stays at no charge; choosing another item clears the box.
+  "Add purchased equipment" (only when the builder's `equipmentFeePercent` is a number) adds a line with a description, a whole quantity
+  and "Our cost for one"; a hint says the customer's price includes the fee, with the percent from the API; the priced line shows the
+  customer's price, and the admin sees "Our cost $400.00 for one, fee $40.00" under it (the saved quote's fixed table says "(equipment)"
+  and the same). A saved line with a `unitCost` opens as equipment; a line with no catalog item and no cost is a line whose item was
+  deleted, as before.
   The totals panel says "Not priced" for the subtotal and total whenever the answer is not priced (no lines, saved or calculated),
   and still shows the deposit. The home page counts each site's Pending quotes. The site and the number in the
   address are untrusted: a site that is not `lan` or `car`, or a number that is not 8 digits, is "not found" without a call.
