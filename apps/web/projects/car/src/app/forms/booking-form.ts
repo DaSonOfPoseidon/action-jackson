@@ -47,8 +47,9 @@ const LENGTH_DEBOUNCE_MS = 500;
 // What the length call came to for one pair of quote number and email: the length, or why there is none. `key` is the pair.
 type LengthResult =
   | { readonly key: string; readonly outcome: 'ok'; readonly minutes: number }
-  // The API said no such quote (404), or refused the quote number or the email (400): the messages are on those fields.
-  | { readonly key: string; readonly outcome: 'rejected' }
+  // The API said no such quote (404), or refused the quote number or the email (400): `messages` are for those fields, by path. They
+  // belong to this pair, so they show for as long as the page asks about this pair and go with it, not with the field's last edit.
+  | { readonly key: string; readonly outcome: 'rejected'; readonly messages: Readonly<Record<string, readonly string[]>> }
   | { readonly key: string; readonly outcome: 'offline' }
   | { readonly key: string; readonly outcome: 'limited'; readonly retryAfter?: number }
   | { readonly key: string; readonly outcome: 'failed' };
@@ -509,7 +510,16 @@ export class BookingForm {
     { path: 'phone', id: 'bf-phone', label: FIELDS.phone, state: () => ({ errors: () => [], touched: () => false }) },
     { path: 'notes', id: 'bf-notes', label: BOOKING.notes, state: () => this.f.notes() },
   ];
-  protected readonly errors = new FormErrors(this.places, () => this.sending());
+  // The length call's refusal is read from the answer for the pair on the page now (`length`), so it shows exactly while the panel says
+  // it was rejected: an edit that leaves the trimmed pair the same keeps it, and a changed pair or another kind takes it off.
+  protected readonly errors = new FormErrors(
+    this.places,
+    () => this.sending(),
+    () => {
+      const length = this.length();
+      return length?.outcome === 'rejected' ? length.messages : {};
+    },
+  );
 
   // The day and time messages together, for the picker.
   protected readonly slotError = computed(() => [this.errors.text('date'), this.errors.text('time')].filter(Boolean).join(' '));
@@ -605,18 +615,16 @@ export class BookingForm {
     }
   }
 
-  // Why there is no length. A quote that does not match (404) or a number or email the API refuses (400) is said on its field.
+  // Why there is no length. A quote that does not match (404) or a number or email the API refuses (400) is said on its field: the
+  // messages go in the result, and the fields read them from there.
   private lengthFailure(key: string, problem: ApiProblem): LengthResult {
     if (problem.status === 404 && problem.detail) {
-      this.errors.put('quoteNumber', problem.detail);
-      return { key, outcome: 'rejected' };
+      return { key, outcome: 'rejected', messages: { quoteNumber: [problem.detail] } };
     }
     if (problem.status === 400 && problem.errors) {
       const sorted = mapFieldErrors(problem.errors, ['quoteNumber', 'email'], MESSAGES.otherError);
-      for (const [path, messages] of Object.entries(sorted.byField)) {
-        this.errors.put(path, messages.join(' '));
-      }
-      return Object.keys(sorted.byField).length > 0 ? { key, outcome: 'rejected' } : { key, outcome: 'failed' };
+      const messages = Object.fromEntries(Object.entries(sorted.byField).map(([path, list]) => [path, [list.join(' ')]]));
+      return Object.keys(messages).length > 0 ? { key, outcome: 'rejected', messages } : { key, outcome: 'failed' };
     }
     if (problem.status === 429) {
       return { key, outcome: 'limited', retryAfter: problem.retryAfter };
