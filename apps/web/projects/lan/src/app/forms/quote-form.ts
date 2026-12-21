@@ -937,7 +937,7 @@ export class QuoteForm {
       return '';
     }
     const when = panel.snapshot.asOf ? `, ${formatAsOf(panel.snapshot.asOf)},` : '';
-    return `These prices are from our last update${when} because our booking system isn't answering right now.`;
+    return `These prices are from our last update${when} because our booking system wasn't answering when we checked.`;
   });
 
   // What a screen reader hears: the settled total, or that there is none. Nothing while the price is updating.

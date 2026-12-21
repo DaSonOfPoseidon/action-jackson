@@ -416,7 +416,7 @@ export class BookingForm {
       return '';
     }
     const when = slots.snapshot.asOf ? `, ${formatAsOf(slots.snapshot.asOf)},` : '';
-    return `These open times are from our last update${when} because our booking system isn't answering right now.`;
+    return `These open times are from our last update${when} because our booking system wasn't answering when we checked.`;
   });
   protected readonly slotsFailed = computed(() => ['offline', 'limited', 'failed'].includes(this.slots().state));
   protected readonly hasEarlier = computed(() => this.windowIndex() > 0);

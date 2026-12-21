@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { durationWords, FormErrors, newestVehicleYear } from './form-support';
+import { durationWords, type FieldInfo, FormErrors, newestVehicleYear } from './form-support';
 
 describe('newestVehicleYear', () => {
   it('is next year by the clock in Chicago, the API\'s zone', () => {
@@ -36,18 +37,40 @@ describe('durationWords', () => {
   });
 });
 
-describe('FormErrors.put', () => {
+describe('FormErrors learned messages', () => {
+  const NO_QUOTE = 'No quote matches that number and email.';
   const state = () => ({ errors: () => [], touched: () => false });
-  const make = (sending = false) => new FormErrors([{ path: 'quoteNumber', id: 'q', label: 'Quote number', state }], () => sending);
+  const clientError = () => ({ errors: () => [{ message: 'Enter eight digits.' }], touched: () => true });
+  const make = (learned: () => Readonly<Record<string, readonly string[]>>, field: FieldInfo['state'] = state) =>
+    new FormErrors([{ path: 'quoteNumber', id: 'q', label: 'Quote number', state: field }], () => false, learned);
 
-  it('shows a message the page learned on its field, and an edit of the field takes it away', () => {
+  it('shows what the page learned on its field, and an edit of the field does not take it away (the page owns it)', () => {
     TestBed.runInInjectionContext(() => {
-      const errors = make();
-      errors.put('quoteNumber', 'No quote matches that number and email.');
-      expect(errors.text('quoteNumber')).toBe('No quote matches that number and email.');
+      const errors = make(() => ({ quoteNumber: [NO_QUOTE] }));
+      expect(errors.text('quoteNumber')).toBe(NO_QUOTE);
       expect(errors.invalid('quoteNumber')).toBe('true');
       errors.clear('quoteNumber');
+      expect(errors.text('quoteNumber')).toBe(NO_QUOTE);
+    });
+  });
+
+  it('follows the page: the message is gone as soon as the page stops learning it', () => {
+    TestBed.runInInjectionContext(() => {
+      const learned = signal<Record<string, readonly string[]>>({ quoteNumber: [NO_QUOTE] });
+      const errors = make(learned);
+      expect(errors.text('quoteNumber')).toBe(NO_QUOTE);
+      learned.set({});
       expect(errors.text('quoteNumber')).toBe('');
+      expect(errors.invalid('quoteNumber')).toBeNull();
+    });
+  });
+
+  it('shows the field\'s client error before it, and the API\'s own 400 before it too', () => {
+    TestBed.runInInjectionContext(() => {
+      expect(make(() => ({ quoteNumber: [NO_QUOTE] }), clientError).text('quoteNumber')).toBe('Enter eight digits.');
+      const errors = make(() => ({ quoteNumber: [NO_QUOTE] }));
+      errors.statusFor({ status: 400, errors: { quoteNumber: ['The API says no.'] } } as never);
+      expect(errors.text('quoteNumber')).toBe('The API says no.');
     });
   });
 });

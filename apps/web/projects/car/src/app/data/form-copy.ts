@@ -99,7 +99,7 @@ export const QUOTE = {
   priceOwnParts: 'A quote with your own parts, or with parts you are not sure about, is always a request.',
   // Under an answer the edge wrote from its snapshot while the PC is down: `when` is the snapshot's time as the customer reads it
   // (Chicago, "... Central Time"), or null when the edge's header was not in its form. It says nothing else about the answer.
-  snapshotNote: (when: string | null) => `This answer is from our last update${when ? `, ${when},` : ''} because our booking system isn't answering right now.`,
+  snapshotNote: (when: string | null) => `This answer is from our last update${when ? `, ${when},` : ''} because our booking system wasn't answering when we checked.`,
   subtotal: 'Subtotal',
   total: 'Total',
   deposit: 'Deposit',

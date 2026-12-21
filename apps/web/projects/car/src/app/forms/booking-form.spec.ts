@@ -484,6 +484,102 @@ describe('BookingForm', () => {
       await page.settle();
     });
 
+    it('keeps the 404 sentence when an edit leaves the trimmed quote number and email the same, and asks nothing again', async () => {
+      const { page, http } = await setup();
+      await page.kind(CAR_INSTALL);
+      await page.type('bf-quote-number', '12345678');
+      await page.type('bf-email', 'ada@example.com');
+      await page.tick(500);
+      problem(expectLength(http), 404, { title: 'Not Found', status: 404, detail: NO_QUOTE });
+      await page.settle();
+
+      await page.type('bf-quote-number', '12345678 ');
+      await page.tick(2000);
+      expect(page.text('#bf-quote-number-error')).toBe(`Error: ${NO_QUOTE}`);
+      expect(page.$('#bf-quote-number').getAttribute('aria-invalid')).toBe('true');
+      expect(page.text('.bf-length')).toBe('Check the quote number and email to see how long the install takes.');
+      http.expectNone('/api/car/appointments/length');
+
+      await page.type('bf-email', ' ada@example.com');
+      await page.tick(2000);
+      expect(page.text('#bf-quote-number-error')).toBe(`Error: ${NO_QUOTE}`);
+      expect(page.text('.bf-length')).toBe('Check the quote number and email to see how long the install takes.');
+      http.expectNone('/api/car/appointments/length');
+    });
+
+    it('takes the 404 sentence off at once when the pair really changes, and shows the client error of an invalid number, not the old sentence', async () => {
+      const { page, http } = await setup();
+      await page.kind(CAR_INSTALL);
+      await page.type('bf-quote-number', '12345678');
+      await page.type('bf-email', 'ada@example.com');
+      await page.tick(500);
+      problem(expectLength(http), 404, { title: 'Not Found', status: 404, detail: NO_QUOTE });
+      await page.settle();
+
+      await page.type('bf-quote-number', '1234567');
+      expect(page.root.textContent).not.toContain(NO_QUOTE);
+      // The field is left: its own client error shows, not the API's old sentence.
+      page.$('#bf-quote-number').dispatchEvent(new Event('blur'));
+      await page.settle();
+      expect(page.text('#bf-quote-number-error')).toBe('Error: Enter the 8-digit quote number.');
+      await page.tick(2000);
+      http.expectNone('/api/car/appointments/length');
+      expect(page.root.textContent).not.toContain(NO_QUOTE);
+
+      await page.type('bf-quote-number', '87654321');
+      expect(page.has('#bf-quote-number-error')).toBe(false);
+      expect(page.text('.bf-length')).toBe('Checking how long the install takes…');
+      await page.tick(500);
+      lengthIs(expectLength(http), 120);
+      await page.settle();
+      expect(page.text('.bf-length')).toBe('This install takes about 2 hours.');
+      answer(expectAvailability(http));
+      await page.settle();
+    });
+
+    it('keeps the 400 sentence on the email while an edit leaves the pair the same, and takes it off when the kind goes to a consultation', async () => {
+      const { page, http } = await setup();
+      await page.kind(CAR_INSTALL);
+      await page.type('bf-quote-number', '12345678');
+      await page.type('bf-email', 'ada@example.com');
+      await page.tick(500);
+      problem(expectLength(http), 400, { title: 'Validation', status: 400, errors: { email: ['Enter a valid email address.'] } });
+      await page.settle();
+      expect(page.text('#bf-email-error')).toBe('Error: Enter a valid email address.');
+
+      await page.type('bf-email', 'ada@example.com ');
+      await page.tick(2000);
+      expect(page.text('#bf-email-error')).toBe('Error: Enter a valid email address.');
+      http.expectNone('/api/car/appointments/length');
+
+      await page.kind(CAR_CONSULT);
+      expect(page.has('#bf-email-error')).toBe(false);
+      answer(expectAvailability(http));
+      await page.settle();
+    });
+
+    it('shows the refusal again with its panel, and asks again, when the kind comes back to the install with the same pair', async () => {
+      const { page, http } = await setup();
+      await page.kind(CAR_INSTALL);
+      await page.type('bf-quote-number', '12345678');
+      await page.type('bf-email', 'ada@example.com');
+      await page.tick(500);
+      problem(expectLength(http), 404, { title: 'Not Found', status: 404, detail: NO_QUOTE });
+      await page.settle();
+      await page.kind(CAR_CONSULT);
+      expect(page.has('#bf-quote-number-error')).toBe(false);
+      answer(expectAvailability(http));
+      await page.settle();
+
+      await page.kind(CAR_INSTALL);
+      expect(page.text('#bf-quote-number-error')).toBe(`Error: ${NO_QUOTE}`);
+      expect(page.text('.bf-length')).toBe('Check the quote number and email to see how long the install takes.');
+      await page.tick(500);
+      problem(expectLength(http), 404, { title: 'Not Found', status: 404, detail: NO_QUOTE });
+      await page.settle();
+      expect(page.text('#bf-quote-number-error')).toBe(`Error: ${NO_QUOTE}`);
+    });
+
     it('puts a 400 of the length call on the field it names', async () => {
       const { page, http } = await setup();
       await page.kind(CAR_INSTALL);
@@ -623,7 +719,7 @@ describe('BookingForm', () => {
 
     describe('open times the edge wrote from its snapshot', () => {
       const SNAPSHOT = { 'X-Data-As-Of': '2026-11-23T18:00:00.0000000Z' };
-      const NOTE = "These open times are from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system isn't answering right now.";
+      const NOTE = "These open times are from our last update, Monday, November 23, 2026 at 12:00 PM Central Time, because our booking system wasn't answering when we checked.";
       const snapshotAnswer = (req: TestRequest, headers: Record<string, string> = SNAPSHOT, days = OPEN): void =>
         req.flush({ timeZone: 'America/Chicago', days }, { status: 200, statusText: 'OK', headers });
 
@@ -642,7 +738,7 @@ describe('BookingForm', () => {
         await page.kind(CAR_CONSULT);
         snapshotAnswer(expectAvailability(http), { 'X-Data-As-Of': 'x' });
         await page.settle();
-        expect(page.text('.bf-slots-note')).toBe("These open times are from our last update because our booking system isn't answering right now.");
+        expect(page.text('.bf-slots-note')).toBe("These open times are from our last update because our booking system wasn't answering when we checked.");
       });
 
       it('says it with no days too, next to the "no open times" line', async () => {

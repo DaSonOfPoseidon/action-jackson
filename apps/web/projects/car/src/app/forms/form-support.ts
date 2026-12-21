@@ -52,7 +52,8 @@ export interface FieldInfo {
 }
 
 // The messages each field shows, and the API's last 400. A field shows its own client checks (once it was left, or a submit
-// was tried), else what the API said about it; an edit makes the API's words out of date.
+// was tried), else what the API said about it, else what the page learned from a call of its own (`learned`); an edit makes the
+// API's words out of date.
 export class FormErrors {
   // Set once a submit was tried: from then on every field shows its client error, not only the ones already left.
   private readonly attempted = signal(false);
@@ -65,10 +66,11 @@ export class FormErrors {
     const shown: Record<string, readonly string[]> = {};
     const attempted = this.attempted();
     const server = this.server();
+    const learned = this.learned();
     for (const field of this.fields) {
       const state = field.state();
       const client = attempted || state.touched() ? state.errors().flatMap((error) => (error.message ? [error.message] : [])) : [];
-      const list = client.length > 0 ? client : (server[field.path] ?? []);
+      const list = client.length > 0 ? client : (server[field.path] ?? learned[field.path] ?? []);
       if (list.length > 0) {
         shown[field.path] = list;
       }
@@ -76,9 +78,12 @@ export class FormErrors {
     return shown;
   });
 
+  // `learned` gives the messages the page got from a call of its own (the booking page's length call), by field path. It is read
+  // inside `messages`, so it must come from state the page keeps with the request it answers: it is never cleared by an edit.
   constructor(
     private readonly fields: readonly FieldInfo[],
     private readonly sending: () => boolean,
+    private readonly learned: () => Readonly<Record<string, readonly string[]>> = () => ({}),
   ) {}
 
   text(path: string): string {
@@ -104,11 +109,6 @@ export class FormErrors {
     if (this.server()[path]) {
       this.server.update(({ [path]: _gone, ...rest }) => rest);
     }
-  }
-
-  // A message the page learned itself (the booking page's length call: no such quote), shown on its field until the field is edited.
-  put(path: string, message: string): void {
-    this.server.update((shown) => ({ ...shown, [path]: [message] }));
   }
 
   // The summary entries of the fields that show a message, in the order of the page.

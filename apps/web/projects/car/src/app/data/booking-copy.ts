@@ -35,7 +35,7 @@ export const BOOKING = {
   tooMany: 'Too many requests just now.',
   timesUnavailable: "Open times can't be shown right now.",
   // Next to open times the edge wrote from its snapshot while the PC is down (see QUOTE.snapshotNote in form-copy.ts).
-  snapshotNote: (when: string | null) => `These open times are from our last update${when ? `, ${when},` : ''} because our booking system isn't answering right now.`,
+  snapshotNote: (when: string | null) => `These open times are from our last update${when ? `, ${when},` : ''} because our booking system wasn't answering when we checked.`,
   noTimes: 'No open times in this window.',
   tryLater: ' Try the later days.',
   retry: 'Try again',

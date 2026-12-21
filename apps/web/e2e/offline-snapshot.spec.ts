@@ -22,7 +22,7 @@ import { pageUrl } from './sites';
 
 const BANNER =
   "We can't reach our booking system right now. You can still browse and send us a consultation request, and we'll answer once it's back. Other requests may not go through, so please try again later, or email us at jackson@actionjacksoninstalls.com.";
-const BECAUSE = "because our booking system isn't answering right now.";
+const BECAUSE = "because our booking system wasn't answering when we checked.";
 
 // The edge writes the snapshot's instant as UTC ISO 8601 with 7 fraction digits and a Z.
 const AS_OF = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?Z$/;
