@@ -269,6 +269,32 @@ describe('QuoteDetailPage', () => {
       expect(amounts).toContain('Deposit$20.00');
     });
 
+    it('tags a purchased equipment line and shows what we paid and the fee, for the admin, on a fixed quote', async () => {
+      const { open, root } = await setup();
+      await open(
+        detail({
+          status: 'Approved',
+          editable: false,
+          allowedStatuses: ['Reviewed', 'Rejected', 'Completed'],
+          lines: [line({ id: 'e1', catalogItemId: null, description: 'Camera kit', quantity: 1, unitPrice: 440, lineTotal: 440, unitCost: 400, fee: 40 }), line({ id: 'c1' })],
+          subtotal: 540,
+          total: 540,
+        }),
+      );
+
+      const rows = [...root.querySelectorAll('tbody tr')].map((tr) => tr.textContent!.replace(/\s+/g, ' ').trim());
+      expect(rows[0]).toContain('Camera kit (equipment)');
+      expect(rows[0]).toContain('Our cost $400.00 for one, fee $40.00');
+      expect(rows[0]).toContain('$440.00');
+      // The description and what we paid are one block in one cell (a cell is a flex row on a phone: each child would sit beside the next).
+      const cell = root.querySelector('tbody tr td')!;
+      expect(cell.children).toHaveLength(1);
+      expect(cell.children[0].classList.contains('line-name')).toBe(true);
+      expect(cell.querySelector('.cost')!.parentElement).toBe(cell.children[0]);
+      expect(rows[1]).not.toContain('equipment');
+      expect(rows[1]).not.toContain('Our cost');
+    });
+
     it('says Not priced, never $0.00, for a quote with no lines, and still shows its deposit', async () => {
       const { open, root } = await setup();
       await open(unpriced({ status: 'Rejected', editable: false, allowedStatuses: ['Pending'] }));

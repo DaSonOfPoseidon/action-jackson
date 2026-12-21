@@ -17,7 +17,7 @@ Read before working on invoices or payments.
   `NumberAllocator.NextInvoiceNumberAsync(site, InvoiceRules.NumberYear(now))` in the transaction (`INV-YYYY-NNNN`, per site, the
   year **Chicago's**: 23:30 on 31 December there is still that year, though UTC has moved on), the lines and the subtotal, discount
   percent and total are the quote's stored values **copied, never priced or rounded again**, and the quote's deposit is not copied (it is
-  collected as a payment). The invoice is a Draft with no dates. `GET /api/admin/invoices` is the consultations' list again for
+  collected as a payment), and neither is what we paid for an equipment line (`quote_lines.unit_cost`: the invoice has no such column, and the line is copied at the customer's price). The invoice is a Draft with no dates. `GET /api/admin/invoices` is the consultations' list again for
   invoices (`site`, `status`, `q`: the customer's name or email, the invoice number or the quote number, `%`, `_` and `\` escaped;
   `limit` 1 to 100; `before`, the same cursor text, whose number part may also be an invoice number, each list reading only its own
   kind; the numbers are compared bytewise, `COLLATE "C"`, so their widths never matter), with each item's `paid`, `balance` and

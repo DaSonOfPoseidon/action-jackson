@@ -276,4 +276,111 @@ public class QuoteCustomCalculatorTests
 
         Assert.Equal(Money.Max, result.Total);
     }
+
+    private static CustomEquipmentLine Equipment(decimal cost, decimal quantity = 1m, string description = "Camera kit") =>
+        new(description, quantity, cost);
+
+    [Theory]
+    [InlineData("400", 1, "440.00", "440.00", "40.00")]
+    [InlineData("100", 4, "110.00", "440.00", "40.00")]
+    [InlineData("0.05", 1, "0.06", "0.06", "0.01")]
+    [InlineData("33.33", 3, "36.66", "109.98", "9.99")]
+    [InlineData("0.01", 1, "0.01", "0.01", "0.00")]
+    public void An_equipment_line_has_its_fee_inside_one_unit_price_rounded_once(
+        string cost, int quantity, string unitPrice, string lineTotal, string fee)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+
+        var result = Calculate([Equipment(decimal.Parse(cost, inv), quantity)]);
+
+        var line = Assert.Single(result.Lines);
+        Assert.Null(line.CatalogItemId);
+        Assert.Equal("Camera kit", line.Description);
+        Assert.Equal(quantity, line.Quantity);
+        Assert.Equal(decimal.Parse(unitPrice, inv), line.UnitPrice);
+        Assert.Equal(decimal.Parse(lineTotal, inv), line.LineTotal);
+        Assert.Equal(decimal.Parse(cost, inv), line.UnitCost);
+        Assert.False(line.IsLabor);
+        Assert.Null(line.LaborHours);
+
+        // What the customer sees multiplies out exactly, and the fee is what is left over the cost.
+        Assert.Equal(line.Quantity * line.UnitPrice, line.LineTotal);
+        Assert.Equal(decimal.Parse(fee, inv), QuoteCalculator.EquipmentFee(line));
+        Assert.Equal(decimal.Parse(lineTotal, inv), result.Subtotal);
+    }
+
+    [Fact]
+    public void The_fee_percent_is_ten()
+    {
+        Assert.Equal(10m, QuoteCalculator.EquipmentFeePercent);
+    }
+
+    [Fact]
+    public void Only_an_equipment_line_has_a_cost_and_a_fee()
+    {
+        var result = Calculate([Catalog(10m, 1m), new CustomLaborLine("Survey", 1m), Equipment(10m)]);
+
+        Assert.Null(result.Lines[0].UnitCost);
+        Assert.Null(result.Lines[1].UnitCost);
+        Assert.Null(QuoteCalculator.EquipmentFee(result.Lines[0]));
+        Assert.Null(QuoteCalculator.EquipmentFee(result.Lines[1]));
+        Assert.Equal(10m, result.Lines[2].UnitCost);
+        Assert.Equal(1m, QuoteCalculator.EquipmentFee(result.Lines[2]));
+    }
+
+    [Fact]
+    public void Equipment_prices_without_a_labor_rate()
+    {
+        var result = Calculate([Equipment(400m)], laborRate: null);
+
+        Assert.Equal(440m, result.Total);
+    }
+
+    [Fact]
+    public void Equipment_works_with_catalog_and_labor_lines_and_the_discount_takes_the_whole_subtotal()
+    {
+        // 255 + 100 (2 h at 50) + 440 = 795; 10% off is 715.50.
+        var result = Calculate(
+            [Catalog(85m, 3m), new CustomLaborLine("Survey", 2m), Equipment(400m)],
+            discount: 10m);
+
+        Assert.Equal(795m, result.Subtotal);
+        Assert.Equal(715.50m, result.Total);
+    }
+
+    [Fact]
+    public void Equipment_alone_can_cross_the_drops_deposit_threshold()
+    {
+        // 90 of catalog is under the 100 threshold; the equipment (440) takes it over.
+        var under = Calculate([Catalog(90m, 1m)], kind: QuoteKinds.DropsOnly);
+        var over = Calculate([Catalog(90m, 1m), Equipment(10m)], kind: QuoteKinds.DropsOnly);
+
+        Assert.Equal(0m, under.Deposit);
+        Assert.Equal(20m, over.Deposit);
+    }
+
+    [Fact]
+    public void Equipment_midpoint_rounds_away_from_zero()
+    {
+        // 0.15 x 1.1 = 0.165, which is 0.17 (banker's rounding would give 0.16).
+        var result = Calculate([Equipment(0.15m)]);
+
+        Assert.Equal(0.17m, result.Lines[0].UnitPrice);
+    }
+
+    [Fact]
+    public void Equipment_that_is_over_the_maximum_once_the_fee_is_in_throws()
+    {
+        Assert.Throws<QuoteAmountTooLargeException>(() => Calculate([Equipment(Money.Max)]));
+        Assert.Throws<QuoteAmountTooLargeException>(() => Calculate([Equipment(Money.Max / 2m, 9999m)]));
+    }
+
+    [Fact]
+    public void Equipment_that_fits_with_its_fee_is_accepted()
+    {
+        // 9_090_909_090.90 x 1.1 = 9_999_999_999.99.
+        var result = Calculate([Equipment(9_090_909_090.90m)]);
+
+        Assert.Equal(Money.Max, result.Total);
+    }
 }

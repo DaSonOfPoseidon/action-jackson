@@ -186,6 +186,9 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
     private static JsonObject Labor(string description, decimal hours) =>
         new() { ["labor"] = new JsonObject { ["description"] = description, ["hours"] = hours } };
 
+    private static JsonObject Equipment(string description, decimal quantity, decimal unitCost) =>
+        new() { ["equipment"] = new JsonObject { ["description"] = description, ["quantity"] = quantity, ["unitCost"] = unitCost } };
+
     private async Task<List<AuditLogEntry>> AuditFor(string number)
     {
         await using var core = database.Core();
@@ -1847,5 +1850,182 @@ public class QuoteAdminTests(SharedAdminHost shared) : IClassFixture<SharedAdmin
         Assert.True(errors.TryGetProperty("lines[0].existingPanel", out _));
         Assert.True(errors.TryGetProperty("lines[1].existingPanel", out _));
         Assert.Empty(await StoredLines(Site.Lan, row.Id));
+    }
+
+    // ---- purchased equipment ----
+
+    [DbFact]
+    public async Task A_calculation_prices_equipment_with_its_fee_inside_and_shows_the_cost_and_the_fee()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token());
+        var camera = await CatalogId(Site.Lan, "CAMERA-INSTALL");
+
+        using var response = await Calculate(
+            session,
+            "lan",
+            row.Number,
+            Priced(0m, Cat(camera, 1m), Labor("Survey", 1m), Equipment("Camera kit", 4m, 100m), Equipment("Cheap part", 3m, 33.33m)));
+
+        var body = await Body(response);
+        // 150 + 50 + 4 x 110 + 3 x 36.66 = 749.98, with no discount.
+        Assert.Equal(749.98m, Number(body, "subtotal"));
+        Assert.Equal(749.98m, Number(body, "total"));
+        var lines = body.GetProperty("lines").EnumerateArray().ToList();
+        Assert.Equal(4, lines.Count);
+        foreach (var other in lines.Take(2))
+        {
+            Assert.Equal(JsonValueKind.Null, other.GetProperty("unitCost").ValueKind);
+            Assert.Equal(JsonValueKind.Null, other.GetProperty("fee").ValueKind);
+        }
+
+        Assert.Equal(JsonValueKind.Null, lines[2].GetProperty("catalogItemId").ValueKind);
+        Assert.False(lines[2].GetProperty("isLabor").GetBoolean());
+        Assert.Equal((4m, 110m, 440m, 100m, 40m), (Number(lines[2], "quantity"), Number(lines[2], "unitPrice"), Number(lines[2], "lineTotal"), Number(lines[2], "unitCost"), Number(lines[2], "fee")));
+        Assert.Equal((3m, 36.66m, 109.98m, 33.33m, 9.99m), (Number(lines[3], "quantity"), Number(lines[3], "unitPrice"), Number(lines[3], "lineTotal"), Number(lines[3], "unitCost"), Number(lines[3], "fee")));
+        Assert.Empty(await StoredLines(Site.Lan, row.Id));
+    }
+
+    [DbFact]
+    public async Task Equipment_alone_can_cross_the_drops_deposit_threshold()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token());
+
+        using var response = await Calculate(session, "lan", row.Number, Priced(0m, Equipment("Camera kit", 1m, 400m)));
+
+        var body = await Body(response);
+        Assert.Equal(440m, Number(body, "total"));
+        Assert.Equal(20m, Number(body, "deposit"));
+    }
+
+    [DbFact]
+    public async Task A_save_stores_the_cost_and_the_detail_reads_it_back_with_the_fee_and_a_resave_keeps_it()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token(), lines: 1);
+
+        using var response = await Put(session, "lan", row.Number, Save("Pending", 10m, Base, Equipment("Camera kit", 1m, 400m), Labor("Install", 2m)));
+
+        var body = await Body(response);
+        // 440 + 100 = 540, less 10% is 486.
+        Assert.Equal(540m, Number(body, "subtotal"));
+        Assert.Equal(486m, Number(body, "total"));
+        var stored = await StoredLines(Site.Lan, row.Id);
+        Assert.Equal((400m, 440m, 440m, false), (stored[0].UnitCost, stored[0].UnitPrice, stored[0].LineTotal, stored[0].IsLabor));
+        Assert.Null(stored[0].CatalogItemId);
+        Assert.Null(stored[1].UnitCost);
+
+        var detail = await Body(await session.Get(Path("lan", row.Number)));
+        var first = detail.GetProperty("lines")[0];
+        Assert.Equal((400m, 40m, 440m), (Number(first, "unitCost"), Number(first, "fee"), Number(first, "unitPrice")));
+        Assert.False(first.GetProperty("existingPanel").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("lines")[1].GetProperty("unitCost").ValueKind);
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("lines")[1].GetProperty("fee").ValueKind);
+
+        // Edit the quote (a new discount) and save it again with the same equipment: the cost survives.
+        var version = detail.GetProperty("updatedAt").GetDateTimeOffset();
+        using var again = await Put(session, "lan", row.Number, Save("Pending", 0m, version, Equipment("Camera kit", 1m, 400m)));
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Equal([400m], (await StoredLines(Site.Lan, row.Id)).Select(l => l.UnitCost));
+    }
+
+    [DbFact]
+    public async Task Replacing_an_equipment_line_by_labor_leaves_no_cost_behind()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token());
+        var saved = await Body(await Put(session, "lan", row.Number, Save("Pending", 0m, Base, Equipment("Camera kit", 1m, 400m))));
+        var version = saved.GetProperty("updatedAt").GetDateTimeOffset();
+
+        using var response = await Put(session, "lan", row.Number, Save("Pending", 0m, version, Labor("Camera kit", 1m)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = Assert.Single(await StoredLines(Site.Lan, row.Id));
+        Assert.True(stored.IsLabor);
+        Assert.Null(stored.UnitCost);
+    }
+
+    [DbFact]
+    public async Task Equipment_over_the_maximum_once_the_fee_is_in_is_a_400_and_never_a_server_error()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token());
+
+        using var calculated = await Calculate(session, "lan", row.Number, Priced(0m, Equipment("Gold", 1m, 9999999999.99m)));
+        using var saved = await Put(session, "lan", row.Number, Save("Pending", 0m, Base, Equipment("Gold", 1m, 9999999999.99m)));
+
+        foreach (var response in new[] { calculated, saved })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.True((await AdminSession.Json(response)).GetProperty("errors").TryGetProperty("lines", out _));
+        }
+
+        Assert.Empty(await StoredLines(Site.Lan, row.Id));
+    }
+
+    [DbFact]
+    public async Task Equipment_with_a_bad_quantity_or_cost_is_a_400_on_that_field()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token());
+
+        using var response = await Put(
+            session,
+            "lan",
+            row.Number,
+            Save("Pending", 0m, Base, Equipment("Kit", 1.5m, 10m), Equipment("Kit", 1m, 0.001m), Equipment(" ", 1m, 10m)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = (await AdminSession.Json(response)).GetProperty("errors");
+        Assert.True(errors.TryGetProperty("lines[0].equipment.quantity", out _));
+        Assert.True(errors.TryGetProperty("lines[1].equipment.unitCost", out _));
+        Assert.True(errors.TryGetProperty("lines[2].equipment.description", out _));
+        Assert.Empty(await StoredLines(Site.Lan, row.Id));
+    }
+
+    [DbFact]
+    public async Task A_line_of_two_kinds_is_a_400_naming_the_three()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Lan, Token());
+        var both = Equipment("Kit", 1m, 10m);
+        both["labor"] = new JsonObject { ["description"] = "x", ["hours"] = 1m };
+
+        using var response = await Put(session, "lan", row.Number, Save("Pending", 0m, Base, both));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = (await AdminSession.Json(response)).GetProperty("errors");
+        Assert.Contains("equipment with a cost", errors.GetProperty("lines[0]")[0].GetString(), StringComparison.Ordinal);
+    }
+
+    [DbFact]
+    public async Task An_equipment_line_on_a_car_quote_is_a_400_for_the_calculation_and_the_save_and_writes_nothing()
+    {
+        var (session, _) = await SignedIn();
+        var row = await Seed(Site.Car, Token(), kind: QuoteKinds.CarInstall);
+
+        using var calculated = await Calculate(session, "car", row.Number, Priced(0m, Equipment("Head unit", 1m, 200m)));
+        using var saved = await Put(session, "car", row.Number, Save("Pending", 0m, Base, Equipment("Head unit", 1m, 200m)));
+
+        foreach (var response in new[] { calculated, saved })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.True((await AdminSession.Json(response)).GetProperty("errors").TryGetProperty("lines[0].equipment", out _));
+        }
+
+        Assert.Empty(await StoredLines(Site.Car, row.Id));
+    }
+
+    [DbFact]
+    public async Task The_builder_answers_the_fee_percent_for_lan_and_none_for_car()
+    {
+        var (session, _) = await SignedIn();
+
+        var lan = await Body(await session.Get("/api/admin/lan/quotes/builder"));
+        var car = await Body(await session.Get("/api/admin/car/quotes/builder"));
+
+        Assert.Equal(10m, Number(lan, "equipmentFeePercent"));
+        Assert.Equal(JsonValueKind.Null, car.GetProperty("equipmentFeePercent").ValueKind);
     }
 }

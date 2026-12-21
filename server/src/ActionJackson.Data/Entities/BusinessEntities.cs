@@ -221,6 +221,10 @@ public class QuoteLine
     // numeric(6,2)
     public decimal? LaborHours { get; set; }
     public int SortOrder { get; set; }
+
+    // What we paid for one unit of purchased equipment, numeric(12,2). Null on every other line (catalog and labor).
+    // The line's price has the acquisition fee inside it; the fee itself is never stored. An invoice does not copy this.
+    public decimal? UnitCost { get; set; }
 }
 
 public class Invoice : IHasUpdatedAt

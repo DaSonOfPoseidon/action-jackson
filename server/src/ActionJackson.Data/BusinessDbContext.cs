@@ -145,6 +145,11 @@ public abstract class BusinessDbContext : DbContext
             e.Property(x => x.Quantity).HasPrecision(10, 2);
             e.Property(x => x.LaborHours).HasPrecision(6, 2);
             e.HasOne<CatalogItem>().WithMany().HasForeignKey(x => x.CatalogItemId).OnDelete(DeleteBehavior.SetNull);
+
+            // A cost belongs to a purchased equipment line only: no catalog item, not labor, and over 0.
+            e.ToTable(t => t.HasCheckConstraint(
+                "ck_quote_lines_unit_cost",
+                "unit_cost IS NULL OR (unit_cost > 0 AND NOT is_labor AND catalog_item_id IS NULL)"));
         });
 
         modelBuilder.Entity<Invoice>(e =>

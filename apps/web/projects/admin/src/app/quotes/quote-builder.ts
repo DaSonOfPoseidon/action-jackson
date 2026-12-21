@@ -35,11 +35,13 @@ export const CALCULATE_DELAY = new InjectionToken<number>('calculate delay in ms
 interface DraftLine {
   // Stable for the life of the row, so a field's id does not move when lines are reordered.
   readonly key: number;
-  readonly kind: 'catalog' | 'labor';
+  readonly kind: 'catalog' | 'labor' | 'equipment';
   readonly itemId: string;
   readonly quantity: string;
   readonly description: string;
   readonly hours: string;
+  // Purchased equipment: what we pay for one, as typed (the description and the quantity are the fields above).
+  readonly cost: string;
   // A media panel the customer already has: it is priced at no charge. Only meaningful for an item the API says can be one.
   readonly existing: boolean;
   // The description a stored catalog line had when its item can no longer be chosen: the admin picks another.
@@ -49,11 +51,14 @@ interface DraftLine {
 // A plain number as typed: digits, and decimals after a point.
 const NUMBER = /^\d+(\.\d+)?$/;
 
+// A whole number as typed (purchased equipment is counted in whole units).
+const WHOLE = /^\d+$/;
+
 // How the builder stands with the API's price for what is typed now. There is never a price on the page for inputs the API
 // has not answered: while one is waited for, or could not be had, the panel says so instead of showing an older answer or $0.
 type PriceState = 'incomplete' | 'waiting' | 'ready' | 'invalid' | 'offline' | 'rate-limited' | 'failed';
 
-// The builder of a quote (shown when the API says the quote is editable): catalog lines and labor lines, in order, and a
+// The builder of a quote (shown when the API says the quote is editable): catalog lines, labor lines and purchased equipment lines, in order, and a
 // discount. It re-prices an existing quote and never makes one. Every amount on it is an API answer (the calculate call, then the
 // save's detail): the price is asked for 500 ms after the last change, one call per settled change, and an answer for older
 // inputs is dropped. A save replaces the whole set of lines; the API refuses it (409) if the quote changed since it was opened.
@@ -91,7 +96,7 @@ type PriceState = 'incomplete' | 'waiting' | 'ready' | 'invalid' | 'offline' | '
               @for (row of draft(); track row.key; let i = $index; let first = $first; let last = $last) {
                 <li class="line">
                   <div class="line-head">
-                    <h3 class="line-title">Line {{ i + 1 }}: {{ row.kind === 'labor' ? 'Labor' : 'Catalog item' }}</h3>
+                    <h3 class="line-title">Line {{ i + 1 }}: {{ kindTitle(row.kind) }}</h3>
                     <div class="line-tools">
                       <button type="button" class="btn btn-quiet small" [disabled]="first || saving()" [attr.aria-label]="'Move line ' + (i + 1) + ' up'" (click)="move(i, -1)">Up</button>
                       <button type="button" class="btn btn-quiet small" [disabled]="last || saving()" [attr.aria-label]="'Move line ' + (i + 1) + ' down'" (click)="move(i, 1)">Down</button>
@@ -170,6 +175,84 @@ type PriceState = 'incomplete' | 'waiting' | 'ready' | 'invalid' | 'offline' | '
                         }
                       }
                     }
+                  } @else if (row.kind === 'equipment') {
+                    <div class="fields equipment-fields">
+                      <div class="field grow">
+                        <label [for]="'line-' + row.key + '-description'">What we are buying</label>
+                        <input
+                          class="input"
+                          type="text"
+                          autocomplete="off"
+                          [attr.maxlength]="descriptionMax"
+                          [id]="'line-' + row.key + '-description'"
+                          [value]="row.description"
+                          [attr.aria-invalid]="invalid('lines[' + i + '].equipment.description')"
+                          [attr.aria-describedby]="describedBy('lines[' + i + '].equipment.description', 'line-' + row.key + '-description-error')"
+                          (input)="edit(i, { description: $any($event.target).value })"
+                        />
+                        @if (lineMessages('lines[' + i + '].equipment.description'); as messages) {
+                          @if (messages.length > 0) {
+                            <p class="field-error" [id]="'line-' + row.key + '-description-error'"><span class="sr-only">Error: </span>{{ messages.join(' ') }}</p>
+                          }
+                        }
+                      </div>
+                      <div class="field small-field">
+                        <label [for]="'line-' + row.key + '-quantity'">Quantity</label>
+                        <input
+                          class="input num"
+                          type="text"
+                          inputmode="numeric"
+                          autocomplete="off"
+                          [id]="'line-' + row.key + '-quantity'"
+                          [value]="row.quantity"
+                          [attr.aria-invalid]="invalid('lines[' + i + '].equipment.quantity') ?? (badWhole(row.quantity) ? 'true' : null)"
+                          [attr.aria-describedby]="describedBy('lines[' + i + '].equipment.quantity', 'line-' + row.key + '-quantity-error')"
+                          (input)="edit(i, { quantity: $any($event.target).value })"
+                        />
+                        @if (badWhole(row.quantity)) {
+                          <p class="field-error"><span class="sr-only">Error: </span>Enter a whole number, such as 2.</p>
+                        }
+                        @if (lineMessages('lines[' + i + '].equipment.quantity'); as messages) {
+                          @if (messages.length > 0) {
+                            <p class="field-error" [id]="'line-' + row.key + '-quantity-error'"><span class="sr-only">Error: </span>{{ messages.join(' ') }}</p>
+                          }
+                        }
+                      </div>
+                      <div class="field small-field">
+                        <label [for]="'line-' + row.key + '-cost'">Our cost for one</label>
+                        <input
+                          class="input num"
+                          type="text"
+                          inputmode="decimal"
+                          autocomplete="off"
+                          [id]="'line-' + row.key + '-cost'"
+                          [value]="row.cost"
+                          [attr.aria-invalid]="invalid('lines[' + i + '].equipment.unitCost') ?? (badNumber(row.cost) ? 'true' : null)"
+                          [attr.aria-describedby]="describedBy('lines[' + i + '].equipment.unitCost', 'line-' + row.key + '-cost-error')"
+                          (input)="edit(i, { cost: $any($event.target).value })"
+                        />
+                        @if (badNumber(row.cost)) {
+                          <p class="field-error"><span class="sr-only">Error: </span>Enter a number, such as 400 or 12.50.</p>
+                        }
+                        @if (lineMessages('lines[' + i + '].equipment.unitCost'); as messages) {
+                          @if (messages.length > 0) {
+                            <p class="field-error" [id]="'line-' + row.key + '-cost-error'"><span class="sr-only">Error: </span>{{ messages.join(' ') }}</p>
+                          }
+                        }
+                      </div>
+                      <p class="amount num" aria-live="polite">{{ amountText(i) }}</p>
+                    </div>
+                    @if (info().equipmentFeePercent !== null) {
+                      <p class="hint">The customer's price includes our {{ percent(info().equipmentFeePercent!) }} acquisition and stocking fee. They see one price for the line.</p>
+                    }
+                    @if (costText(i); as cost) {
+                      <p class="hint">{{ cost }}</p>
+                    }
+                    @if (lineMessages('lines[' + i + '].equipment'); as messages) {
+                      @if (messages.length > 0) {
+                        <p class="field-error"><span class="sr-only">Error: </span>{{ messages.join(' ') }}</p>
+                      }
+                    }
                   } @else {
                     <div class="fields">
                       <div class="field grow">
@@ -232,6 +315,9 @@ type PriceState = 'incomplete' | 'waiting' | 'ready' | 'invalid' | 'offline' | '
           <div class="adders">
             <button type="button" class="btn btn-quiet" [disabled]="draft().length >= maxLines || saving()" (click)="add('catalog')">Add a catalog line</button>
             <button type="button" class="btn btn-quiet" [disabled]="draft().length >= maxLines || saving() || info().laborRate === null" (click)="add('labor')">Add a labor line</button>
+            @if (info().equipmentFeePercent !== null) {
+              <button type="button" class="btn btn-quiet" [disabled]="draft().length >= maxLines || saving()" (click)="add('equipment')">Add purchased equipment</button>
+            }
           </div>
           @if (info().laborRate === null) {
             <p class="hint">The labor rate is not set for this site, so labor lines can't be added.</p>
@@ -328,7 +414,7 @@ export class QuoteBuilder {
 
   protected readonly infoState = signal<'loading' | 'ready' | 'failed'>('loading');
   protected readonly infoStatus = signal<AdminStatusState>({ kind: 'idle' });
-  private readonly infoValue = signal<BuilderInfo>({ laborRate: null, items: [] });
+  private readonly infoValue = signal<BuilderInfo>({ laborRate: null, items: [], equipmentFeePercent: null });
   protected readonly info = this.infoValue.asReadonly();
 
   protected readonly draft = signal<readonly DraftLine[]>([]);
@@ -370,6 +456,11 @@ export class QuoteBuilder {
         }
         const quantity = Number(row.quantity.trim());
         lines.push(this.canBeExisting(row) && row.existing ? { catalogItemId: row.itemId, quantity, existingPanel: true } : { catalogItemId: row.itemId, quantity });
+      } else if (row.kind === 'equipment') {
+        if (row.description.trim() === '' || !WHOLE.test(row.quantity.trim()) || !NUMBER.test(row.cost.trim())) {
+          return null;
+        }
+        lines.push({ equipment: { description: row.description.trim(), quantity: Number(row.quantity.trim()), unitCost: Number(row.cost.trim()) } });
       } else {
         if (row.description.trim() === '' || !NUMBER.test(row.hours.trim())) {
           return null;
@@ -381,7 +472,7 @@ export class QuoteBuilder {
   });
 
   private readonly draftKey = computed(() =>
-    JSON.stringify([this.discount().trim(), this.draft().map((row) => [row.kind, row.itemId, row.quantity.trim(), row.description.trim(), row.hours.trim(), this.canBeExisting(row) && row.existing])]),
+    JSON.stringify([this.discount().trim(), this.draft().map((row) => [row.kind, row.itemId, row.quantity.trim(), row.description.trim(), row.hours.trim(), row.cost.trim(), this.canBeExisting(row) && row.existing])]),
   );
   protected readonly dirty = computed(() => {
     const baseline = this.baseline();
@@ -480,6 +571,22 @@ export class QuoteBuilder {
     return stored ? `${formatCount(stored.quantity)} at ${formatMoney(stored.unitPrice)} = ${formatMoney(stored.lineTotal)}` : 'Price not worked out yet';
   }
 
+  // What the line cost us and the fee inside its price, from the API's answer (the saved quote's while nothing has changed).
+  // Empty for a line that is not purchased equipment, and before the answer is there.
+  protected costText(index: number): string {
+    const answer = this.priceState() === 'ready' ? this.calculation() : null;
+    const line: { unitCost: number | null; fee: number | null } | undefined = this.dirty() ? answer?.lines[index] : this.detail().lines[index];
+    return line && line.unitCost !== null && line.fee !== null ? `Our cost ${formatMoney(line.unitCost)} for one, fee ${formatMoney(line.fee)} in the line's price.` : '';
+  }
+
+  protected kindTitle(kind: DraftLine['kind']): string {
+    return kind === 'labor' ? 'Labor' : kind === 'equipment' ? 'Purchased equipment' : 'Catalog item';
+  }
+
+  protected badWhole(text: string): boolean {
+    return text.trim() !== '' && !WHOLE.test(text.trim());
+  }
+
   protected lineMessages(path: string): readonly string[] {
     return this.fieldErrors()[path] ?? [];
   }
@@ -492,11 +599,11 @@ export class QuoteBuilder {
     return this.fieldErrors()[path] ? errorId : null;
   }
 
-  protected add(kind: 'catalog' | 'labor'): void {
+  protected add(kind: DraftLine['kind']): void {
     if (this.draft().length >= MAX_LINES) {
       return;
     }
-    this.draft.update((rows) => [...rows, { key: this.nextKey++, kind, itemId: '', quantity: '1', description: '', hours: '1', existing: false, was: null }]);
+    this.draft.update((rows) => [...rows, { key: this.nextKey++, kind, itemId: '', quantity: '1', description: '', hours: '1', cost: '', existing: false, was: null }]);
     this.touched();
   }
 
@@ -523,7 +630,7 @@ export class QuoteBuilder {
     return row.kind === 'catalog' && this.info().items.some((item) => item.id === row.itemId && item.canBeExistingPanel);
   }
 
-  protected edit(index: number, change: Partial<Pick<DraftLine, 'itemId' | 'quantity' | 'description' | 'hours' | 'existing'>>): void {
+  protected edit(index: number, change: Partial<Pick<DraftLine, 'itemId' | 'quantity' | 'description' | 'hours' | 'cost' | 'existing'>>): void {
     // Another item is another line: the mark is for the panel that was chosen, so a new choice starts without it.
     const reset = change.itemId !== undefined ? { existing: false } : {};
     this.draft.update((rows) => rows.map((row, i) => (i === index ? { ...row, ...change, ...reset, was: change.itemId ? null : row.was } : row)));
@@ -610,7 +717,12 @@ export class QuoteBuilder {
   private resetFrom(detail: QuoteDetail, info: BuilderInfo): void {
     const rows: DraftLine[] = detail.lines.map((line) => {
       if (line.isLabor) {
-        return { key: this.nextKey++, kind: 'labor', itemId: '', quantity: '', description: line.description, hours: String(line.laborHours ?? line.quantity), existing: false, was: null };
+        return { key: this.nextKey++, kind: 'labor', itemId: '', quantity: '', description: line.description, hours: String(line.laborHours ?? line.quantity), cost: '', existing: false, was: null };
+      }
+      // A line with a cost is purchased equipment. A line with no catalog item and no cost is one whose item was deleted: it
+      // is a catalog line with no item chosen, below.
+      if (line.unitCost !== null) {
+        return { key: this.nextKey++, kind: 'equipment', itemId: '', quantity: String(line.quantity), description: line.description, hours: '', cost: String(line.unitCost), existing: false, was: null };
       }
       const offered = line.catalogItemId !== null && info.items.some((item) => item.id === line.catalogItemId);
       return {
@@ -620,6 +732,7 @@ export class QuoteBuilder {
         quantity: String(line.quantity),
         description: '',
         hours: '',
+        cost: '',
         existing: offered && line.existingPanel,
         was: offered ? null : line.description,
       };
@@ -728,7 +841,12 @@ export class QuoteBuilder {
       case 'existingPanel':
         return { id: `line-${row.key}-existing`, label: `${label} existing panel` };
       case 'labor.description':
+      case 'equipment.description':
         return { id: `line-${row.key}-description`, label: `${label} description` };
+      case 'equipment.quantity':
+        return { id: `line-${row.key}-quantity`, label: `${label} quantity` };
+      case 'equipment.unitCost':
+        return { id: `line-${row.key}-cost`, label: `${label} cost for one` };
       case 'labor.hours':
         return { id: `line-${row.key}-hours`, label: `${label} hours` };
       default:

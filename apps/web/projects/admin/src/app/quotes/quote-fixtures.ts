@@ -31,6 +31,8 @@ export function line(overrides: Partial<QuoteLine> = {}): QuoteLine {
     isLabor: false,
     laborHours: null,
     existingPanel: false,
+    unitCost: null,
+    fee: null,
     ...overrides,
   };
 }
@@ -112,13 +114,14 @@ export function builder(overrides: Partial<BuilderInfo> = {}): BuilderInfo {
       { id: DOORBELL, code: 'DOORBELL-INSTALL', name: 'Doorbell install', category: 'Services', unitLabel: 'per doorbell', price: 50, canBeExistingPanel: false },
       { id: PANEL, code: 'INSTALL-MPANEL', name: 'Media panel install', category: 'Services', unitLabel: 'per panel', price: 100, canBeExistingPanel: true },
     ],
+    equipmentFeePercent: 10,
     ...overrides,
   };
 }
 
 export function calculation(overrides: Partial<Calculation> = {}): Calculation {
   return {
-    lines: [{ catalogItemId: CAMERA, description: 'Camera install', quantity: 2, unitPrice: 50, lineTotal: 100, isLabor: false, laborHours: null }],
+    lines: [{ catalogItemId: CAMERA, description: 'Camera install', quantity: 2, unitPrice: 50, lineTotal: 100, isLabor: false, laborHours: null, unitCost: null, fee: null }],
     discountPercent: 0,
     subtotal: 100,
     total: 100,

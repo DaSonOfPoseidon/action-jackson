@@ -646,6 +646,30 @@ test.describe('the admin sign-in against the real API', () => {
     await expect(page.locator('.totals')).toContainText('Total$250.00');
     await expect(page.locator('li.line').nth(1).getByLabel('What the labor is for')).toHaveValue('Site survey');
 
+    // Purchased equipment: one $400 camera kit is a $440 line (the 10% fee is inside the price), and the admin sees what we paid and
+    // the fee. The percent in the hint is the API's.
+    await page.getByRole('button', { name: 'Add purchased equipment' }).click();
+    const third = page.locator('li.line').nth(2);
+    await expect(third).toContainText("The customer's price includes our 10% acquisition and stocking fee.");
+    await third.getByLabel('What we are buying').fill('Camera kit');
+    await third.getByLabel('Quantity').fill('1');
+    await third.getByLabel('Our cost for one').fill('400');
+    // 250 + 440 = 690.
+    await expect(page.locator('.totals')).toContainText('Total$690.00');
+    await expect(third.locator('.amount')).toHaveText('1 at $440.00 = $440.00');
+    await expect(third).toContainText('Our cost $400.00 for one, fee $40.00');
+    expect(await axeViolations(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Save lines and price' }).click();
+    await expect(page.locator('aj-quote-builder .save-status .confirm')).toHaveText('Saved: the lines and the price.');
+    await page.reload();
+    await expect(page.locator('li.line')).toHaveCount(3);
+    await expect(page.locator('.totals')).toContainText('Total$690.00');
+    const reloaded = page.locator('li.line').nth(2);
+    await expect(reloaded).toContainText('Line 3: Purchased equipment');
+    await expect(reloaded.getByLabel('Our cost for one')).toHaveValue('400');
+    await expect(reloaded.locator('.amount')).toHaveText('1 at $440.00 = $440.00');
+    await expect(reloaded).toContainText('Our cost $400.00 for one, fee $40.00');
+
     // Approving it: the API's allowed moves are offered, and an approved quote's builder is gone, the lines fixed.
     await expect(page.getByLabel('Status').locator('option')).toHaveText(['Pending (current)', 'Reviewed', 'Approved', 'Rejected', 'Completed']);
     await page.getByLabel('Status').selectOption('Approved');
@@ -654,15 +678,17 @@ test.describe('the admin sign-in against the real API', () => {
     await expect(page.locator('.identity')).toContainText('Approved');
     await expect(page.locator('aj-quote-builder')).toHaveCount(0);
     await expect(page.locator('.fixed-note')).toHaveText("This quote is approved, so its lines and price can't be changed.");
-    await expect(page.locator('tbody tr')).toHaveCount(2);
-    await expect(page.locator('.amounts')).toContainText('Total$250.00');
+    await expect(page.locator('tbody tr')).toHaveCount(3);
+    await expect(page.locator('tbody tr').nth(2)).toContainText('Camera kit (equipment)');
+    await expect(page.locator('tbody tr').nth(2)).toContainText('Our cost $400.00 for one, fee $40.00');
+    await expect(page.locator('.amounts')).toContainText('Total$690.00');
     expect(await axeViolations(page)).toEqual([]);
 
     // The mobile width is as clean, and the list now shows the price.
     await page.setViewportSize({ width: 375, height: 700 });
     expect(await axeViolations(page)).toEqual([]);
     await page.goto(url(`/quotes?q=${token}`));
-    await expect(page.locator('tbody tr', { hasText: name })).toContainText('$250.00');
+    await expect(page.locator('tbody tr', { hasText: name })).toContainText('$690.00');
     expect(await axeViolations(page)).toEqual([]);
     expect(await watched.problems(EXPECTED_FAILURES)).toEqual([]);
   });

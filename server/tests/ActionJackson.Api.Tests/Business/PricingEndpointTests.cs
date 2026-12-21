@@ -67,6 +67,10 @@ public class PricingEndpointTests(TestDatabase database) : IClassFixture<TestDat
         Assert.DoesNotContain("catalogItemId", raw, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("\"id\"", raw, StringComparison.OrdinalIgnoreCase);
 
+        // What we pay for equipment and the fee in its price are the admin's: the public answer has neither.
+        Assert.DoesNotContain("\"unitCost\"", raw, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"fee\"", raw, StringComparison.OrdinalIgnoreCase);
+
         Assert.Equal(quotesBefore, await lan.Quotes.CountAsync());
         Assert.Equal(customersBefore, await lan.Customers.CountAsync());
     }

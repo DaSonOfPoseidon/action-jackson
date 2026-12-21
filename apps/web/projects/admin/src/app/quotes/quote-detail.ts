@@ -196,10 +196,16 @@ const NOT_GIVEN = 'Not given';
                       @for (line of d.lines; track line.id) {
                         <tr>
                           <td>
-                            {{ line.description }}
-                            @if (line.isLabor) {
-                              <span class="muted"> (labor)</span>
-                            }
+                            <div class="line-name">
+                              {{ line.description }}
+                              @if (line.isLabor) {
+                                <span class="muted"> (labor)</span>
+                              }
+                              @if (line.unitCost !== null && line.fee !== null) {
+                                <span class="muted"> (equipment)</span>
+                                <span class="cost muted">Our cost {{ money(line.unitCost) }} for one, fee {{ money(line.fee) }}</span>
+                              }
+                            </div>
                           </td>
                           <td data-label="Quantity" class="num">{{ count(line.quantity) }}</td>
                           <td data-label="Unit price" class="num">{{ money(line.unitPrice) }}</td>
