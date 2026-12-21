@@ -41,7 +41,9 @@ public sealed record QuoteLineView(
     decimal LineTotal,
     bool IsLabor,
     decimal? LaborHours,
-    bool ExistingPanel);
+    bool ExistingPanel,
+    decimal? UnitCost,
+    decimal? Fee);
 
 public sealed record QuoteAppointmentView(Guid Id, DateTimeOffset StartsAt, string Status);
 
@@ -107,12 +109,38 @@ public sealed record QuoteDetail(
 // CanBeExistingPanel: a line of this item may be marked as one the customer already has (Core's rule, PriceCodes).
 public sealed record QuoteBuilderItem(Guid Id, string Code, string Name, string Category, string UnitLabel, decimal Price, bool CanBeExistingPanel);
 
-// What the builder offers: the site's labor rate (null when it has none) and the catalog items that may be lines.
-public sealed record QuoteBuilder(decimal? LaborRate, IReadOnlyList<QuoteBuilderItem> Items);
+// What the builder offers: the site's labor rate (null when it has none), the catalog items that may be lines, and the
+// percent of the fee inside a purchased equipment line (null for a site that does not take equipment lines).
+public sealed record QuoteBuilder(decimal? LaborRate, IReadOnlyList<QuoteBuilderItem> Items, decimal? EquipmentFeePercent);
+
+// A priced line of the calculate answer. UnitCost and Fee (what we paid for one, and the fee left inside the line's price)
+// are set on a purchased equipment line only.
+public sealed record QuoteCalculatedLineView(
+    Guid? CatalogItemId,
+    string Description,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal LineTotal,
+    bool IsLabor,
+    decimal? LaborHours,
+    decimal? UnitCost,
+    decimal? Fee)
+{
+    public static QuoteCalculatedLineView From(CustomCalculatedLine line) => new(
+        line.CatalogItemId,
+        line.Description,
+        line.Quantity,
+        line.UnitPrice,
+        line.LineTotal,
+        line.IsLabor,
+        line.LaborHours,
+        line.UnitCost,
+        QuoteCalculator.EquipmentFee(line));
+}
 
 // The answer of the calculate endpoint: every amount a save would store, and nothing written.
 public sealed record QuoteCalculationView(
-    IReadOnlyList<CustomCalculatedLine> Lines,
+    IReadOnlyList<QuoteCalculatedLineView> Lines,
     decimal DiscountPercent,
     decimal Subtotal,
     decimal Total,
@@ -238,7 +266,8 @@ public sealed partial class QuoteAdmin(
                         entry.Item.UnitLabel,
                         entry.Item.Price,
                         PriceCodes.CanBeExistingPanel(entry.Item.Code))),
-            ]));
+            ],
+            TakesEquipment(parsedSite) ? QuoteCalculator.EquipmentFeePercent : null));
     }
 
     // Prices a set of lines for a quote and writes nothing.
@@ -275,7 +304,7 @@ public sealed partial class QuoteAdmin(
 
         var calculation = prepared!.Calculation;
         return Results.Json(new QuoteCalculationView(
-            calculation.Lines,
+            [.. calculation.Lines.Select(QuoteCalculatedLineView.From)],
             calculation.DiscountPercent,
             calculation.Subtotal,
             calculation.Total,
@@ -423,6 +452,7 @@ public sealed partial class QuoteAdmin(
                 LineTotal = line.LineTotal,
                 IsLabor = line.IsLabor,
                 LaborHours = line.LaborHours,
+                UnitCost = line.UnitCost,
                 SortOrder = i,
             });
         }
@@ -536,7 +566,7 @@ public sealed partial class QuoteAdmin(
 
         var catalog = (await LoadItemsAsync(db, cancellationToken)).ToDictionary(entry => entry.Item.Id, entry => entry.Item);
         var rate = await LaborRateAsync(site, cancellationToken);
-        var errors = QuoteLinesValidator.Validate(input, catalog, rate, requireVersion, out var request);
+        var errors = QuoteLinesValidator.Validate(input, catalog, rate, requireVersion, TakesEquipment(site), out var request);
         if (!errors.IsValid)
         {
             return (Results.ValidationProblem(errors.ToDictionary()), null);
@@ -567,6 +597,9 @@ public sealed partial class QuoteAdmin(
                 null);
         }
     }
+
+    // Purchased equipment, with the fee inside its price, is a lan promise: car's pages make none.
+    private static bool TakesEquipment(Site site) => site == Site.Lan;
 
     // Every catalog item of the site, with its position, for the builder's list and for checking a line.
     private static async Task<List<(BuilderItem Item, int SortOrder)>> LoadItemsAsync(BusinessDbContext db, CancellationToken cancellationToken)
@@ -740,7 +773,9 @@ public sealed partial class QuoteAdmin(
                     line.LaborHours,
                     !line.IsLabor
                         && line.CatalogItemId is { } itemId
-                        && QuoteCalculator.IsExistingPanelLine(codes.GetValueOrDefault(itemId), line.UnitPrice))),
+                        && QuoteCalculator.IsExistingPanelLine(codes.GetValueOrDefault(itemId), line.UnitPrice),
+                    line.UnitCost,
+                    line.UnitCost is { } cost ? QuoteCalculator.EquipmentFee(line.Quantity, cost, line.LineTotal) : null)),
             ],
             row.Subtotal,
             row.DiscountPercent,

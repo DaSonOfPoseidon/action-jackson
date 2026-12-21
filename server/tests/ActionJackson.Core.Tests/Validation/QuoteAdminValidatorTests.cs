@@ -191,13 +191,18 @@ public class QuoteAdminValidatorTests
         decimal? laborRate = 50m,
         string? expectedStatus = "Pending",
         bool withVersion = true,
-        bool requireVersion = true) =>
+        bool requireVersion = true,
+        bool allowEquipment = true) =>
         QuoteLinesValidator.Validate(
             new QuoteLinesInput(expectedStatus, withVersion ? Moment : null, discount, lines),
             Catalog,
             laborRate,
             requireVersion,
+            allowEquipment,
             out request);
+
+    private static QuoteLineInput Equipment(string? description, decimal? quantity, decimal? unitCost) =>
+        new(null, null, null, Equipment: new QuoteEquipmentInput(description, quantity, unitCost));
 
     [Fact]
     public void A_catalog_line_and_a_labor_line_are_read_in_order()
@@ -449,6 +454,120 @@ public class QuoteAdminValidatorTests
     public void Which_items_may_be_put_on_a_quote(string code, CatalogUnitType unit, bool active, bool lineable)
     {
         Assert.Equal(lineable, Item(Guid.NewGuid(), code, 1m, unit, active).IsLineable);
+    }
+
+    // ---- purchased equipment ----
+
+    [Fact]
+    public void An_equipment_line_is_read_with_a_trimmed_description()
+    {
+        var errors = Lines(out var request, [Cat(CameraId.ToString(), 1m), Equipment("  Camera kit  ", 2m, 400m)]);
+
+        Assert.True(errors.IsValid);
+        Assert.Equal(new CustomEquipmentLine("Camera kit", 2m, 400m), request!.Lines[1]);
+    }
+
+    [Fact]
+    public void Equipment_needs_no_labor_rate()
+    {
+        Assert.True(Lines(out _, [Equipment("Camera kit", 1m, 400m)], laborRate: null).IsValid);
+    }
+
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData("9999", true)]
+    [InlineData("0", false)]
+    [InlineData("-1", false)]
+    [InlineData("1.5", false)]
+    [InlineData("0.5", false)]
+    [InlineData("10000", false)]
+    public void An_equipment_quantity_is_whole_from_1_to_9999(string text, bool valid)
+    {
+        var quantity = decimal.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+
+        var errors = Lines(out _, [Equipment("Camera kit", quantity, 10m)]);
+
+        Assert.Equal(valid, errors.IsValid);
+        if (!valid)
+        {
+            Assert.Equal(["lines[0].equipment.quantity"], errors.Keys);
+        }
+    }
+
+    [Theory]
+    [InlineData("0.01", true)]
+    [InlineData("400", true)]
+    [InlineData("9999999999.99", true)]
+    [InlineData("0", false)]
+    [InlineData("-5", false)]
+    [InlineData("0.001", false)]
+    [InlineData("10.555", false)]
+    [InlineData("10000000000", false)]
+    public void An_equipment_cost_is_over_zero_at_most_the_maximum_with_two_decimals(string text, bool valid)
+    {
+        var cost = decimal.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+
+        var errors = Lines(out _, [Equipment("Camera kit", 1m, cost)]);
+
+        Assert.Equal(valid, errors.IsValid);
+        if (!valid)
+        {
+            Assert.Equal(["lines[0].equipment.unitCost"], errors.Keys);
+        }
+    }
+
+    [Fact]
+    public void A_missing_equipment_quantity_or_cost_is_refused_under_its_own_path()
+    {
+        var errors = Lines(out _, [Equipment("Camera kit", null, null)]);
+
+        Assert.Equal(["lines[0].equipment.quantity", "lines[0].equipment.unitCost"], errors.Keys.Order());
+    }
+
+    [Fact]
+    public void An_equipment_description_is_one_to_200_characters_after_trimming()
+    {
+        Assert.True(Lines(out _, [Equipment(new string('a', 200), 1m, 10m)]).IsValid);
+        Assert.Equal(["lines[0].equipment.description"], Lines(out _, [Equipment(new string('a', 201), 1m, 10m)]).Keys);
+        Assert.Equal(["lines[0].equipment.description"], Lines(out _, [Equipment("   ", 1m, 10m)]).Keys);
+        Assert.Equal(["lines[0].equipment.description"], Lines(out _, [Equipment(null, 1m, 10m)]).Keys);
+        Assert.Equal(["lines[0].equipment.description"], Lines(out _, [Equipment("a\nb", 1m, 10m)]).Keys);
+        Assert.Equal(["lines[0].equipment.description"], Lines(out _, [Equipment("a\0b", 1m, 10m)]).Keys);
+    }
+
+    [Fact]
+    public void An_equipment_line_may_not_be_marked_as_an_existing_panel()
+    {
+        var line = new QuoteLineInput(null, null, null, ExistingPanel: true, Equipment: new QuoteEquipmentInput("Camera kit", 1m, 10m));
+
+        Assert.Equal(["lines[0].existingPanel"], Lines(out _, [line]).Keys);
+    }
+
+    [Fact]
+    public void A_line_with_two_kinds_or_none_is_refused_with_the_three_kinds_named()
+    {
+        var equipmentAndCatalog = new QuoteLineInput(CameraId.ToString(), 1m, null, Equipment: new QuoteEquipmentInput("Kit", 1m, 10m));
+        var equipmentAndLabor = new QuoteLineInput(null, null, new QuoteLaborInput("x", 1m), Equipment: new QuoteEquipmentInput("Kit", 1m, 10m));
+        var neither = new QuoteLineInput(null, null, null);
+
+        var errors = Lines(out _, [equipmentAndCatalog, equipmentAndLabor, neither]);
+
+        Assert.Equal(["lines[0]", "lines[1]", "lines[2]"], errors.Keys.Order());
+        Assert.All(
+            errors.ToDictionary().Values,
+            messages => Assert.Equal(
+                ["Send one of these for each line: a catalog item with a quantity, labor with hours, or equipment with a cost."],
+                messages));
+    }
+
+    [Fact]
+    public void Equipment_is_refused_where_the_site_does_not_take_it()
+    {
+        var errors = Lines(out var request, [Cat(CameraId.ToString(), 1m), Equipment("Camera kit", 1m, 400m)], allowEquipment: false);
+
+        Assert.Equal(["lines[1].equipment"], errors.Keys);
+        Assert.Equal(["Purchased equipment is only for lan quotes."], errors.ToDictionary()["lines[1].equipment"]);
+        Assert.Null(request);
     }
 
     // ---- the labor rate ----

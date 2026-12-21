@@ -178,11 +178,19 @@ public static class LaborRate
 }
 
 // The body of PUT /api/admin/{site}/quotes/{quoteNumber}/lines, and, without the expected fields, of the calculate
-// endpoint. A line is a catalog item with a quantity, or labor with hours (exactly one of the two).
+// endpoint. A line is a catalog item with a quantity, labor with hours, or purchased equipment (exactly one of the three).
 public sealed record QuoteLaborInput(string? Description, decimal? Hours);
 
+// Equipment we buy for the customer: UnitCost is what we pay for one, and the quantity is whole.
+public sealed record QuoteEquipmentInput(string? Description, decimal? Quantity, decimal? UnitCost);
+
 // ExistingPanel is only for a catalog line of the media panel: the customer already has it, so it costs nothing.
-public sealed record QuoteLineInput(string? CatalogItemId, decimal? Quantity, QuoteLaborInput? Labor, bool? ExistingPanel = null);
+public sealed record QuoteLineInput(
+    string? CatalogItemId,
+    decimal? Quantity,
+    QuoteLaborInput? Labor,
+    bool? ExistingPanel = null,
+    QuoteEquipmentInput? Equipment = null);
 
 public sealed record QuoteLinesInput(
     string? ExpectedStatus,
@@ -202,17 +210,22 @@ public static class QuoteLinesValidator
     public const int MaxLines = 100;
     public const int MaxDescriptionLength = 200;
     public const decimal MaxQuantity = 9999.99m;
+    public const decimal MaxEquipmentQuantity = 9999m;
 
     public const string NoLaborRate = "The labor rate is not set.";
+    public const string OneKindOfLine = "Send one of these for each line: a catalog item with a quantity, labor with hours, or equipment with a cost.";
+    public const string EquipmentRefusal = "Purchased equipment is only for lan quotes.";
     public const string ExistingPanelRefusal = "Only a media panel can be marked as one the customer already has.";
 
     // catalog is every item of the quote's own site, by id (never another site's), and laborRate the site's rate
     // (null when it has none). requireVersion is true for a save, which must say which version it is replacing.
+    // allowEquipment is false for a site that does not sell purchased equipment (car): an equipment line is refused there.
     public static ValidationErrors Validate(
         QuoteLinesInput? input,
         IReadOnlyDictionary<Guid, BuilderItem> catalog,
         decimal? laborRate,
         bool requireVersion,
+        bool allowEquipment,
         out QuoteLinesRequest? request)
     {
         ArgumentNullException.ThrowIfNull(catalog);
@@ -268,7 +281,7 @@ public static class QuoteLinesValidator
         {
             for (var i = 0; i < input.Lines.Count; i++)
             {
-                if (CheckLine(errors, $"lines[{i}]", input.Lines[i], catalog, laborRate) is { } line)
+                if (CheckLine(errors, $"lines[{i}]", input.Lines[i], catalog, laborRate, allowEquipment) is { } line)
                 {
                     lines.Add(line);
                 }
@@ -288,22 +301,78 @@ public static class QuoteLinesValidator
         string path,
         QuoteLineInput? line,
         IReadOnlyDictionary<Guid, BuilderItem> catalog,
-        decimal? laborRate)
+        decimal? laborRate,
+        bool allowEquipment)
     {
         if (line is null)
         {
-            errors.Add(path, "Send a catalog item with a quantity, or labor with hours.");
+            errors.Add(path, OneKindOfLine);
             return null;
         }
 
         var isCatalog = line.CatalogItemId is not null || line.Quantity is not null;
-        if (isCatalog == (line.Labor is not null))
+        var kinds = (isCatalog ? 1 : 0) + (line.Labor is not null ? 1 : 0) + (line.Equipment is not null ? 1 : 0);
+        if (kinds != 1)
         {
-            errors.Add(path, "Send a catalog item with a quantity, or labor with hours, not both and not neither.");
+            errors.Add(path, OneKindOfLine);
             return null;
         }
 
+        if (line.Equipment is not null)
+        {
+            return CheckEquipmentLine(errors, path, line, allowEquipment);
+        }
+
         return isCatalog ? CheckCatalogLine(errors, path, line, catalog) : CheckLaborLine(errors, path, line, laborRate);
+    }
+
+    private static CustomLine? CheckEquipmentLine(ValidationErrors errors, string path, QuoteLineInput line, bool allowEquipment)
+    {
+        if (!allowEquipment)
+        {
+            errors.Add($"{path}.equipment", EquipmentRefusal);
+            return null;
+        }
+
+        var equipment = line.Equipment!;
+        if (line.ExistingPanel == true)
+        {
+            errors.Add($"{path}.existingPanel", ExistingPanelRefusal);
+        }
+
+        var description = FieldRules.RequiredLine(errors, $"{path}.equipment.description", equipment.Description, MaxDescriptionLength, "The description");
+
+        decimal? quantity = null;
+        if (equipment.Quantity is not { } sentQuantity)
+        {
+            errors.Add($"{path}.equipment.quantity", "The quantity is required.");
+        }
+        else if (sentQuantity < 1m || sentQuantity > MaxEquipmentQuantity || sentQuantity != decimal.Truncate(sentQuantity))
+        {
+            errors.Add($"{path}.equipment.quantity", "The quantity must be a whole number from 1 to 9999.");
+        }
+        else
+        {
+            quantity = sentQuantity;
+        }
+
+        decimal? cost = null;
+        if (equipment.UnitCost is not { } sentCost)
+        {
+            errors.Add($"{path}.equipment.unitCost", "The cost for one is required.");
+        }
+        else if (sentCost <= 0m || sentCost > Money.Max || !Money.IsCents(sentCost))
+        {
+            errors.Add($"{path}.equipment.unitCost", "The cost for one must be over 0 and at most 9999999999.99, with at most 2 decimals.");
+        }
+        else
+        {
+            cost = sentCost;
+        }
+
+        return description is not null && quantity is { } count && cost is { } paid
+            ? new CustomEquipmentLine(description, count, paid)
+            : null;
     }
 
     private static CustomLine? CheckCatalogLine(

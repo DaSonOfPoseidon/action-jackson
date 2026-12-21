@@ -134,6 +134,25 @@ public class InvoiceConversionTests(SharedAdminHost shared) : InvoiceTestBase(sh
     }
 
     [DbFact]
+    public async Task An_equipment_line_is_invoiced_at_its_price_and_the_cost_is_not_copied_or_shown()
+    {
+        var (session, _) = await SignedIn();
+        var equipment = Line("Camera kit", 1m, 440m);
+        equipment.UnitCost = 400m;
+        var quote = await SeedQuote(Site.Lan, Token(), lines: [equipment]);
+
+        using var response = await Convert(session, "lan", quote.Number, ConvertBody("Approved", quote.UpdatedAt));
+
+        var body = await Ok(response, HttpStatusCode.Created);
+        Assert.Equal(440m, Dec(body, "total"));
+        var line = Assert.Single(body.GetProperty("lines").EnumerateArray());
+        Assert.Equal((1m, 440m, 440m), (Dec(line, "quantity"), Dec(line, "unitPrice"), Dec(line, "lineTotal")));
+        Assert.False(line.GetProperty("isLabor").GetBoolean());
+        Assert.DoesNotContain("\"unitCost\"", body.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"fee\"", body.GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [DbFact]
     public async Task A_priced_whole_home_quote_is_invoiced_too_and_its_deposit_is_not_copied()
     {
         var (session, _) = await SignedIn();
