@@ -518,6 +518,10 @@ describe('BookingForm', () => {
 
       await page.type('bf-quote-number', '1234567');
       expect(page.root.textContent).not.toContain(NO_QUOTE);
+      // The field is left: its own client error shows, not the API's old sentence.
+      page.$('#bf-quote-number').dispatchEvent(new Event('blur'));
+      await page.settle();
+      expect(page.text('#bf-quote-number-error')).toBe('Error: Enter the 8-digit quote number.');
       await page.tick(2000);
       http.expectNone('/api/car/appointments/length');
       expect(page.root.textContent).not.toContain(NO_QUOTE);
