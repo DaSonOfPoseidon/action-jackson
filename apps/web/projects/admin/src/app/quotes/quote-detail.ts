@@ -200,6 +200,10 @@ const NOT_GIVEN = 'Not given';
                             @if (line.isLabor) {
                               <span class="muted"> (labor)</span>
                             }
+                            @if (line.unitCost !== null && line.fee !== null) {
+                              <span class="muted"> (equipment)</span>
+                              <span class="cost muted">Our cost {{ money(line.unitCost) }} for one, fee {{ money(line.fee) }}</span>
+                            }
                           </td>
                           <td data-label="Quantity" class="num">{{ count(line.quantity) }}</td>
                           <td data-label="Unit price" class="num">{{ money(line.unitPrice) }}</td>

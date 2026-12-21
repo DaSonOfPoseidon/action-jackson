@@ -69,6 +69,10 @@ export interface QuoteLine {
   // A media panel the customer already has, listed at no charge: the API says so (the rule is Core's), and the builder keeps it at
   // no charge when it saves the line again.
   readonly existingPanel: boolean;
+  // Purchased equipment only: what we paid for one, and the fee that is inside the line's price (the API's, never worked out here).
+  // Both are null on every other line.
+  readonly unitCost: number | null;
+  readonly fee: number | null;
 }
 
 export interface QuoteAppointment {
@@ -148,6 +152,9 @@ export interface BuilderItem {
 export interface BuilderInfo {
   readonly laborRate: number | null;
   readonly items: readonly BuilderItem[];
+  // The percent of the fee inside a purchased equipment line's price, or null when the site takes no such line (the API says;
+  // the page never writes the number).
+  readonly equipmentFeePercent: number | null;
 }
 
 // A line the API priced: what a save would store.
@@ -159,6 +166,8 @@ export interface CalculatedLine {
   readonly lineTotal: number;
   readonly isLabor: boolean;
   readonly laborHours: number | null;
+  readonly unitCost: number | null;
+  readonly fee: number | null;
 }
 
 export interface Calculation {
@@ -268,6 +277,8 @@ function parseLine(value: unknown): QuoteLine | null {
     isLabor,
     laborHours: whole(value['laborHours']),
     existingPanel: value['existingPanel'] === true,
+    unitCost: whole(value['unitCost']),
+    fee: whole(value['fee']),
   };
 }
 
@@ -400,8 +411,12 @@ export function parseBuilder(body: unknown): BuilderInfo | null {
   if (rate !== null && !isAmount(rate)) {
     return null;
   }
+  const percent = body['equipmentFeePercent'] ?? null;
+  if (percent !== null && !isAmount(percent)) {
+    return null;
+  }
   const items = body['items'].map(parseBuilderItem);
-  return items.includes(null) ? null : { laborRate: rate, items: items as BuilderItem[] };
+  return items.includes(null) ? null : { laborRate: rate, items: items as BuilderItem[], equipmentFeePercent: percent };
 }
 
 function parseCalculatedLine(value: unknown): CalculatedLine | null {
@@ -412,7 +427,17 @@ function parseCalculatedLine(value: unknown): CalculatedLine | null {
   if (typeof description !== 'string' || !isAmount(quantity) || !isAmount(unitPrice) || !isAmount(lineTotal) || typeof isLabor !== 'boolean') {
     return null;
   }
-  return { catalogItemId: text(value['catalogItemId']), description, quantity, unitPrice, lineTotal, isLabor, laborHours: whole(value['laborHours']) };
+  return {
+    catalogItemId: text(value['catalogItemId']),
+    description,
+    quantity,
+    unitPrice,
+    lineTotal,
+    isLabor,
+    laborHours: whole(value['laborHours']),
+    unitCost: whole(value['unitCost']),
+    fee: whole(value['fee']),
+  };
 }
 
 export function parseCalculation(body: unknown): Calculation | null {

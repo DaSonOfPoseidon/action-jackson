@@ -156,7 +156,7 @@ describe('QuoteBuilder', () => {
       expect(totals()).not.toContain('$');
       await priced(
         request,
-        calculation({ lines: [{ catalogItemId: CAMERA, description: 'Camera install', quantity: 3, unitPrice: 50, lineTotal: 150, isLabor: false, laborHours: null }], subtotal: 150, total: 150, deposit: 20 }),
+        calculation({ lines: [{ catalogItemId: CAMERA, description: 'Camera install', quantity: 3, unitPrice: 50, lineTotal: 150, isLabor: false, laborHours: null, unitCost: null, fee: null }], subtotal: 150, total: 150, deposit: 20 }),
       );
 
       expect(totals()).toContain('Total$150.00');
@@ -357,8 +357,138 @@ describe('QuoteBuilder', () => {
 
       const request = http.expectOne(CALCULATE);
       expect(request.request.body).toEqual({ discountPercent: 0, lines: [{ labor: { description: 'Run the cable', hours: 2.5 } }] });
-      await priced(request, calculation({ lines: [{ catalogItemId: null, description: 'Run the cable', quantity: 2.5, unitPrice: 50, lineTotal: 125, isLabor: true, laborHours: 2.5 }], subtotal: 125, total: 125 }));
+      await priced(request, calculation({ lines: [{ catalogItemId: null, description: 'Run the cable', quantity: 2.5, unitPrice: 50, lineTotal: 125, isLabor: true, laborHours: 2.5, unitCost: null, fee: null }], subtotal: 125, total: 125 }));
       expect(rows()[0].querySelector('.amount')!.textContent).toBe('2.5 at $50.00 = $125.00');
+    });
+
+    it('adds purchased equipment, asks for the price with its description, whole quantity and cost, and shows the price, our cost and the fee', async () => {
+      const { open, button, settle, fill, rows, description, quantity, http, root, priced } = await setup(unpriced());
+      await open();
+
+      button('Add purchased equipment').click();
+      await settle();
+      expect(rows()[0].textContent).toContain('Line 1: Purchased equipment');
+      // The percent is the API's, said in the hint, and the customer is told to see one price.
+      expect(rows()[0].textContent).toContain("The customer's price includes our 10% acquisition and stocking fee.");
+      const cost = rows()[0].querySelector<HTMLInputElement>('input[id$="-cost"]')!;
+      expect(rows()[0].querySelector('label[for="' + cost.id + '"]')!.textContent).toBe('Our cost for one');
+      await fill(description(0), '  Camera kit  ');
+      await fill(quantity(0), '1');
+      http.expectNone(CALCULATE);
+      await fill(cost, '400');
+
+      const request = http.expectOne(CALCULATE);
+      expect(request.request.body).toEqual({ discountPercent: 0, lines: [{ equipment: { description: 'Camera kit', quantity: 1, unitCost: 400 } }] });
+      await priced(
+        request,
+        calculation({
+          lines: [{ catalogItemId: null, description: 'Camera kit', quantity: 1, unitPrice: 440, lineTotal: 440, isLabor: false, laborHours: null, unitCost: 400, fee: 40 }],
+          subtotal: 440,
+          total: 440,
+          deposit: 20,
+        }),
+      );
+      expect(rows()[0].querySelector('.amount')!.textContent).toBe('1 at $440.00 = $440.00');
+      expect(rows()[0].textContent).toContain('Our cost $400.00 for one, fee $40.00');
+      expect(root.querySelector('.totals')!.textContent).toContain('Total$440.00');
+    });
+
+    it('does not ask for a price while the equipment quantity is not whole, and says so', async () => {
+      const { open, button, settle, fill, rows, description, quantity, http } = await setup(unpriced());
+      await open();
+      button('Add purchased equipment').click();
+      await settle();
+      const cost = rows()[0].querySelector<HTMLInputElement>('input[id$="-cost"]')!;
+      await fill(description(0), 'Camera kit');
+      await fill(quantity(0), '1.5');
+      await fill(cost, '400');
+
+      http.expectNone(CALCULATE);
+      expect(rows()[0].textContent).toContain('Enter a whole number, such as 2.');
+      expect(quantity(0).getAttribute('aria-invalid')).toBe('true');
+    });
+
+    it('offers no equipment line when the API gives no fee percent (a site without them)', async () => {
+      const { open, root } = await setup(detail(), builder({ equipmentFeePercent: null }));
+      await open();
+
+      expect([...root.querySelectorAll('button')].some((b) => b.textContent!.includes('purchased equipment'))).toBe(false);
+    });
+
+    it('loads a saved equipment line as equipment with its cost, and sends it back with the cost when it is changed', async () => {
+      const saved = detail({
+        lines: [line({ id: 'e1', catalogItemId: null, description: 'Camera kit', quantity: 4, unitPrice: 110, lineTotal: 440, unitCost: 100, fee: 40 })],
+        subtotal: 440,
+        total: 440,
+      });
+      const { open, rows, description, quantity, http, fill } = await setup(saved);
+      await open();
+
+      expect(rows()[0].textContent).toContain('Line 1: Purchased equipment');
+      expect(description(0).value).toBe('Camera kit');
+      expect(quantity(0).value).toBe('4');
+      expect(rows()[0].querySelector<HTMLInputElement>('input[id$="-cost"]')!.value).toBe('100');
+      expect(rows()[0].textContent).toContain('Our cost $100.00 for one, fee $40.00');
+
+      await fill(quantity(0), '5');
+      expect(http.expectOne(CALCULATE).request.body).toEqual({
+        discountPercent: 0,
+        lines: [{ equipment: { description: 'Camera kit', quantity: 5, unitCost: 100 } }],
+      });
+    });
+
+    it('loads a line with no item and no cost as a catalog line whose item is gone, not as equipment', async () => {
+      const gone = detail({ lines: [line({ id: 'g1', catalogItemId: null, description: 'Gone item', quantity: 1, unitPrice: 10, lineTotal: 10 })], subtotal: 10, total: 10 });
+      const { open, rows } = await setup(gone);
+      await open();
+
+      expect(rows()[0].textContent).toContain('Line 1: Catalog item');
+      expect(rows()[0].textContent).toContain('This line was "Gone item"');
+    });
+
+    it('moves and removes an equipment line like any other, and keeps its cost with it', async () => {
+      const saved = detail({
+        lines: [line({ id: 'c1' }), line({ id: 'e1', catalogItemId: null, description: 'Camera kit', quantity: 1, unitPrice: 440, lineTotal: 440, unitCost: 400, fee: 40 })],
+        subtotal: 540,
+        total: 540,
+      });
+      const { open, rows, settle, root, http } = await setup(saved);
+      await open();
+
+      [...rows()[1].querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Up')!.click();
+      await settle();
+      expect(rows()[0].textContent).toContain('Purchased equipment');
+      expect(rows()[0].querySelector<HTMLInputElement>('input[id$="-cost"]')!.value).toBe('400');
+      expect(rows()[1].textContent).toContain('Catalog item');
+
+      [...rows()[0].querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Remove')!.click();
+      await settle();
+      expect(rows()).toHaveLength(1);
+      expect(root.textContent).not.toContain('Purchased equipment');
+      for (const request of http.match(CALCULATE)) {
+        request.flush(calculation());
+      }
+    });
+
+    it('shows a 400 about an equipment field next to that field, and links it from the summary', async () => {
+      const { open, button, settle, fill, rows, description, quantity, http, priced, root } = await setup(unpriced());
+      await open();
+      button('Add purchased equipment').click();
+      await settle();
+      const cost = rows()[0].querySelector<HTMLInputElement>('input[id$="-cost"]')!;
+      await fill(description(0), 'Kit');
+      await fill(quantity(0), '1');
+      await fill(cost, '0');
+      await priced(http.expectOne(CALCULATE), calculation());
+      button('Save lines and price').click();
+      await settle();
+
+      http.expectOne(LINES).flush(problem(400, { errors: { 'lines[0].equipment.unitCost': ['The cost for one must be over 0.'] } }), { status: 400, statusText: 'Bad Request' });
+      await settle();
+
+      expect(rows()[0].textContent).toContain('The cost for one must be over 0.');
+      expect(cost.getAttribute('aria-invalid')).toBe('true');
+      expect(root.querySelector(`a[href="#${cost.id}"]`)).not.toBeNull();
     });
 
     it('cannot add a labor line when the site has no labor rate, and says why', async () => {
@@ -470,7 +600,7 @@ describe('QuoteBuilder', () => {
       await fill(quantity(0), '2');
       const request = http.expectOne(CALCULATE);
       expect(request.request.body).toEqual({ discountPercent: 0, lines: [{ catalogItemId: PANEL, quantity: 2, existingPanel: true }] });
-      await priced(request, calculation({ lines: [{ catalogItemId: PANEL, description: 'Media panel install (existing panel)', quantity: 2, unitPrice: 0, lineTotal: 0, isLabor: false, laborHours: null }], subtotal: 0, total: 0 }));
+      await priced(request, calculation({ lines: [{ catalogItemId: PANEL, description: 'Media panel install (existing panel)', quantity: 2, unitPrice: 0, lineTotal: 0, isLabor: false, laborHours: null, unitCost: null, fee: null }], subtotal: 0, total: 0 }));
       button('Save lines and price').click();
       await settle();
       expect(http.expectOne(LINES).request.body.lines).toEqual([{ catalogItemId: PANEL, quantity: 2, existingPanel: true }]);

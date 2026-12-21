@@ -173,6 +173,27 @@ describe('parseBuilder and parseCalculation', () => {
     expect(parseQuoteDetail(withoutMark)!.lines.map((l) => l.existingPanel)).toEqual([false, false]);
   });
 
+  it('reads the fee percent of equipment lines, none for a site without them, and refuses one that is not a number', () => {
+    expect(parseBuilder(builder())!.equipmentFeePercent).toBe(10);
+    expect(parseBuilder({ ...builder(), equipmentFeePercent: null })!.equipmentFeePercent).toBeNull();
+    const { equipmentFeePercent: _ignored, ...older } = builder();
+    expect(parseBuilder(older)!.equipmentFeePercent).toBeNull();
+    expect(parseBuilder({ ...builder(), equipmentFeePercent: '10' })).toBeNull();
+  });
+
+  it('reads the cost and the fee of an equipment line, and none on any other line', () => {
+    const body = detail({ lines: [line({ id: 'a', catalogItemId: null, description: 'Camera kit', quantity: 1, unitPrice: 440, lineTotal: 440, unitCost: 400, fee: 40 }), line({ id: 'b' })] });
+    const read = parseQuoteDetail(body)!.lines;
+    expect(read.map((l) => [l.unitCost, l.fee])).toEqual([[400, 40], [null, null]]);
+    const { unitCost: _cost, fee: _fee, ...bare } = body.lines[1];
+    expect(parseQuoteDetail({ ...body, lines: [bare] })!.lines[0]).toMatchObject({ unitCost: null, fee: null });
+  });
+
+  it('reads the cost and the fee of a calculated equipment line', () => {
+    const answer = calculation({ lines: [{ catalogItemId: null, description: 'Camera kit', quantity: 1, unitPrice: 440, lineTotal: 440, isLabor: false, laborHours: null, unitCost: 400, fee: 40 }] });
+    expect(parseCalculation(answer)!.lines[0]).toMatchObject({ unitCost: 400, fee: 40 });
+  });
+
   it('reads a calculation', () => {
     expect(parseCalculation(calculation())).toEqual(calculation());
     expect(parseCalculation({ ...calculation(), total: 'x' })).toBeNull();

@@ -151,6 +151,11 @@
     grid-column: 1;
   }
 
+  /* Purchased equipment has a second small field (the quantity and our cost), so its row has four columns. */
+  .equipment-fields {
+    grid-template-columns: minmax(0, 1fr) 7rem 9rem minmax(0, 14rem);
+  }
+
   .amount {
     margin-top: 2.25rem;
   }

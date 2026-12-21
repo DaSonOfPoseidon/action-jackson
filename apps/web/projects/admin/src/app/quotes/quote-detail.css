@@ -83,3 +83,8 @@
     top: 1rem;
   }
 }
+
+/* What we paid for purchased equipment, under the line's description. */
+.cost {
+  display: block;
+}

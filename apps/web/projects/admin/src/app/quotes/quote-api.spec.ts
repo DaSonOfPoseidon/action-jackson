@@ -96,6 +96,17 @@ describe('QuoteApi', () => {
       expect(await result).toEqual({ kind: 'ok', value: calculation() });
     });
 
+    it('posts an equipment line as a description, a quantity and a cost', async () => {
+      const { api, http } = setup();
+      const body = { discountPercent: 0, lines: [{ equipment: { description: 'Camera kit', quantity: 1, unitCost: 400 } }] };
+      const result = api.calculate('lan', '12345678', body);
+      const request = http.expectOne('/api/admin/lan/quotes/12345678/calculate');
+      expect(request.request.body).toEqual(body);
+      request.flush(calculation());
+
+      expect((await result).kind).toBe('ok');
+    });
+
     it('puts the whole set of lines with the status and version the admin saw', async () => {
       const { api, http } = setup();
       const change = { expectedStatus: 'Pending', expectedUpdatedAt: UPDATED, discountPercent: 0, lines: [{ catalogItemId: CAMERA, quantity: 1 }] } as const;
@@ -172,6 +183,20 @@ describe('QuoteApi', () => {
         },
         other: [],
       });
+    });
+
+    it('keeps the messages of a 400 about the fields of an equipment line by their exact path', async () => {
+      const { api, http } = setup();
+      const result = api.saveLines('lan', '12345678', { expectedStatus: 'Pending', expectedUpdatedAt: UPDATED, discountPercent: 0, lines: [] });
+      const errors = {
+        'lines[0].equipment': ['Purchased equipment is only for lan quotes.'],
+        'lines[0].equipment.description': ['The description is required.'],
+        'lines[0].equipment.quantity': ['The quantity must be a whole number from 1 to 9999.'],
+        'lines[0].equipment.unitCost': ['The cost for one is required.'],
+      };
+      http.expectOne('/api/admin/lan/quotes/12345678/lines').flush(problem(400, { errors }), { status: 400, statusText: 'Bad Request' });
+
+      expect(await result).toEqual({ kind: 'invalid', byField: errors, other: [] });
     });
 
     it('sends a 400 about a path the pages have no place for to one generic message, never the raw path', async () => {
