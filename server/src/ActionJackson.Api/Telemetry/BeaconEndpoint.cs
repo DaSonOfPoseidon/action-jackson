@@ -27,6 +27,7 @@ public static class BeaconEndpoint
             .BindConfiguration(TelemetryOptions.Section)
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<TelemetryOptions>, TelemetryOptionsValidator>();
+        services.TryAddSingleton<ClientErrorWriteLimit>();
         services.AddSingleton<TelemetryQueue>();
         services.AddSingleton<TelemetryWriter>();
         services.AddHostedService(provider => provider.GetRequiredService<TelemetryWriter>());
@@ -52,6 +53,7 @@ public static class BeaconEndpoint
         IServiceScopeFactory scopes,
         TimeProvider clock,
         ILoggerFactory loggers,
+        ClientErrorWriteLimit writeLimit,
         CancellationToken cancellationToken)
     {
         if (!PublicSites.TryParse(site, out var parsedSite))
@@ -123,22 +125,22 @@ public static class BeaconEndpoint
                 FirstSeen = now,
                 LastSeen = now,
             }).ToList();
-            await RecordErrorsAsync(scopes, rows, loggers.CreateLogger("ActionJackson.Api.Telemetry.Beacon"));
+            await RecordErrorsAsync(scopes, rows, loggers.CreateLogger("ActionJackson.Api.Telemetry.Beacon"), writeLimit.Value);
         }
 
         return NoContent(http);
     }
 
-    // Errors are upserts and rare, so they are written now, under the short limit of the server error recorder: its
-    // own scope and time, not the request's, because the page that sent the beacon may already be gone. A failure is
-    // logged and never fails the answer.
-    private static async Task RecordErrorsAsync(IServiceScopeFactory scopes, List<ClientError> rows, ILogger logger)
+    // Errors are upserts and rare, so they are written now, under the short limit of the server error recorder (the
+    // ClientErrorWriteLimit, 2 seconds unless a test host sets another): its own scope and time, not the request's,
+    // because the page that sent the beacon may already be gone. A failure is logged and never fails the answer.
+    private static async Task RecordErrorsAsync(IServiceScopeFactory scopes, List<ClientError> rows, ILogger logger, TimeSpan limit)
     {
-        var write = WriteAsync(scopes, rows);
+        var write = WriteAsync(scopes, rows, limit);
         try
         {
             // WaitAsync enforces the limit even when the driver ignores the token.
-            await write.WaitAsync(ServerErrorRecorder.RecordTimeout, CancellationToken.None);
+            await write.WaitAsync(limit, CancellationToken.None);
         }
         catch (Exception e)
         {
@@ -152,9 +154,9 @@ public static class BeaconEndpoint
         }
     }
 
-    private static async Task WriteAsync(IServiceScopeFactory scopes, List<ClientError> rows)
+    private static async Task WriteAsync(IServiceScopeFactory scopes, List<ClientError> rows, TimeSpan limit)
     {
-        using var timeout = new CancellationTokenSource(ServerErrorRecorder.RecordTimeout);
+        using var timeout = new CancellationTokenSource(limit);
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
         foreach (var row in rows)
@@ -169,6 +171,14 @@ public static class BeaconEndpoint
         http.Response.Headers.CacheControl = "no-store";
         return Results.NoContent();
     }
+}
+
+// How long the beacon waits for the write of a browser error: the server error recorder's limit, 2 seconds. It is a
+// value from DI, as the recorder's own Limit is, so a test host can give it a long one and still read the row on a
+// busy machine.
+public sealed class ClientErrorWriteLimit
+{
+    public TimeSpan Value { get; init; } = ServerErrorRecorder.RecordTimeout;
 }
 
 internal sealed class TelemetryOptionsValidator : IValidateOptions<TelemetryOptions>

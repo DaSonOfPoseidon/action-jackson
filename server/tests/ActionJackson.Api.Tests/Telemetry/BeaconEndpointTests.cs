@@ -8,6 +8,7 @@ using ActionJackson.Data.Entities;
 using ActionJackson.Data.Tests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace ActionJackson.Api.Tests.Telemetry;
 
@@ -16,10 +17,26 @@ public class BeaconEndpointTests(TestDatabase database) : IClassFixture<TestData
     private const string Chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
     private const string Phone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1";
 
+    // The limit of the host's error write in these tests, which are meant to finish it. The production limit (2 s) is
+    // pinned on its own, below: a busy machine (a cold data model, a first connection, a slow disk) must not turn a
+    // slow first write into a missing row (issues #65, #132 and #135), so a miss here is a real failure.
+    private static readonly TimeSpan LongLimit = TimeSpan.FromSeconds(60);
+
     private readonly FormsHost host = new(
         database,
-        // The writer's own loop never races a test: a test flushes by hand.
-        services => services.Configure<TelemetryOptions>(options => options.FlushInterval = TimeSpan.FromHours(1)));
+        services =>
+        {
+            // The writer's own loop never races a test: a test flushes by hand.
+            services.Configure<TelemetryOptions>(options => options.FlushInterval = TimeSpan.FromHours(1));
+            UseLongLimit(services);
+        });
+
+    // Removes the registration of the beacon's write limit and adds one with LongLimit.
+    private static void UseLongLimit(IServiceCollection services)
+    {
+        services.RemoveAll<ClientErrorWriteLimit>();
+        services.AddSingleton(new ClientErrorWriteLimit { Value = LongLimit });
+    }
 
     public void Dispose() => host.Dispose();
 
@@ -477,6 +494,19 @@ public class BeaconEndpointTests(TestDatabase database) : IClassFixture<TestData
         // Another client has its own bucket.
         using var other = await SendAsync("lan", Batch(View("/")));
         Assert.Equal(HttpStatusCode.NoContent, other.StatusCode);
+    }
+
+    [DbFact]
+    public void The_production_write_limit_of_browser_errors_is_2_seconds()
+    {
+        // A host as production builds it: no test registration. What this pins: the limit is the server error
+        // recorder's 2 seconds.
+        using var production = new FormsHost(database);
+
+        var limit = production.Services.GetRequiredService<ClientErrorWriteLimit>();
+
+        Assert.Equal(TimeSpan.FromSeconds(2), ServerErrorRecorder.RecordTimeout);
+        Assert.Equal(ServerErrorRecorder.RecordTimeout, limit.Value);
     }
 
     [DbFact]
