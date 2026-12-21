@@ -459,4 +459,115 @@ public class ConstraintTests(TestDatabase database) : IClassFixture<TestDatabase
         Assert.Equal(1234567890.12m, saved.Subtotal);
         Assert.Equal(0.07m, saved.Total);
     }
+
+    // ---- what we paid for a purchased equipment line (quote_lines.unit_cost) ----
+
+    private BusinessDbContext Business(string site) => site == "lan" ? database.Lan() : database.Car();
+
+    private static QuoteLine Line(Guid quoteId, decimal? unitCost, bool isLabor = false, Guid? catalogItemId = null) => new()
+    {
+        QuoteId = quoteId,
+        CatalogItemId = catalogItemId,
+        Description = "A line",
+        Quantity = 1m,
+        UnitPrice = 10m,
+        LineTotal = 10m,
+        IsLabor = isLabor,
+        LaborHours = isLabor ? 1m : null,
+        UnitCost = unitCost,
+    };
+
+    private static async Task<(Guid QuoteId, Guid ItemId)> QuoteAndItemAsync(BusinessDbContext db)
+    {
+        var customer = Rows.Customer();
+        var quote = Rows.Quote(customer.Id);
+        var item = new CatalogItem { Code = $"CK-{Guid.NewGuid():N}", Name = "Item", Description = "d", Category = "Test", UnitLabel = "each", Price = 5m };
+        db.Customers.Add(customer);
+        db.Quotes.Add(quote);
+        db.CatalogItems.Add(item);
+        await db.SaveChangesAsync();
+        return (quote.Id, item.Id);
+    }
+
+    [DbTheory]
+    [InlineData("lan")]
+    [InlineData("car")]
+    public async Task An_equipment_line_keeps_what_we_paid_and_other_lines_have_none(string site)
+    {
+        await using var db = Business(site);
+        var (quoteId, itemId) = await QuoteAndItemAsync(db);
+        db.QuoteLines.Add(Line(quoteId, 400.5m));
+        db.QuoteLines.Add(Line(quoteId, null, catalogItemId: itemId));
+        db.QuoteLines.Add(Line(quoteId, null, isLabor: true));
+        await db.SaveChangesAsync();
+
+        var costs = await db.QuoteLines.Where(l => l.QuoteId == quoteId).Select(l => l.UnitCost).ToListAsync();
+
+        Assert.Equal(1, costs.Count(cost => cost == 400.5m));
+        Assert.Equal(2, costs.Count(cost => cost is null));
+    }
+
+    [DbTheory]
+    [InlineData("lan")]
+    [InlineData("car")]
+    public async Task A_cost_on_a_labor_line_is_refused(string site)
+    {
+        await using var db = Business(site);
+        var (quoteId, _) = await QuoteAndItemAsync(db);
+        db.QuoteLines.Add(Line(quoteId, 10m, isLabor: true));
+
+        var failure = await Rows.SaveFailureAsync(db);
+
+        Assert.Equal(Check, failure?.SqlState);
+        Assert.Equal("ck_quote_lines_unit_cost", failure?.ConstraintName);
+    }
+
+    [DbTheory]
+    [InlineData("lan")]
+    [InlineData("car")]
+    public async Task A_cost_on_a_catalog_line_is_refused(string site)
+    {
+        await using var db = Business(site);
+        var (quoteId, itemId) = await QuoteAndItemAsync(db);
+        db.QuoteLines.Add(Line(quoteId, 10m, catalogItemId: itemId));
+
+        var failure = await Rows.SaveFailureAsync(db);
+
+        Assert.Equal(Check, failure?.SqlState);
+        Assert.Equal("ck_quote_lines_unit_cost", failure?.ConstraintName);
+    }
+
+    [DbTheory]
+    [InlineData("lan", "0")]
+    [InlineData("lan", "-1")]
+    [InlineData("car", "0")]
+    [InlineData("car", "-1")]
+    public async Task A_cost_that_is_not_over_zero_is_refused(string site, string cost)
+    {
+        await using var db = Business(site);
+        var (quoteId, _) = await QuoteAndItemAsync(db);
+        db.QuoteLines.Add(Line(quoteId, decimal.Parse(cost, System.Globalization.CultureInfo.InvariantCulture)));
+
+        var failure = await Rows.SaveFailureAsync(db);
+
+        Assert.Equal(Check, failure?.SqlState);
+        Assert.Equal("ck_quote_lines_unit_cost", failure?.ConstraintName);
+    }
+
+    [DbTheory]
+    [InlineData("lan")]
+    [InlineData("car")]
+    public async Task Deleting_a_catalog_item_leaves_its_lines_with_no_cost_and_no_refusal(string site)
+    {
+        await using var db = Business(site);
+        var (quoteId, itemId) = await QuoteAndItemAsync(db);
+        db.QuoteLines.Add(Line(quoteId, null, catalogItemId: itemId));
+        await db.SaveChangesAsync();
+
+        await db.CatalogItems.Where(i => i.Id == itemId).ExecuteDeleteAsync();
+
+        var line = await db.QuoteLines.AsNoTracking().SingleAsync(l => l.QuoteId == quoteId);
+        Assert.Null(line.CatalogItemId);
+        Assert.Null(line.UnitCost);
+    }
 }

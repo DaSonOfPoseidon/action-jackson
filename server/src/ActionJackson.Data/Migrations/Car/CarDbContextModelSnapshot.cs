@@ -969,6 +969,11 @@ namespace ActionJackson.Data.Migrations.Car
                         .HasColumnType("integer")
                         .HasColumnName("sort_order");
 
+                    b.Property<decimal?>("UnitCost")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("unit_cost");
+
                     b.Property<decimal>("UnitPrice")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)")
@@ -983,7 +988,10 @@ namespace ActionJackson.Data.Migrations.Car
                     b.HasIndex("QuoteId")
                         .HasDatabaseName("ix_quote_lines_quote_id");
 
-                    b.ToTable("quote_lines", "car");
+                    b.ToTable("quote_lines", "car", t =>
+                        {
+                            t.HasCheckConstraint("ck_quote_lines_unit_cost", "unit_cost IS NULL OR (unit_cost > 0 AND NOT is_labor AND catalog_item_id IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("ActionJackson.Data.Entities.ServicePackage", b =>
