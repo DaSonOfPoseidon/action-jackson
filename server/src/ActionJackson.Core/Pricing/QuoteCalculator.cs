@@ -33,7 +33,8 @@ public sealed record CalculatedLine(
 public sealed record QuoteCalculation(IReadOnlyList<CalculatedLine> Lines, decimal Subtotal, decimal Total, decimal Deposit);
 
 // A line an admin asks for when pricing a quote by hand: a catalog item (at its current price) and a quantity, or
-// labor (a description and the hours, at the site's rate). The quantities are checked already.
+// labor (a description and the hours, at the site's rate), or purchased equipment (a description, a whole quantity and
+// what we pay for one). The quantities are checked already.
 public abstract record CustomLine;
 
 // ExistingPanel is for a panel the customer already has: it is listed at no charge, as on the public quote. Only an item
@@ -42,8 +43,12 @@ public sealed record CustomCatalogLine(CatalogEntry Item, decimal Quantity, bool
 
 public sealed record CustomLaborLine(string Description, decimal Hours) : CustomLine;
 
+// Equipment we buy for the customer: UnitCost is what we pay for one. The customer's price has the acquisition and stocking
+// fee inside it (QuoteCalculator.EquipmentFeePercent). The quantity is whole, which keeps quantity x price exact.
+public sealed record CustomEquipmentLine(string Description, decimal Quantity, decimal UnitCost) : CustomLine;
+
 // A priced line, as it is stored: a labor line has no catalog item, its hours are its quantity, and its unit price is
-// the rate.
+// the rate, and an equipment line keeps what we paid for one in UnitCost (null on every other line).
 public sealed record CustomCalculatedLine(
     Guid? CatalogItemId,
     string Description,
@@ -51,7 +56,8 @@ public sealed record CustomCalculatedLine(
     decimal UnitPrice,
     decimal LineTotal,
     bool IsLabor,
-    decimal? LaborHours);
+    decimal? LaborHours,
+    decimal? UnitCost = null);
 
 public sealed record CustomQuoteCalculation(
     IReadOnlyList<CustomCalculatedLine> Lines,
@@ -70,6 +76,10 @@ public sealed class QuoteAmountTooLargeException() : Exception("A quote amount i
 // The total is rounded once, to cents, away from zero (Money.Round, the one rounding of every calculation here).
 public static class QuoteCalculator
 {
+    // The acquisition and stocking fee on equipment we buy for a customer, in percent (the lan FAQs promise it). It is inside the
+    // line's price, never a line of its own, and only the admin's builder has it.
+    public const decimal EquipmentFeePercent = 10m;
+
     // Drops-only: a line for each selected option, the subtotal as their sum, the total after the discount,
     // and the deposit when the total is over the threshold (a total exactly at it owes none).
     // discountPercent is 0 to 100. The public API always passes 0; the admin may pass more.
@@ -116,7 +126,8 @@ public static class QuoteCalculator
     // Throws ArgumentOutOfRangeException for a discount outside 0 to 100 and ArgumentException for a kind that is not
     // one of QuoteKinds.Priceable. A labor line without a rate is an InvalidOperationException (the caller checks first).
     // A catalog line marked ExistingPanel is priced at 0 (see PriceCodes.CanBeExistingPanel; another item is an
-    // ArgumentException). Throws PricingUnavailableException when the kind's deposit item is missing, and QuoteAmountTooLargeException when
+    // ArgumentException). An equipment line is priced at its cost plus EquipmentFeePercent, rounded once to the unit price.
+    // Throws PricingUnavailableException when the kind's deposit item is missing, and QuoteAmountTooLargeException when
     // a line or the subtotal does not fit a numeric(12,2) column.
     public static CustomQuoteCalculation CalculateCustom(
         PriceBook book,
@@ -169,6 +180,9 @@ public static class QuoteCalculator
                     Money.Round(labor.Hours * laborRate.Value),
                     IsLabor: true,
                     LaborHours: labor.Hours),
+
+                // One unit price with the fee inside, rounded once; the line total is then exact (the quantity is whole).
+                CustomEquipmentLine equipment => EquipmentLine(equipment),
                 _ => throw new ArgumentException("Unknown line type.", nameof(lines)),
             };
 
@@ -212,6 +226,27 @@ public static class QuoteCalculator
     // saved by the public form (or by the builder) says so, since the quote lines have no column for it.
     public static bool IsExistingPanelLine(string? code, decimal unitPrice) =>
         code is not null && PriceCodes.CanBeExistingPanel(code) && unitPrice == 0m;
+
+    // What the fee on an equipment line came to: its total less quantity x cost. Computed on read, never stored.
+    public static decimal EquipmentFee(decimal quantity, decimal unitCost, decimal lineTotal) => lineTotal - quantity * unitCost;
+
+    // Null for every line but equipment.
+    public static decimal? EquipmentFee(CustomCalculatedLine line) =>
+        line.UnitCost is { } cost ? EquipmentFee(line.Quantity, cost, line.LineTotal) : null;
+
+    private static CustomCalculatedLine EquipmentLine(CustomEquipmentLine equipment)
+    {
+        var unitPrice = Money.Round(equipment.UnitCost * (100m + EquipmentFeePercent) / 100m);
+        return new CustomCalculatedLine(
+            null,
+            equipment.Description,
+            equipment.Quantity,
+            unitPrice,
+            equipment.Quantity * unitPrice,
+            IsLabor: false,
+            LaborHours: null,
+            UnitCost: equipment.UnitCost);
+    }
 
     private static string ExistingPanelDescription(string name) => $"{name} (existing panel)";
 
